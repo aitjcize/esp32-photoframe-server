@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	_ "golang.org/x/image/bmp" // Register BMP decoder
 )
@@ -21,10 +23,40 @@ func NewProcessorService() *ProcessorService {
 	return &ProcessorService{}
 }
 
+// ColorModel is how the converter reduces an image to what a panel shows:
+// ColorPalette (0) quantizes and dithers to the 6-ink Spectra palette,
+// calibrated by the device's measured palette when it reports one; a
+// positive value dithers to that many gray levels; ColorOnDevice sends
+// tone-mapped full color to a panel that quantizes and dithers on its own,
+// and would do it a second time.
+type ColorModel int
+
+const (
+	ColorPalette  ColorModel = 0
+	ColorOnDevice ColorModel = -1
+)
+
+// GrayLevels is the number of gray levels to dither to, 0 for none.
+func (c ColorModel) GrayLevels() int {
+	if c < 0 {
+		return 0
+	}
+	return int(c)
+}
+
+// ColorModelFor picks a known device's color model.
+func ColorModelFor(d *model.Device) ColorModel {
+	if d.DithersOnDevice() {
+		return ColorOnDevice
+	}
+	return ColorModel(d.GrayLevels())
+}
+
 // MapProcessingSettings maps a device's processing settings and palette to
-// epaper-image-convert options. grayLevels is 0 for a color panel, else the
-// number of gray levels its panel shows (16, or 4 for a "gc4" panel).
-func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, grayLevels int) map[string]string {
+// epaper-image-convert options for the panel's color model. For
+// ColorOnDevice, callers must also ask for PNG output.
+func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, colors ColorModel) map[string]string {
+	grayLevels := colors.GrayLevels()
 	opts := make(map[string]string)
 
 	// Tone/dither options come from the device's stored settings. When settings
@@ -51,18 +83,20 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 			opts["scurve-highlight"] = fmt.Sprintf("%v", settings.HighlightCompress)
 			opts["scurve-midpoint"] = fmt.Sprintf("%v", settings.Midpoint)
 		}
-		if settings.ColorMethod != "" {
-			opts["color-method"] = settings.ColorMethod
-		}
-		if settings.DitherAlgorithm != "" {
-			opts["dither-algorithm"] = settings.DitherAlgorithm
-		}
-		// Both branches are needed: the CLI's default preset (balanced) has
-		// compression on, so omitting the flag does not turn it off.
-		if settings.CompressDynamicRange {
-			opts["compress-dynamic-range"] = "" // Boolean flag
-		} else {
-			opts["no-compress-dynamic-range"] = ""
+		if colors != ColorOnDevice {
+			if settings.ColorMethod != "" {
+				opts["color-method"] = settings.ColorMethod
+			}
+			if settings.DitherAlgorithm != "" {
+				opts["dither-algorithm"] = settings.DitherAlgorithm
+			}
+			// Both branches are needed: the CLI's default preset (balanced) has
+			// compression on, so omitting the flag does not turn it off.
+			if settings.CompressDynamicRange {
+				opts["compress-dynamic-range"] = "" // Boolean flag
+			} else {
+				opts["no-compress-dynamic-range"] = ""
+			}
 		}
 		// Device-synced layout (firmware >= scaleMode support); overrides the
 		// legacy per-device display_mode the caller may have set
@@ -74,7 +108,14 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 		}
 	}
 
-	if grayLevels > 0 {
+	switch {
+	case colors == ColorOnDevice:
+		// Tone mapping above still applies; palette quantization, dithering
+		// and compression to a measured palette don't. Even with no stored
+		// settings: the CLI's defaults would compress and dither.
+		opts["no-compress-dynamic-range"] = "" // Boolean flag
+		opts["skip-dithering"] = ""            // Boolean flag
+	case grayLevels > 0:
 		// The whole gray palette (theoretical output ramp + the calibrated
 		// perceived ramp) lives in epaper-image-convert -- we never hardcode a
 		// gray ramp here. If the device reported its measured luminance endpoints
@@ -95,7 +136,7 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 		} else {
 			opts["palette-preset"] = fmt.Sprintf("grayscale%d", grayLevels)
 		}
-	} else if palette != nil {
+	case palette != nil:
 		paletteWrapper := map[string]interface{}{
 			"theoretical": map[string]interface{}{
 				"black":  map[string]int{"r": 0, "g": 0, "b": 0},
@@ -124,15 +165,25 @@ func (s *ProcessorService) ProcessImage(img image.Image, options map[string]stri
 	}
 	defer os.RemoveAll(tmpDir)
 
-	// 2. Save input image
+	// 2. Save input image: JPEG, except lossless PNG when the output is
+	// full color (ColorOnDevice). Without dithering to hide them, JPEG
+	// artifacts around overlay text would show on the panel.
+	_, lossless := options["skip-dithering"]
 	inputPath := filepath.Join(tmpDir, "source.jpg")
+	if lossless {
+		inputPath = filepath.Join(tmpDir, "source.png")
+	}
 	f, err := os.Create(inputPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create input file: %w", err)
 	}
 
-	// Encode as JPEG
-	if err := jpeg.Encode(f, img, &jpeg.Options{Quality: 95}); err != nil {
+	if lossless {
+		err = png.Encode(f, img)
+	} else {
+		err = jpeg.Encode(f, img, &jpeg.Options{Quality: 95})
+	}
+	if err != nil {
 		f.Close()
 		return nil, nil, fmt.Errorf("failed to encode input image: %w", err)
 	}
