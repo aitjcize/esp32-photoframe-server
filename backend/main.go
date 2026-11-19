@@ -119,6 +119,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	sourceRegistry := imagesource.NewRegistry()
 	sourceRegistry.Register(service.NewGallerySource(database, dataDir))
 	sourceRegistry.Register(service.NewImmichSource(database, connections))
+	sourceRegistry.Register(service.NewNextcloudSource(database, connections))
 	sourceRegistry.Register(service.NewGooglePhotosSource(database, dataDir))
 	sourceRegistry.Register(service.NewSynologyPhotosSource(database, connections))
 	sourceRegistry.Register(service.NewTopicSourcePlugin(database, model.SourceUnsplash))

@@ -429,7 +429,7 @@ func TestConnectionActionsRefuseTheWrongSource(t *testing.T) {
 	}{
 		{"test a google account", http.MethodPost, fmt.Sprintf("/api/connections/%d/test", google), http.StatusBadRequest, "authorised through /google/login"},
 		{"google remote albums", http.MethodGet, fmt.Sprintf("/api/connections/%d/remote-albums", google), http.StatusBadRequest, "unsupported source"},
-		{"logout immich", http.MethodPost, fmt.Sprintf("/api/connections/%d/logout", immich), http.StatusBadRequest, "only Synology and Google"},
+		{"logout immich", http.MethodPost, fmt.Sprintf("/api/connections/%d/logout", immich), http.StatusBadRequest, "only Synology, Nextcloud and Google"},
 		{"topics of immich", http.MethodGet, fmt.Sprintf("/api/connections/%d/topics", immich), http.StatusBadRequest, "not an Unsplash or Pexels connection"},
 		{"picker on immich", http.MethodGet, fmt.Sprintf("/api/connections/%d/google/picker/session", immich), http.StatusBadRequest, "not a Google Photos connection"},
 		{"picker on calendar", http.MethodGet, fmt.Sprintf("/api/connections/%d/google/picker/poll/s1", cal), http.StatusBadRequest, "not a Google Photos connection"},

@@ -126,6 +126,9 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.GET("/connections/:id/google/picker/poll/:session", r.Connections.PickerPoll)
 	protectedApi.POST("/connections/:id/google/picker/process/:session", r.Connections.PickerProcess)
 	protectedApi.GET("/connections/:id/google/picker/progress/:session", r.Connections.PickerProgress)
+	// Nextcloud Memories connections: sign in through Nextcloud's Login Flow v2
+	protectedApi.POST("/connections/:id/nextcloud/login", r.Connections.NextcloudLogin)
+	protectedApi.GET("/connections/:id/nextcloud/login", r.Connections.NextcloudLoginStatus)
 	// Google Calendar connections: the account's calendars for the per-frame picker
 	protectedApi.GET("/connections/:id/calendars", r.Connections.Calendars)
 	// Unsplash / Pexels connections: the search topics (each one a synced album)
