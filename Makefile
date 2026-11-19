@@ -51,10 +51,13 @@ run:
 CONVERTER_MIN_VERSION := 0.1.22
 
 dev:
+	@# npm 12+ blocks dependency install scripts by default; the converter's
+	@# canvas dependency needs its install script to get its native binary.
+	@# Older npm runs install scripts anyway.
 	@have="$$(epaper-image-convert --version 2>/dev/null)"; \
 	if [ -z "$$have" ] || [ "$$(printf '%s\n%s\n' "$(CONVERTER_MIN_VERSION)" "$$have" | sort -V | head -1)" != "$(CONVERTER_MIN_VERSION)" ]; then \
 		echo "Installing epaper-image-convert (have: $${have:-none}, need >= $(CONVERTER_MIN_VERSION))..."; \
-		npm install -g @aitjcize/epaper-image-convert@latest; \
+		npm install -g --allow-scripts=canvas @aitjcize/epaper-image-convert@latest; \
 	else \
 		echo "epaper-image-convert $$have already installed, skipping..."; \
 	fi
