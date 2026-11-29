@@ -9,6 +9,11 @@
   that scans the other way from the one its board was built for, where text
   reads backwards (firmware #161). Shown only for firmware that has the
   setting.
+- **Let a frame update its own firmware.** Edit Device → General → Advanced
+  has an "Update firmware automatically" switch. When on, the frame installs
+  a new published firmware release by itself when its once-a-day update
+  check finds one. Off by default, and shown only for firmware that has the
+  setting.
 
 ### Fixed
 
@@ -26,8 +31,8 @@
 ### Changed
 
 - **"Advanced network settings" is now "Advanced".** The collapsed section
-  under Edit Device → General holds the frame password and the mirror
-  switch as well as the network settings.
+  under Edit Device → General holds the frame password and the mirror and
+  firmware auto update switches as well as the network settings.
 - **The photo date follows the frame's Date Format.** The overlay's photo
   date was always "Jan 02, 2006"; it now uses the format chosen under
   Overlay → Date Format (e.g. DD.MM.YYYY), which is offered whenever Show
