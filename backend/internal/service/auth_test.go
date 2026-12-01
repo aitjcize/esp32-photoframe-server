@@ -27,7 +27,7 @@ func setupAuthDB(t *testing.T) *gorm.DB {
 // that previously had no test coverage.
 func TestAuthService_TokenLifecycle(t *testing.T) {
 	db := setupAuthDB(t)
-	svc := NewAuthService(db, "secret-a", false)
+	svc := NewAuthService(db, "secret-a")
 
 	require.NoError(t, svc.Register("admin", "pw"))
 	assert.Error(t, svc.Register("admin", "pw2"), "duplicate username must be rejected")
@@ -56,7 +56,7 @@ func TestAuthService_TokenLifecycle(t *testing.T) {
 	assert.Equal(t, "device", devClaims.Subject)
 
 	// A token signed with a different secret must not validate.
-	svcB := NewAuthService(db, "secret-b", false)
+	svcB := NewAuthService(db, "secret-b")
 	_, err = svcB.ValidateToken(devTok)
 	assert.Error(t, err, "token signed with secret-a must not validate under secret-b")
 
@@ -75,7 +75,7 @@ func TestAuthService_TokenLifecycle(t *testing.T) {
 // (jwt.WithValidMethods) — an alg=none token must be rejected.
 func TestAuthService_RejectsNonHS256(t *testing.T) {
 	db := setupAuthDB(t)
-	svc := NewAuthService(db, "secret-a", false)
+	svc := NewAuthService(db, "secret-a")
 
 	claims := JWTClaims{
 		UserID:   1,
@@ -92,47 +92,82 @@ func TestAuthService_RejectsNonHS256(t *testing.T) {
 	assert.Error(t, err, "alg=none token must be rejected")
 }
 
-// TestAuthService_LegacyDeviceFallback verifies the migration bridge: a DEVICE
-// token signed with the old hard-coded default validates under a new secret when
-// the fallback is enabled, but a SESSION token signed with the legacy secret
-// never does, and nothing legacy validates when the fallback is off.
-func TestAuthService_LegacyDeviceFallback(t *testing.T) {
+// TestAuthService_RejectsLegacySecret: the hard-coded secret builds before
+// v1.10.0 used is public, so a token signed with it -- device or session, with
+// or without a real key ID -- must never validate.
+func TestAuthService_RejectsLegacySecret(t *testing.T) {
 	db := setupAuthDB(t)
-	require.NoError(t, NewAuthService(db, "x", false).Register("admin", "pw"))
+	svc := NewAuthService(db, "new-random-secret")
+	require.NoError(t, svc.Register("admin", "pw"))
 	var user model.User
 	require.NoError(t, db.Where("username = ?", "admin").First(&user).Error)
-
-	// Sign tokens with the legacy default secret (as an old build would).
-	legacySigner := NewAuthService(db, legacyDefaultSecret, false)
 	devID := uint(3)
+	// A real key on record, so only the signature can refuse the forgery
+	_, err := svc.GenerateDeviceToken(user.ID, "admin", "frame", &devID)
+	require.NoError(t, err)
+
+	legacySigner := NewAuthService(db, legacyDefaultSecret)
 	legacyDevTok, err := legacySigner.GenerateDeviceToken(user.ID, "admin", "frame", &devID)
 	require.NoError(t, err)
 	legacySessTok, err := legacySigner.Login("admin", "pw", "ua", "ip")
 	require.NoError(t, err)
+	forged := jwt.NewWithClaims(jwt.SigningMethodHS256, JWTClaims{
+		UserID:           user.ID,
+		RegisteredClaims: jwt.RegisteredClaims{Subject: "device"},
+	})
+	forgedTok, err := forged.SignedString([]byte(legacyDefaultSecret))
+	require.NoError(t, err)
 
-	// New secret WITH fallback: legacy device token accepted, legacy session not.
-	withFallback := NewAuthService(db, "new-random-secret", true)
-	claims, err := withFallback.ValidateToken(legacyDevTok)
-	require.NoError(t, err, "legacy device token must validate under the fallback")
-	assert.Equal(t, devID, claims.DeviceID)
-	_, err = withFallback.ValidateToken(legacySessTok)
-	assert.Error(t, err, "legacy session token must NOT validate (no admin forgery)")
+	for name, tok := range map[string]string{
+		"legacy device token":  legacyDevTok,
+		"legacy session token": legacySessTok,
+		"forged keyless token": forgedTok,
+	} {
+		_, err := svc.ValidateToken(tok)
+		assert.Error(t, err, name)
+	}
+}
 
-	// New secret WITHOUT fallback: legacy device token rejected too.
-	noFallback := NewAuthService(db, "new-random-secret", false)
-	_, err = noFallback.ValidateToken(legacyDevTok)
-	assert.Error(t, err, "with fallback off, legacy device token must be rejected")
+// TestAuthService_RequiresKnownKey: a correctly signed token still needs a key
+// on record that belongs to its user, so it stays revocable.
+func TestAuthService_RequiresKnownKey(t *testing.T) {
+	db := setupAuthDB(t)
+	svc := NewAuthService(db, "secret")
+	require.NoError(t, svc.Register("admin", "pw"))
+	var user model.User
+	require.NoError(t, db.Where("username = ?", "admin").First(&user).Error)
+	devID := uint(4)
+	devTok, err := svc.GenerateDeviceToken(user.ID, "admin", "frame", &devID)
+	require.NoError(t, err)
+	devClaims, err := svc.ValidateToken(devTok)
+	require.NoError(t, err)
+
+	sign := func(c JWTClaims) string {
+		tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte("secret"))
+		require.NoError(t, err)
+		return tok
+	}
+	for name, c := range map[string]JWTClaims{
+		"keyless device":  {UserID: user.ID, RegisteredClaims: jwt.RegisteredClaims{Subject: "device"}},
+		"keyless session": {UserID: user.ID},
+		"unknown key":     {UserID: user.ID, KeyID: 999, RegisteredClaims: jwt.RegisteredClaims{Subject: "device"}},
+		"another user's key": {UserID: user.ID + 1, KeyID: devClaims.KeyID,
+			RegisteredClaims: jwt.RegisteredClaims{Subject: "device"}},
+	} {
+		_, err := svc.ValidateToken(sign(c))
+		assert.Error(t, err, name)
+	}
 }
 
 // TestAuthService_RotateSecret verifies rotation invalidates existing tokens,
-// persists the new secret, and disables the legacy fallback.
+// and persists the new secret.
 func TestAuthService_RotateSecret(t *testing.T) {
 	db := setupAuthDB(t)
-	require.NoError(t, NewAuthService(db, "x", false).Register("admin", "pw"))
+	require.NoError(t, NewAuthService(db, "x").Register("admin", "pw"))
 	var user model.User
 	require.NoError(t, db.Where("username = ?", "admin").First(&user).Error)
 
-	svc := NewAuthService(db, "old-secret", true)
+	svc := NewAuthService(db, "old-secret")
 	devID := uint(5)
 	oldTok, err := svc.GenerateDeviceToken(user.ID, "admin", "frame", &devID)
 	require.NoError(t, err)
@@ -146,7 +181,7 @@ func TestAuthService_RotateSecret(t *testing.T) {
 	}))
 	assert.Len(t, captured, 64, "rotated secret should be 32 random bytes as hex")
 
-	// Old token no longer validates (secret changed + legacy fallback now off).
+	// Old token no longer validates (secret changed).
 	_, err = svc.ValidateToken(oldTok)
 	assert.Error(t, err, "tokens issued before rotation must be invalidated")
 
@@ -161,11 +196,11 @@ func TestAuthService_RotateSecret(t *testing.T) {
 // rotation leaves the running secret intact (persist-first ordering).
 func TestRotateSecret_PersistFailureKeepsOldSecret(t *testing.T) {
 	db := setupAuthDB(t)
-	require.NoError(t, NewAuthService(db, "x", false).Register("admin", "pw"))
+	require.NoError(t, NewAuthService(db, "x").Register("admin", "pw"))
 	var user model.User
 	require.NoError(t, db.Where("username = ?", "admin").First(&user).Error)
 
-	svc := NewAuthService(db, "old-secret", false)
+	svc := NewAuthService(db, "old-secret")
 	devID := uint(9)
 	tok, err := svc.GenerateDeviceToken(user.ID, "admin", "frame", &devID)
 	require.NoError(t, err)
@@ -182,7 +217,7 @@ func TestRotateSecret_PersistFailureKeepsOldSecret(t *testing.T) {
 // its key still bound to that frame, and naming that frame.
 func TestAuthService_IsCurrentDeviceToken(t *testing.T) {
 	db := setupAuthDB(t)
-	svc := NewAuthService(db, "secret-a", false)
+	svc := NewAuthService(db, "secret-a")
 	devA, devB := uint(7), uint(8)
 	tok, err := svc.GenerateDeviceToken(1, "admin", "frame", &devA)
 	require.NoError(t, err)
@@ -191,7 +226,7 @@ func TestAuthService_IsCurrentDeviceToken(t *testing.T) {
 	assert.False(t, svc.IsCurrentDeviceToken(tok, 2, devA), "another user")
 	assert.False(t, svc.IsCurrentDeviceToken(tok, 1, devB), "another frame")
 	assert.False(t, svc.IsCurrentDeviceToken("", 1, devA))
-	assert.False(t, NewAuthService(db, "secret-b", false).IsCurrentDeviceToken(tok, 1, devA), "another secret")
+	assert.False(t, NewAuthService(db, "secret-b").IsCurrentDeviceToken(tok, 1, devA), "another secret")
 
 	// Rebinding the key to another frame leaves the token naming the old one
 	var key model.APIKey

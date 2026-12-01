@@ -135,8 +135,8 @@ func main() {
 	// Resolve the JWT secret: env → persisted setting → freshly generated.
 	// A fresh install is secure with no configuration instead of falling back
 	// to a hard-coded default.
-	jwtSecret, jwtFromEnv := resolveJWTSecret(settingsService)
-	authService := service.NewAuthService(database, jwtSecret, !jwtFromEnv)
+	jwtSecret := resolveJWTSecret(settingsService)
+	authService := service.NewAuthService(database, jwtSecret)
 
 	// Schema is owned by golang-migrate (db/migrations); no AutoMigrate here.
 
@@ -247,8 +247,10 @@ func main() {
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
 	}))
 
-	// Auth Middleware
+	// Auth Middleware: login sessions for the API, and frames' device tokens
+	// only on the routes a frame uses
 	authMiddleware := middleware.JWTMiddleware(authService)
+	deviceMiddleware := middleware.DeviceMiddleware(authService)
 
 	// Public Auth Routes
 	apiAuth := e.Group("/api/auth")
@@ -266,9 +268,9 @@ func main() {
 	// We need to support ?token= or Authorization header.
 
 	// Image Route (Protected)
-	e.GET("/image/:source", ih.ServeImage, authMiddleware)
+	e.GET("/image/:source", ih.ServeImage, deviceMiddleware)
 	// Unified endpoint: source resolved server-side from the device.
-	e.GET("/image", ih.ServeImage, authMiddleware)
+	e.GET("/image", ih.ServeImage, deviceMiddleware)
 
 	// Thumbnail likely needs protection too, or obscure IDs. For now, keep public as they are temporary?
 	// User said "access the /image/<source>/ endpoint. This one... people can't just access".
@@ -276,7 +278,7 @@ func main() {
 	e.GET("/served-image-thumbnail/:id", ih.GetServedImageThumbnail)
 
 	// Device Config Sync (Protected - device token or session auth)
-	e.POST("/api/device-config/sync", ih.SyncDeviceConfig, authMiddleware)
+	e.POST("/api/device-config/sync", ih.SyncDeviceConfig, deviceMiddleware)
 
 	// Protected API Routes
 	// 1. Protected API Group
@@ -431,16 +433,15 @@ func cleanupTempThumbnails(dataDir string) {
 // the token name to device names. This is idempotent and handles the migration
 // from tokens without device_id to tokens with device_id.
 // Ambiguous matches (multiple devices with the same name) are skipped.
-// resolveJWTSecret returns the JWT signing secret and whether it came from the
-// JWT_SECRET env var. Resolution order: env var → persisted setting → a freshly
+// resolveJWTSecret returns the JWT signing secret. Resolution order: env var → persisted setting → a freshly
 // generated random secret (persisted). A fresh install is therefore secure with
 // no configuration instead of falling back to a hard-coded default.
-func resolveJWTSecret(settings *service.SettingsService) (string, bool) {
+func resolveJWTSecret(settings *service.SettingsService) string {
 	if env := strings.TrimSpace(os.Getenv("JWT_SECRET")); env != "" {
-		return env, true
+		return env
 	}
 	if v, err := settings.Get("jwt_secret"); err == nil && v != "" {
-		return v, false
+		return v
 	}
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
@@ -452,7 +453,7 @@ func resolveJWTSecret(settings *service.SettingsService) (string, bool) {
 	} else {
 		log.Println("auth: generated and persisted a new random JWT secret")
 	}
-	return secret, false
+	return secret
 }
 
 func backfillDeviceTokens(database *gorm.DB) {

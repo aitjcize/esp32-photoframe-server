@@ -8,24 +8,35 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
+// JWTMiddleware admits login sessions only. A frame's device token is refused:
+// frames hand it to anyone who can read their config, so it must not reach
+// the admin API (settings, connections, devices, tokens).
 func JWTMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
+	return authMiddleware(authService, false)
+}
+
+// DeviceMiddleware admits a frame's device token, or a login session, on the
+// few routes a frame needs: fetching its image and syncing its config.
+func DeviceMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
+	return authMiddleware(authService, true)
+}
+
+func authMiddleware(authService *service.AuthService, allowDevice bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			// Extract token
 			tokenString := extractToken(c)
 			if tokenString == "" {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "missing authentication token"})
 			}
 
-			// Validate token
 			claims, err := authService.ValidateToken(tokenString)
 			if err != nil {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid authentication token"})
 			}
+			if claims.IsDevice() && !allowDevice {
+				return c.JSON(http.StatusForbidden, map[string]string{"error": "device tokens can only fetch images and sync config"})
+			}
 
-			// Determine if this is a setup-only route? No, unrelated here.
-
-			// Set user context
 			c.Set("user_id", claims.UserID)
 			c.Set("username", claims.Username)
 			if claims.DeviceID > 0 {

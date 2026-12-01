@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Security
+
+- **A frame's access token now only fetches images and syncs config.** It
+  used to work on the whole admin API, and a frame shows it to anyone who can
+  read its settings, so anyone on the network could take over the server with
+  it. It is now refused everywhere else. The web UI is unaffected.
+- **Tokens signed with the old built-in secret are no longer accepted.**
+  Servers before v1.10.0 signed tokens with a hard-coded secret, and anyone
+  could forge one to get into the server. If a frame set up before v1.10.0
+  stops getting pictures (the server log names it), open it in Edit Device
+  and press Save to give it a new token.
+
 ### Added
 
 - **Mirror a frame's picture.** Edit Device → General → Advanced has a

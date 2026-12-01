@@ -211,7 +211,7 @@ func TestUpdateDeviceConfigKeepsTheFramesToken(t *testing.T) {
 	defer srv.Close()
 	db, id := frameAt(t, srv, "")
 	require.NoError(t, db.AutoMigrate(&model.APIKey{}))
-	auth := service.NewAuthService(db, "test-secret", false)
+	auth := service.NewAuthService(db, "test-secret")
 	h := &ImageHandler{db: db, auth: auth}
 	edit := `{"config":{"device_name":"Frame","image_url":"http://server:9607/image"}}`
 
