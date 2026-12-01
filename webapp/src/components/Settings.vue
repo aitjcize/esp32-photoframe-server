@@ -298,6 +298,18 @@
                     Telegram Bot Configured
                   </v-alert>
 
+                  <v-text-field
+                    v-model="telegramAllowedChats"
+                    label="Allowed chats"
+                    variant="outlined"
+                    density="compact"
+                    placeholder="e.g. 123456789, -1001234567890"
+                    hint="Chat IDs whose photos the bot accepts; any other chat is refused. While empty, the first chat to write to the bot claims it. Send /start to the bot to see a chat's ID."
+                    persistent-hint
+                    class="mb-2"
+                    @change="saveTelegramAllowedChats"
+                  ></v-text-field>
+
                   <v-divider class="my-4"></v-divider>
 
                   <h3 class="text-subtitle-1 font-weight-bold mb-2">
@@ -4412,6 +4424,23 @@ onMounted(async () => {
     window.history.replaceState({}, '', '/');
   }
 });
+
+// Chats the Telegram bot accepts photos from. Saved on its own, only when
+// edited: the bot writes this setting itself when the first chat claims it,
+// and saving a stale copy with the other settings would undo that claim.
+const telegramAllowedChats = ref('');
+watch(
+  () => store.settings.telegram_allowed_chat_ids,
+  (v) => {
+    telegramAllowedChats.value = v || '';
+  },
+  { immediate: true }
+);
+const saveTelegramAllowedChats = async () => {
+  await store.saveSettings({
+    telegram_allowed_chat_ids: telegramAllowedChats.value.trim(),
+  });
+};
 
 const saveSettingsInternal = async () => {
   await store.saveSettings({

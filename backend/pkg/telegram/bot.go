@@ -19,6 +19,7 @@ import (
 
 type SettingsProvider interface {
 	Get(key string) (string, error)
+	Set(key, value string) error
 }
 
 type Pusher interface {
@@ -31,6 +32,7 @@ type Bot struct {
 	dataDir  string
 	settings SettingsProvider
 	pusher   Pusher
+	access   *chatAccess
 }
 
 func NewBot(token string, db *gorm.DB, dataDir string, settings SettingsProvider, pusher Pusher) (*Bot, error) {
@@ -50,6 +52,7 @@ func NewBot(token string, db *gorm.DB, dataDir string, settings SettingsProvider
 		dataDir:  dataDir,
 		settings: settings,
 		pusher:   pusher,
+		access:   newChatAccess(settings),
 	}
 	bot.registerHandlers()
 
@@ -67,13 +70,41 @@ func (bot *Bot) Stop() {
 
 func (bot *Bot) registerHandlers() {
 	bot.b.Handle("/start", func(c tele.Context) error {
-		return c.Send("Hello! Send me a photo to add it to the gallery.")
+		allowed, claimed := bot.access.admit(c.Chat().ID)
+		switch {
+		case claimed:
+			log.Printf("Telegram: chat %d claimed the bot (the first to write to it)", c.Chat().ID)
+			return c.Send(fmt.Sprintf("This chat (ID %d) can now send photos to the gallery. "+
+				"Other chats can be allowed in the gallery's Telegram settings.", c.Chat().ID))
+		case allowed:
+			return c.Send("Hello! Send me a photo to add it to the gallery.")
+		default:
+			return c.Send(refusal(c.Chat().ID))
+		}
 	})
 
 	bot.b.Handle(tele.OnPhoto, bot.handlePhoto)
 }
 
+// refusal tells a chat that isn't allowed how the owner can allow it.
+func refusal(chatID int64) string {
+	return fmt.Sprintf("This bot only takes photos from its owner's chats. To allow this one, "+
+		"add its chat ID %d under the gallery's Telegram settings.", chatID)
+}
+
 func (bot *Bot) handlePhoto(c tele.Context) error {
+	chatID := c.Chat().ID
+	allowed, claimed := bot.access.admit(chatID)
+	if !allowed {
+		log.Printf("Telegram: refused a photo from chat %d (not an allowed chat)", chatID)
+		return c.Send(refusal(chatID))
+	}
+	if claimed {
+		log.Printf("Telegram: chat %d claimed the bot (the first to write to it)", chatID)
+	}
+	if !bot.access.takePhoto(chatID) {
+		return c.Send(fmt.Sprintf("That's %d photos in the last hour; try again later.", photosPerChatPerHour))
+	}
 	photo := c.Message().Photo
 
 	galleryDir := filepath.Join(bot.dataDir, "photos", "gallery")

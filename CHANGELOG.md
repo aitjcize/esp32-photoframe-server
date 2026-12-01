@@ -27,6 +27,13 @@
   password showed up in the Test result, sync status, the add-on log and a
   frame's last fetch error. Request errors now name the address without its
   query string.
+- **The Telegram bot only takes photos from your chats.** Anyone who found
+  the bot's username could add photos to the gallery and, with Push to
+  Device on, show them on a frame. The first chat to write to the bot now
+  claims it (so an existing bot keeps working for its owner); other chats
+  are refused and told their chat ID, which can be added under **Allowed
+  chats** in the gallery's Telegram settings. A chat can send up to 20
+  photos an hour.
 
 ### Removed
 

@@ -188,7 +188,8 @@ A Telegram bot is an optional way to add photos to the **Gallery** source — se
 
 1. Create a new bot via [@BotFather](https://t.me/botfather) and copy its **Bot Token**.
 2. Pick **Gallery** in the source picker, scroll below the photos, enter the **Telegram Bot Token** and save.
-3. Send a photo to your bot. It's added to the Gallery, and frames using the Gallery source will show it. With albums set up, **Upload to album** in the same section chooses which album the bot files photos under.
+3. Send a photo (or `/start`) to your bot. The first chat to write to it becomes the bot's owner; photos from any other chat are refused, since anyone can find a bot by its username. To let more chats send photos (a family group, another phone), add their chat IDs under **Allowed chats** in the same section; a refused chat is told its ID. Each chat can send up to 20 photos an hour.
+4. Photos are added to the Gallery, and frames using the Gallery source will show them. With albums set up, **Upload to album** in the same section chooses which album the bot files photos under.
 
 ### URL Proxy Setup
 
