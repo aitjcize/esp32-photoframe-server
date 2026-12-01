@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/mdns"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/redact"
 )
 
 type Client struct {
@@ -84,9 +85,12 @@ func (c *Client) Login(otpCode string) error {
 		params.Set("otp_code", otpCode)
 	}
 
-	resp, err := c.httpClient.Get(endpoint + "?" + params.Encode())
+	// POSTed: in a GET's query string the password ends up in any error a
+	// failed request returns (and so in API responses and logs), and in the
+	// NAS's access log
+	resp, err := c.httpClient.PostForm(endpoint, params)
 	if err != nil {
-		return err
+		return redact.URLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -166,7 +170,7 @@ func (c *Client) ListAlbums(offset, limit int) ([]Album, error) {
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.URLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -210,7 +214,7 @@ func (c *Client) ListSharedWithMeAlbums(offset, limit int) ([]Album, error) {
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.URLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -259,7 +263,7 @@ func (c *Client) ListPhotos(offset, limit int, album AlbumRef) ([]Item, error) {
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redact.URLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -330,7 +334,7 @@ func (c *Client) GetPhoto(id int, cacheKey string, size string, album AlbumRef, 
 	reqURL := fullURL + "?" + strings.Join(parts, "&")
 	resp, err := c.httpClient.Get(reqURL)
 	if err != nil {
-		return nil, err
+		return nil, redact.URLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -355,7 +359,7 @@ func (c *Client) DownloadPhoto(id int) ([]byte, error) {
 
 	resp, err := c.httpClient.PostForm(endpoint, params)
 	if err != nil {
-		return nil, err
+		return nil, redact.URLError(err)
 	}
 	defer resp.Body.Close()
 

@@ -20,6 +20,13 @@
   frame refuses). Before, the stored secret was sent to whatever address the
   edit named. Renaming a frame whose host is its `.local` name changes the
   host too, so enter the frame password again with the rename.
+- **Passwords and API keys stay out of error messages.** The Synology login
+  is now POSTed instead of carrying the password (and 2FA code) in the URL,
+  and the Gemini key goes in a header. A failed request -- a NAS that is
+  offline, a certificate it doesn't trust -- used to quote that URL, so the
+  password showed up in the Test result, sync status, the add-on log and a
+  frame's last fetch error. Request errors now name the address without its
+  query string.
 
 ### Removed
 

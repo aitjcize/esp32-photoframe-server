@@ -233,7 +233,7 @@ func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrai
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", modelName, apiKey)
+	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", modelName)
 
 	client := &http.Client{Timeout: 120 * time.Second}
 	req, err := http.NewRequest("POST", url, bytes.NewReader(jsonBody))
@@ -241,6 +241,8 @@ func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrai
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// In a header, not ?key=: a failed request's error quotes the URL
+	req.Header.Set("x-goog-api-key", apiKey)
 
 	resp, err := client.Do(req)
 	if err != nil {

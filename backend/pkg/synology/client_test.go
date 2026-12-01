@@ -67,3 +67,30 @@ func TestGetPhotoSendsPassphraseInsteadOfAlbumID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "jpeg", string(data))
 }
+
+// The password is POSTed, never put in a URL: a failed request's error
+// (which reaches API responses and logs) and the NAS's access log quote it.
+func TestLoginPostsThePasswordAndKeepsItOutOfErrors(t *testing.T) {
+	var method, query, form string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, query = r.Method, r.URL.RawQuery
+		_ = r.ParseForm()
+		form = r.PostForm.Get("passwd")
+		_, _ = w.Write([]byte(`{"success":true,"data":{"sid":"s"}}`))
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL, "me", "hunter2", false)
+	require.NoError(t, err)
+	_ = c.Login("")
+	assert.Equal(t, http.MethodPost, method)
+	assert.NotContains(t, query, "hunter2")
+	assert.Equal(t, "hunter2", form)
+
+	dead, err := NewClient("http://127.0.0.1:1", "me", "hunter2", false)
+	require.NoError(t, err)
+	err = dead.Login("123456")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hunter2")
+	assert.NotContains(t, err.Error(), "123456")
+}
