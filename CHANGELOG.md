@@ -49,7 +49,8 @@
   is refused instead of decoded: a small file declaring huge dimensions made
   the server allocate gigabytes and get killed. Image downloads time out
   after 60 seconds instead of never, request bodies are capped at 100 MB,
-  and a client must send its request headers within 10 seconds.
+  and a client must send its request headers within 10 seconds and the whole
+  request within 5 minutes.
 - **A frame can't ask for an enormous image.** The display size a frame
   reports is limited to 4096 pixels a side: a larger one made the server
   allocate for every pixel.

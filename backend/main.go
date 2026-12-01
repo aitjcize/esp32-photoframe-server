@@ -335,10 +335,13 @@ func main() {
 	if listenPort == "" {
 		listenPort = "9607"
 	}
-	// A client must send its request headers within this, so slow clients
-	// can't hold connections open forever (slowloris). No overall write
+	// A client must send its request headers within 10 s and the whole request
+	// within 5 minutes (a 100 MB upload on a LAN takes seconds), so slow
+	// clients can't hold connections open forever (slowloris). No write
 	// timeout: images stream to frames on slow links.
 	e.Server.ReadHeaderTimeout = 10 * time.Second
+	e.Server.ReadTimeout = 5 * time.Minute
+	e.Server.IdleTimeout = 2 * time.Minute
 	e.Logger.Fatal(e.Start(":" + listenPort))
 }
 
