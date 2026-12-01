@@ -41,6 +41,9 @@
   the route takes the frame's token like `/image` does. Frames on firmware
   before v2.9.0 don't send it there and lose the thumbnail preview of what
   they show; update the firmware.
+- **Gallery and URL-source ids must be numbers.** A crafted id reached the
+  database as SQL, so a logged-in request could delete every URL source at
+  once.
 - **Settings no longer hand out secrets.** The settings page loaded the
   server's token-signing key along with the Google client secret, the
   OpenAI and Gemini keys and the Telegram bot token, and the settings API

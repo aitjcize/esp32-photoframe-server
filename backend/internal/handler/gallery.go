@@ -524,7 +524,10 @@ func (h *GalleryHandler) generateThumbnail(srcPath, destPath string) error {
 
 // DeletePhoto deletes a single photo
 func (h *GalleryHandler) DeletePhoto(c echo.Context) error {
-	id := c.Param("id")
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid id")
+	}
 	var item model.Image
 	if err := h.db.First(&item, id).Error; err != nil {
 		return respondError(c, http.StatusNotFound, "photo not found")
@@ -698,7 +701,12 @@ func (h *GalleryHandler) ListURLSources(c echo.Context) error {
 }
 
 func (h *GalleryHandler) DeleteURLSource(c echo.Context) error {
-	id := c.Param("id")
+	// Parsed, not passed through: GORM reads a string condition as SQL, so
+	// an id of "1=1" deleted every URL source
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid id")
+	}
 	// device_url_mappings for this source drop via ON DELETE CASCADE.
 	if err := h.db.Delete(&model.URLSource{}, id).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to delete url source")
@@ -707,7 +715,10 @@ func (h *GalleryHandler) DeleteURLSource(c echo.Context) error {
 }
 
 func (h *GalleryHandler) UpdateURLSource(c echo.Context) error {
-	id := c.Param("id")
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid id")
+	}
 	req := new(CreateURLSourceRequest)
 	if err := c.Bind(req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
