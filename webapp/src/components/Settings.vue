@@ -422,6 +422,12 @@
                   persistent-hint
                   :placeholder="secretPlaceholder('openai_api_key')"
                   :persistent-placeholder="hasSecret('openai_api_key')"
+                  :append-inner-icon="
+                    hasSecret('openai_api_key')
+                      ? 'mdi-delete-outline'
+                      : undefined
+                  "
+                  @click:append-inner="removeSecret('openai_api_key')"
                 ></v-text-field>
                 <div class="text-caption text-grey ml-2 mb-4">
                   Get your API key at
@@ -442,6 +448,12 @@
                   persistent-hint
                   :placeholder="secretPlaceholder('google_api_key')"
                   :persistent-placeholder="hasSecret('google_api_key')"
+                  :append-inner-icon="
+                    hasSecret('google_api_key')
+                      ? 'mdi-delete-outline'
+                      : undefined
+                  "
+                  @click:append-inner="removeSecret('google_api_key')"
                 ></v-text-field>
                 <div class="text-caption text-grey ml-2 mb-4">
                   Get your API key at
@@ -624,6 +636,12 @@
                 variant="outlined"
                 :placeholder="secretPlaceholder('google_client_secret')"
                 :persistent-placeholder="hasSecret('google_client_secret')"
+                :append-inner-icon="
+                  hasSecret('google_client_secret')
+                    ? 'mdi-delete-outline'
+                    : undefined
+                "
+                @click:append-inner="removeSecret('google_client_secret')"
                 class="mb-4"
               ></v-text-field>
 
@@ -4456,6 +4474,17 @@ const saveTelegramAllowedChats = async () => {
 const hasSecret = (key: string) => !!store.settings[`has_${key}`];
 const secretPlaceholder = (key: string) =>
   hasSecret(key) ? '(unchanged)' : undefined;
+
+// A stored secret is never shown, so a blank field keeps it; this removes it.
+const removeSecret = async (key: string) => {
+  if (!(await confirmDialog.value.open('Remove the stored key?'))) return;
+  try {
+    await saveSettingsInternal([key]);
+    showMessage('Key removed');
+  } catch (err: any) {
+    showMessage(err.message || 'Failed to remove the key', true);
+  }
+};
 
 const saveSettingsInternal = async (clear: string[] = []) => {
   await store.saveSettings(

@@ -64,6 +64,7 @@
   write-only: their fields show "(unchanged)" when one is stored, and a
   blank field keeps it. The signing key changes only through **Rotate
   secret**, and the settings API accepts only the settings the page saves.
+  A stored secret can be removed with the button next to its field.
 - **The add-on no longer has access to Home Assistant's configuration
   folder.** It mounted all of `/config` read-write only to move data out of
   it once, in v1.4.8 (February 2026). The mount and that migration are gone.
