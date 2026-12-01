@@ -205,7 +205,6 @@ func main() {
 	// 1. Protected API Group
 	protectedApi := e.Group("/api", authMiddleware)
 	protectedApi.GET("/settings", h.GetSettings)
-	protectedApi.GET("/settings", h.GetSettings)
 	protectedApi.POST("/settings", h.UpdateSettings)
 
 	// Device Management (Protected)

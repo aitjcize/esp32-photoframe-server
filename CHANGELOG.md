@@ -34,6 +34,14 @@
   are refused and told their chat ID, which can be added under **Allowed
   chats** in the gallery's Telegram settings. A chat can send up to 20
   photos an hour.
+- **Settings no longer hand out secrets.** The settings page loaded the
+  server's token-signing key along with the Google client secret, the
+  OpenAI and Gemini keys and the Telegram bot token, and the settings API
+  would also overwrite the signing key. A stolen login could read the key
+  and forge logins that outlast a password change. Secrets are now
+  write-only: their fields show "(unchanged)" when one is stored, and a
+  blank field keeps it. The signing key changes only through **Rotate
+  secret**, and the settings API accepts only the settings the page saves.
 - **The add-on no longer has access to Home Assistant's configuration
   folder.** It mounted all of `/config` read-write only to move data out of
   it once, in v1.4.8 (February 2026). The mount and that migration are gone.

@@ -1,0 +1,115 @@
+package handler
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/labstack/echo/v4"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+)
+
+func settingsHandler(t *testing.T, stored map[string]string) (*Handler, *service.SettingsService) {
+	t.Helper()
+	n := handlerFrameDBCounter.Add(1)
+	db, err := gorm.Open(sqlite.Open(
+		fmt.Sprintf("file:handler_settings_test_%d?mode=memory&cache=shared", n)), &gorm.Config{})
+	require.NoError(t, err)
+	serialiseTestDB(t, db)
+	require.NoError(t, db.AutoMigrate(&model.Setting{}))
+	s := service.NewSettingsService(db)
+	for k, v := range stored {
+		require.NoError(t, s.Set(k, v))
+	}
+	return NewHandler(s, service.NewTelegramService(db, t.TempDir(), s, nil)), s
+}
+
+func TestGetSettingsHidesSecrets(t *testing.T) {
+	h, _ := settingsHandler(t, map[string]string{
+		"jwt_secret":           "signing-key",
+		"google_client_id":     "client-id",
+		"google_client_secret": "client-secret",
+		"openai_api_key":       "sk-openai",
+		"telegram_bot_token":   "",
+		"image_source":         "left over from an old version",
+	})
+	rec := httptest.NewRecorder()
+	require.NoError(t, h.GetSettings(echo.New().NewContext(
+		httptest.NewRequest(http.MethodGet, "/", nil), rec)))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	for _, secret := range []string{"signing-key", "client-secret", "sk-openai"} {
+		assert.NotContains(t, rec.Body.String(), secret)
+	}
+	var got map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, map[string]any{
+		"google_client_id":         "client-id",
+		"has_google_client_secret": true,
+		"has_openai_api_key":       true,
+		"has_google_api_key":       false,
+		"has_telegram_bot_token":   false,
+	}, got)
+}
+
+func postSettings(t *testing.T, h *Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	_ = h.UpdateSettings(echo.New().NewContext(req, rec))
+	return rec
+}
+
+func TestUpdateSettingsKeepsBlankSecrets(t *testing.T) {
+	h, s := settingsHandler(t, map[string]string{
+		"openai_api_key": "sk-old",
+		"google_api_key": "g-old",
+	})
+	rec := postSettings(t, h, `{"settings":{"openai_api_key":"","google_api_key":"g-new","show_date":"false"}}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	v, _ := s.Get("openai_api_key")
+	assert.Equal(t, "sk-old", v, "a blank secret leaves the stored one")
+	v, _ = s.Get("google_api_key")
+	assert.Equal(t, "g-new", v)
+	v, _ = s.Get("show_date")
+	assert.Equal(t, "false", v)
+}
+
+func TestUpdateSettingsClearsSecret(t *testing.T) {
+	h, s := settingsHandler(t, map[string]string{"telegram_bot_token": "123:abc"})
+	rec := postSettings(t, h, `{"settings":{"telegram_push_enabled":"false"},"clear":["telegram_bot_token"]}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	v, _ := s.Get("telegram_bot_token")
+	assert.Equal(t, "", v)
+}
+
+func TestUpdateSettingsRefusesUnknownKeys(t *testing.T) {
+	for name, body := range map[string]string{
+		"jwt_secret":       `{"settings":{"show_date":"false","jwt_secret":"attacker-known"}}`,
+		"arbitrary key":    `{"settings":{"something_else":"x"}}`,
+		"clear jwt_secret": `{"clear":["jwt_secret"]}`,
+		"clear plain key":  `{"clear":["show_date"]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s := settingsHandler(t, map[string]string{"jwt_secret": "signing-key", "show_date": "true"})
+			rec := postSettings(t, h, body)
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+			v, _ := s.Get("jwt_secret")
+			assert.Equal(t, "signing-key", v)
+			v, _ = s.Get("show_date")
+			assert.Equal(t, "true", v, "nothing is written when any key is refused")
+		})
+	}
+}

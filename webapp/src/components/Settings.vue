@@ -287,7 +287,7 @@
                   gallery from your phone.
                 </div>
 
-                <div v-if="form.telegram_bot_token">
+                <div v-if="store.settings.has_telegram_bot_token">
                   <v-alert
                     type="success"
                     variant="tonal"
@@ -420,6 +420,8 @@
                   class="mb-1"
                   hint="sk-..."
                   persistent-hint
+                  :placeholder="secretPlaceholder('openai_api_key')"
+                  :persistent-placeholder="hasSecret('openai_api_key')"
                 ></v-text-field>
                 <div class="text-caption text-grey ml-2 mb-4">
                   Get your API key at
@@ -438,6 +440,8 @@
                   variant="outlined"
                   class="mb-1"
                   persistent-hint
+                  :placeholder="secretPlaceholder('google_api_key')"
+                  :persistent-placeholder="hasSecret('google_api_key')"
                 ></v-text-field>
                 <div class="text-caption text-grey ml-2 mb-4">
                   Get your API key at
@@ -618,6 +622,8 @@
                 label="Client Secret"
                 type="password"
                 variant="outlined"
+                :placeholder="secretPlaceholder('google_client_secret')"
+                :persistent-placeholder="hasSecret('google_client_secret')"
                 class="mb-4"
               ></v-text-field>
 
@@ -2843,7 +2849,11 @@ const deleteURLSourceWrapper = async (id: number) => {
 // dialog, the calendars of the account the frame uses.
 const showAddCalendar = ref(false);
 const googleClientReady = computed(
-  () => !!(form.google_client_id && form.google_client_secret)
+  () =>
+    !!(
+      form.google_client_id &&
+      (form.google_client_secret || hasSecret('google_client_secret'))
+    )
 );
 const calendarConnections = computed(() =>
   connectionsStore.bySource(CALENDAR_SOURCE)
@@ -4355,21 +4365,22 @@ onMounted(async () => {
     show_date: store.settings.show_date !== 'false',
     show_weather: store.settings.show_weather !== 'false',
     google_client_id: store.settings.google_client_id || '',
-    google_client_secret: store.settings.google_client_secret || '',
-    telegram_bot_token: store.settings.telegram_bot_token || '',
+    // Secrets are write-only: blank fields, "(unchanged)" when one is stored.
+    google_client_secret: '',
+    telegram_bot_token: '',
     telegram_album_id: store.settings.telegram_album_id || '',
     telegram_push_enabled: store.settings.telegram_push_enabled === 'true',
     telegram_target_device_id: store.settings.telegram_target_device_id
       ? store.settings.telegram_target_device_id
           .split(',')
-          .filter((id) => id)
-          .map((id) => parseInt(id))
+          .filter((id: string) => id)
+          .map((id: string) => parseInt(id))
       : [],
     weather_lat: store.settings.weather_lat || '',
     weather_lon: store.settings.weather_lon || '',
     device_image_base_url: store.settings.device_image_base_url || '',
-    openai_api_key: store.settings.openai_api_key || '',
-    google_api_key: store.settings.google_api_key || '',
+    openai_api_key: '',
+    google_api_key: '',
   });
 
   // Run independent fetches in parallel
@@ -4442,28 +4453,40 @@ const saveTelegramAllowedChats = async () => {
   });
 };
 
-const saveSettingsInternal = async () => {
-  await store.saveSettings({
-    orientation: form.Orientation,
-    display_width: String(form.DisplayWidth),
-    display_height: String(form.DisplayHeight),
-    collage_mode: String(form.CollageMode),
-    show_date: String(form.show_date),
-    show_weather: String(form.show_weather),
-    google_client_id: form.google_client_id,
-    google_client_secret: form.google_client_secret,
-    telegram_bot_token: form.telegram_bot_token,
-    telegram_album_id: String(form.telegram_album_id ?? ''),
-    telegram_push_enabled: String(form.telegram_push_enabled),
-    telegram_target_device_id: Array.isArray(form.telegram_target_device_id)
-      ? form.telegram_target_device_id.join(',')
-      : form.telegram_target_device_id,
-    weather_lat: form.weather_lat,
-    weather_lon: form.weather_lon,
-    openai_api_key: form.openai_api_key,
-    google_api_key: form.google_api_key,
-    device_image_base_url: form.device_image_base_url,
-  });
+const hasSecret = (key: string) => !!store.settings[`has_${key}`];
+const secretPlaceholder = (key: string) =>
+  hasSecret(key) ? '(unchanged)' : undefined;
+
+const saveSettingsInternal = async (clear: string[] = []) => {
+  await store.saveSettings(
+    {
+      orientation: form.Orientation,
+      display_width: String(form.DisplayWidth),
+      display_height: String(form.DisplayHeight),
+      collage_mode: String(form.CollageMode),
+      show_date: String(form.show_date),
+      show_weather: String(form.show_weather),
+      google_client_id: form.google_client_id,
+      google_client_secret: form.google_client_secret,
+      telegram_bot_token: form.telegram_bot_token,
+      telegram_album_id: String(form.telegram_album_id ?? ''),
+      telegram_push_enabled: String(form.telegram_push_enabled),
+      telegram_target_device_id: Array.isArray(form.telegram_target_device_id)
+        ? form.telegram_target_device_id.join(',')
+        : form.telegram_target_device_id,
+      weather_lat: form.weather_lat,
+      weather_lon: form.weather_lon,
+      openai_api_key: form.openai_api_key,
+      google_api_key: form.google_api_key,
+      device_image_base_url: form.device_image_base_url,
+    },
+    clear
+  );
+  // Saved: show "(unchanged)" rather than keep the typed secret around.
+  form.google_client_secret = '';
+  form.telegram_bot_token = '';
+  form.openai_api_key = '';
+  form.google_api_key = '';
 };
 
 const save = async () => {
@@ -4482,9 +4505,8 @@ const disconnectTelegram = async () => {
     ))
   )
     return;
-  form.telegram_bot_token = '';
   form.telegram_push_enabled = false;
-  await saveSettingsInternal();
+  await saveSettingsInternal(['telegram_bot_token']);
   showMessage('Telegram bot disconnected.');
 };
 

@@ -45,8 +45,13 @@ export const getSettings = async () => {
   return response.data;
 };
 
-export const updateSettings = async (settings: Record<string, string>) => {
-  const response = await api.post('settings', { settings });
+// Secret settings are write-only: an empty value keeps the stored one, and
+// `clear` names those to remove.
+export const updateSettings = async (
+  settings: Record<string, string>,
+  clear: string[] = []
+) => {
+  const response = await api.post('settings', { settings, clear });
   return response.data;
 };
 

@@ -26,16 +26,56 @@ func (h *Handler) HealthCheck(c echo.Context) error {
 	})
 }
 
+// Settings the web UI reads and writes through /api/settings.
+var plainSettings = map[string]bool{
+	"orientation":               true,
+	"display_width":             true,
+	"display_height":            true,
+	"collage_mode":              true,
+	"show_date":                 true,
+	"show_weather":              true,
+	"weather_lat":               true,
+	"weather_lon":               true,
+	"device_image_base_url":     true,
+	"google_client_id":          true,
+	"telegram_album_id":         true,
+	"telegram_push_enabled":     true,
+	"telegram_target_device_id": true,
+	"telegram_allowed_chat_ids": true,
+}
+
+// Secrets are write-only: the server uses them, the browser never needs
+// them. GET reports only has_<key>; a POST with an empty value keeps the
+// stored one, and Clear removes it. jwt_secret is in neither list -- it
+// changes only through POST /api/auth/rotate-secret.
+var secretSettings = map[string]bool{
+	"google_client_secret": true,
+	"telegram_bot_token":   true,
+	"openai_api_key":       true,
+	"google_api_key":       true,
+}
+
 func (h *Handler) GetSettings(c echo.Context) error {
-	settings, err := h.settings.GetAll()
+	all, err := h.settings.GetAll()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, settings)
+	out := make(map[string]any, len(plainSettings)+len(secretSettings))
+	for k, v := range all {
+		if plainSettings[k] {
+			out[k] = v
+		}
+	}
+	for k := range secretSettings {
+		out["has_"+k] = all[k] != ""
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 type UpdateSettingsRequest struct {
 	Settings map[string]string `json:"settings"`
+	// Secrets to remove. An empty value in Settings means "unchanged".
+	Clear []string `json:"clear"`
 }
 
 func (h *Handler) UpdateSettings(c echo.Context) error {
@@ -44,7 +84,30 @@ func (h *Handler) UpdateSettings(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "Invalid request")
 	}
 
+	// Check every key before writing any.
+	for k := range req.Settings {
+		if !plainSettings[k] && !secretSettings[k] {
+			return respondError(c, http.StatusBadRequest, "Unknown setting: "+k)
+		}
+	}
+	for _, k := range req.Clear {
+		if !secretSettings[k] {
+			return respondError(c, http.StatusBadRequest, "Not a clearable setting: "+k)
+		}
+	}
+
+	writes := make(map[string]string, len(req.Settings)+len(req.Clear))
 	for k, v := range req.Settings {
+		if secretSettings[k] && v == "" {
+			continue
+		}
+		writes[k] = v
+	}
+	for _, k := range req.Clear {
+		writes[k] = ""
+	}
+
+	for k, v := range writes {
 		if err := h.settings.Set(k, v); err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}

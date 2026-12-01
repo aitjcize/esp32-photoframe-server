@@ -250,7 +250,7 @@ export const useGalleryStore = defineStore('gallery', {
 
       if (
         !store.settings.google_client_id ||
-        !store.settings.google_client_secret
+        !store.settings.has_google_client_secret
       ) {
         this.importMessage =
           'Please configure Google Photos Credentials in Settings first.';
