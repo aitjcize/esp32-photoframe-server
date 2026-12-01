@@ -14,6 +14,15 @@
   stops getting pictures (the server log names it), open it in Edit Device
   and press Save to give it a new token.
 
+### Removed
+
+- **Network and Home Assistant settings in Edit Device.** The NTP server,
+  static IP, DNS override and Home Assistant URL are no longer offered: the
+  frame now ignores them when the server sends them along with a picture, so
+  a server (or anything posing as one) can't move a frame to another network
+  or Home Assistant. Set them on the frame's own web interface, the app, or
+  Home Assistant.
+
 ### Added
 
 - **Mirror a frame's picture.** Edit Device → General → Advanced has a

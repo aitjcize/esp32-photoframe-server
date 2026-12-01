@@ -867,7 +867,6 @@
                     <v-tab value="general">General</v-tab>
                     <v-tab value="autoRotate">Auto Rotate</v-tab>
                     <v-tab value="power">Power</v-tab>
-                    <v-tab value="homeAssistant">Home Assistant</v-tab>
                     <v-tab value="processing">Processing</v-tab>
                     <v-tab value="ai">AI Generation</v-tab>
                     <v-tab v-if="!isGrayscale" value="palette">Palette</v-tab>
@@ -1068,97 +1067,16 @@
                             ></v-text-field>
                           </v-col>
                         </v-row>
-                        <!-- Advanced (#43, firmware #161), collapsed by
-                             default. Static IP / DNS render only when the
-                             firmware reports ip_mode, the mirror switch only
-                             when it reports display_mirror, and the auto
-                             update switch only when it reports auto_update;
-                             NTP exists everywhere. -->
+                        <!-- Advanced (firmware #161), collapsed by default.
+                             The mirror switch renders only when the firmware
+                             reports display_mirror, and the auto update
+                             switch only when it reports auto_update. Network
+                             settings (NTP, static IP, DNS) and the Home
+                             Assistant URL are set on the frame itself: it
+                             ignores them in a server push. -->
                         <v-expansion-panels class="mt-2" variant="accordion">
                           <v-expansion-panel title="Advanced" elevation="0">
                             <v-expansion-panel-text>
-                              <v-row>
-                                <v-col cols="12" md="6">
-                                  <v-text-field
-                                    v-model="deviceConfig.ntp_server"
-                                    label="NTP Server"
-                                    variant="outlined"
-                                    density="compact"
-                                    hint="e.g., pool.ntp.org, or a local IP"
-                                    persistent-hint
-                                  ></v-text-field>
-                                </v-col>
-                                <v-col
-                                  v-if="deviceSupportsStaticIp"
-                                  cols="12"
-                                  md="6"
-                                >
-                                  <v-select
-                                    v-model="deviceConfig.ip_mode"
-                                    :items="[
-                                      {
-                                        title: 'Automatic (DHCP)',
-                                        value: 'dhcp',
-                                      },
-                                      { title: 'Static IP', value: 'static' },
-                                    ]"
-                                    label="IP Configuration"
-                                    variant="outlined"
-                                    density="compact"
-                                    hint="Applied on the device's next boot / wake"
-                                    persistent-hint
-                                  ></v-select>
-                                </v-col>
-                              </v-row>
-                              <v-row
-                                v-if="
-                                  deviceSupportsStaticIp &&
-                                  deviceConfig.ip_mode === 'static'
-                                "
-                              >
-                                <v-col cols="12" md="4">
-                                  <v-text-field
-                                    v-model="deviceConfig.static_ip"
-                                    label="IP Address"
-                                    variant="outlined"
-                                    density="compact"
-                                    placeholder="192.168.1.50"
-                                  ></v-text-field>
-                                </v-col>
-                                <v-col cols="12" md="4">
-                                  <v-text-field
-                                    v-model="deviceConfig.static_netmask"
-                                    label="Netmask"
-                                    variant="outlined"
-                                    density="compact"
-                                  ></v-text-field>
-                                </v-col>
-                                <v-col cols="12" md="4">
-                                  <v-text-field
-                                    v-model="deviceConfig.static_gateway"
-                                    label="Gateway"
-                                    variant="outlined"
-                                    density="compact"
-                                    placeholder="192.168.1.1"
-                                  ></v-text-field>
-                                </v-col>
-                              </v-row>
-                              <v-row v-if="deviceSupportsStaticIp">
-                                <v-col cols="12" md="6">
-                                  <v-text-field
-                                    v-model="deviceConfig.dns_server"
-                                    label="DNS Server"
-                                    variant="outlined"
-                                    density="compact"
-                                    :hint="
-                                      deviceConfig.ip_mode === 'static'
-                                        ? 'Leave empty to use the gateway'
-                                        : 'Optional override; leave empty for DHCP-provided DNS'
-                                    "
-                                    persistent-hint
-                                  ></v-text-field>
-                                </v-col>
-                              </v-row>
                               <!-- Frame password (#130), where the frame's own web
                                    interface keeps it. Two different things: the
                                    field records the password the frame already
@@ -1846,20 +1764,6 @@
                             {{ modelValue }}%
                           </template>
                         </v-slider>
-                      </v-tabs-window-item>
-
-                      <!-- Home Assistant Tab -->
-                      <v-tabs-window-item value="homeAssistant">
-                        <v-text-field
-                          v-model="deviceConfig.ha_url"
-                          label="Home Assistant URL"
-                          variant="outlined"
-                          density="compact"
-                          class="mt-2"
-                          hint="e.g., http://homeassistant.local:8123"
-                          persistent-hint
-                          placeholder="http://homeassistant.local:8123"
-                        />
                       </v-tabs-window-item>
 
                       <!-- Processing Tab (matches device webapp ProcessingControls) -->
@@ -3009,17 +2913,9 @@ const deviceConfig = reactive<Record<string, any>>({
   // The POSIX TZ rule the frame stores, kept verbatim (#128). It is never
   // reduced to an offset: a DST rule used to load as 0 and save as "UTC0".
   timezone: DEFAULT_TZ_RULE,
-  ntp_server: 'pool.ntp.org',
-  // Advanced section (firmware #43)
-  ip_mode: 'dhcp',
-  static_ip: '',
-  static_netmask: '255.255.255.0',
-  static_gateway: '',
-  dns_server: '',
   deep_sleep_enabled: true,
   low_battery_indicator: true,
   low_battery_threshold: 10,
-  ha_url: '',
   openai_api_key: '',
   google_api_key: '',
 });
@@ -3103,10 +2999,6 @@ const selectTzSearch = (e: FocusEvent) => {
 // derived from the loaded config, which is the server's stored copy.
 const deviceSupportsCron = ref(true);
 
-// Whether the device firmware supports static IP / DNS override (#43).
-// Detected by key presence in the stored config; old firmware must render
-// (and be sent) exactly what it did before.
-const deviceSupportsStaticIp = ref(false);
 // Mirroring the panel exists only on firmware reporting display_mirror (#161)
 const deviceSupportsMirror = ref(false);
 // Installing firmware releases unattended exists only on firmware reporting
@@ -3379,17 +3271,9 @@ const loadDeviceConfig = async (deviceId: number) => {
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,
       low_battery_indicator: cfg.low_battery_indicator ?? true,
       low_battery_threshold: cfg.low_battery_threshold ?? 10,
-      ha_url: cfg.ha_url ?? '',
-      ntp_server: cfg.ntp_server ?? 'pool.ntp.org',
-      ip_mode: cfg.ip_mode ?? 'dhcp',
-      static_ip: cfg.static_ip ?? '',
-      static_netmask: cfg.static_netmask || '255.255.255.0',
-      static_gateway: cfg.static_gateway ?? '',
-      dns_server: cfg.dns_server ?? '',
       openai_api_key: cfg.openai_api_key ?? '',
       google_api_key: cfg.google_api_key ?? '',
     });
-    deviceSupportsStaticIp.value = 'ip_mode' in cfg;
     deviceSupportsMirror.value = 'display_mirror' in cfg;
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
     const startMin = cfg.sleep_schedule_start ?? 1380;
@@ -3951,18 +3835,6 @@ const saveDevice = async () => {
             sleep_schedule_end: endH * 60 + endM,
           };
 
-      // Static IP / DNS exist only on firmware reporting ip_mode; don't send
-      // the fields to older firmware (#43).
-      const networkFields = deviceSupportsStaticIp.value
-        ? {
-            ip_mode: deviceConfig.ip_mode,
-            static_ip: deviceConfig.static_ip,
-            static_netmask: deviceConfig.static_netmask,
-            static_gateway: deviceConfig.static_gateway,
-            dns_server: deviceConfig.dns_server,
-          }
-        : {};
-
       // Save server-side device fields, the host among them, before the
       // password: the server checks that against the saved host, so a host
       // typed alongside it is the one it is checked at.
@@ -4046,12 +3918,9 @@ const saveDevice = async () => {
             ? { auto_update: deviceConfig.auto_update }
             : {}),
           timezone: deviceConfig.timezone,
-          ntp_server: deviceConfig.ntp_server,
-          ...networkFields,
           deep_sleep_enabled: deviceConfig.deep_sleep_enabled,
           low_battery_indicator: deviceConfig.low_battery_indicator,
           low_battery_threshold: deviceConfig.low_battery_threshold,
-          ha_url: deviceConfig.ha_url,
           openai_api_key: deviceConfig.openai_api_key,
           google_api_key: deviceConfig.google_api_key,
         },
