@@ -93,3 +93,19 @@ func TestParseChatIDs(t *testing.T) {
 	assert.Equal(t, []int64{1, -1002, 3}, ParseChatIDs(" 1, -1002\n3, bogus,"))
 	assert.Empty(t, ParseChatIDs(""))
 }
+
+// A list that holds text but no chat ID (a typo) refuses everyone: only an
+// empty setting lets the first chat claim the bot.
+func TestMalformedAllowListRefusesEveryone(t *testing.T) {
+	for _, raw := range []string{"abc", "my chat", ",,"} {
+		s := &memSettings{m: map[string]string{AllowedChatsKey: raw}}
+		allowed, claimed := newChatAccess(s).admit(111)
+		assert.False(t, allowed, raw)
+		assert.False(t, claimed, raw)
+		assert.Equal(t, raw, s.m[AllowedChatsKey], raw)
+	}
+	s := &memSettings{m: map[string]string{AllowedChatsKey: "  "}}
+	allowed, claimed := newChatAccess(s).admit(111)
+	assert.True(t, allowed)
+	assert.True(t, claimed)
+}

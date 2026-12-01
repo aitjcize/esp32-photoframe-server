@@ -113,3 +113,15 @@ func TestUpdateSettingsRefusesUnknownKeys(t *testing.T) {
 		})
 	}
 }
+
+// The Telegram push targets are device ids; anything else would reach the
+// database as SQL when the bot looks them up.
+func TestTelegramTargetsMustBeDeviceIDs(t *testing.T) {
+	h, s := settingsHandler(t, nil)
+	rec := postSettings(t, h, `{"settings":{"telegram_target_device_id":"1 AND 1=1"}}`)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	rec = postSettings(t, h, `{"settings":{"telegram_target_device_id":"1, 3"}}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	v, _ := s.Get("telegram_target_device_id")
+	assert.Equal(t, "1, 3", v)
+}

@@ -2,6 +2,8 @@ package handler
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/version"
@@ -72,6 +74,20 @@ func (h *Handler) GetSettings(c echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
+// isIDList reports whether v is a comma-separated list of numeric ids (or empty).
+func isIDList(v string) bool {
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if _, err := strconv.ParseUint(part, 10, 64); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 type UpdateSettingsRequest struct {
 	Settings map[string]string `json:"settings"`
 	// Secrets to remove. An empty value in Settings means "unchanged".
@@ -94,6 +110,9 @@ func (h *Handler) UpdateSettings(c echo.Context) error {
 		if !secretSettings[k] {
 			return respondError(c, http.StatusBadRequest, "Not a clearable setting: "+k)
 		}
+	}
+	if v, ok := req.Settings["telegram_target_device_id"]; ok && !isIDList(v) {
+		return respondError(c, http.StatusBadRequest, "telegram_target_device_id must be device ids")
 	}
 
 	writes := make(map[string]string, len(req.Settings)+len(req.Clear))

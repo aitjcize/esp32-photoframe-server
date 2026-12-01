@@ -62,6 +62,12 @@ func (a *chatAccess) admit(chatID int64) (allowed, claimed bool) {
 	defer a.mu.Unlock()
 	raw, _ := a.settings.Get(AllowedChatsKey)
 	ids := ParseChatIDs(raw)
+	// Only a setting that is actually empty lets the first chat claim the
+	// bot. One that holds text but no chat ID (a typo) refuses everyone
+	// rather than handing the bot to whoever writes next.
+	if len(ids) == 0 && strings.TrimSpace(raw) != "" {
+		return false, false
+	}
 	if len(ids) == 0 {
 		if err := a.settings.Set(AllowedChatsKey, formatChatIDs([]int64{chatID})); err != nil {
 			return false, false

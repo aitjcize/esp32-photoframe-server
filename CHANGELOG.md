@@ -33,7 +33,8 @@
   claims it (so an existing bot keeps working for its owner); other chats
   are refused and told their chat ID, which can be added under **Allowed
   chats** in the gallery's Telegram settings. A chat can send up to 20
-  photos an hour.
+  photos an hour. A list that holds text but no chat ID refuses every chat,
+  and the bot's push targets must be device IDs.
 - **The served-image thumbnail could read files outside the data folder.**
   `/served-image-thumbnail/<id>` needed no login and built a file path from
   the id, so a crafted id read any `.jpg` the server could reach, gallery

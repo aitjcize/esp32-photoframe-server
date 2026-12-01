@@ -164,16 +164,22 @@ func (bot *Bot) handlePhoto(c tele.Context) error {
 		var successDevices []string
 		var failDevices []string
 
-		for _, id := range targetIDs {
-			id = strings.TrimSpace(id)
-			if id == "" {
+		for _, idStr := range targetIDs {
+			idStr = strings.TrimSpace(idStr)
+			if idStr == "" {
+				continue
+			}
+			// Parsed, not passed through: GORM reads a string condition as SQL
+			id, perr := strconv.ParseUint(idStr, 10, 64)
+			if perr != nil {
+				failDevices = append(failDevices, fmt.Sprintf("ID %q", idStr))
 				continue
 			}
 
 			var device model.Device
 			if err := bot.db.First(&device, id).Error; err != nil {
-				log.Printf("Failed to find target device (ID: %s): %v", id, err)
-				failDevices = append(failDevices, fmt.Sprintf("ID %s", id))
+				log.Printf("Failed to find target device (ID: %d): %v", id, err)
+				failDevices = append(failDevices, fmt.Sprintf("ID %d", id))
 				continue
 			}
 
