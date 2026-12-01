@@ -4,13 +4,13 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/mdns"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/redact"
 )
@@ -342,7 +342,7 @@ func (c *Client) GetPhoto(id int, cacheKey string, size string, album AlbumRef, 
 		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, reqURL)
 	}
 
-	return io.ReadAll(resp.Body)
+	return imageops.ReadLimited(resp.Body)
 }
 
 // DownloadPhoto fetches the full image using the Download API
@@ -367,5 +367,5 @@ func (c *Client) DownloadPhoto(id int) ([]byte, error) {
 		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, endpoint)
 	}
 
-	return io.ReadAll(resp.Body)
+	return imageops.ReadLimited(resp.Body)
 }

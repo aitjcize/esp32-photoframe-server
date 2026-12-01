@@ -12,6 +12,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
@@ -514,7 +515,7 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	} else if strings.HasPrefix(img.FilePath, "http://") || strings.HasPrefix(img.FilePath, "https://") {
 		// Topic sources (unsplash, pexels) store a remote image URL in
 		// FilePath rather than a local file — fetch it to a temp file.
-		resp, err := http.Get(img.FilePath)
+		resp, err := imageops.Download.Get(img.FilePath)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: %v", err))
 		}
@@ -522,7 +523,7 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 		if resp.StatusCode != http.StatusOK {
 			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: status %d", resp.StatusCode))
 		}
-		data, err := ioutil.ReadAll(resp.Body)
+		data, err := imageops.ReadLimited(resp.Body)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to read photo: %v", err))
 		}

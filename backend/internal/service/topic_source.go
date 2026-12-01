@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"image"
 	"math/rand/v2"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
 // topicSyncLimit is how many results one topic sync pulls per topic.
@@ -409,12 +409,12 @@ func (p *topicSourcePlugin) Fetch(req *imagesource.Request) (*imagesource.Respon
 		return PickRandomDBPhotoForDevice(p.db, p.source, req.Device, orientation, exclude)
 	}
 	load := func(item model.Image) (image.Image, error) {
-		resp, err := http.Get(item.FilePath)
+		resp, err := imageops.Download.Get(item.FilePath)
 		if err != nil {
 			return nil, err
 		}
 		defer resp.Body.Close()
-		img, _, err := image.Decode(resp.Body)
+		img, _, err := imageops.Decode(resp.Body)
 		return img, err
 	}
 	return RunDBPhotoFlow(req, p.db, pick, load)

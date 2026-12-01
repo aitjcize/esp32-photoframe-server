@@ -9,6 +9,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
 // synologyPhotosSource is the registry plugin for Synology-hosted photos. One
@@ -47,7 +48,7 @@ func (s *synologyPhotosSource) Fetch(req *imagesource.Request) (*imagesource.Res
 		if err != nil {
 			return nil, err
 		}
-		img, _, err := image.Decode(bytes.NewReader(data))
+		img, _, err := imageops.Decode(bytes.NewReader(data))
 		return img, err
 	}
 	return RunDBPhotoFlow(req, s.db, pick, load)

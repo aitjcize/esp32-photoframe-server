@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/mdns"
 )
 
@@ -149,10 +150,10 @@ func (c *Client) fetchBytes(httpClient *http.Client, path, what string) ([]byte,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return nil, resp.StatusCode, fmt.Errorf("%s returned status %d: %s", what, resp.StatusCode, string(body))
 	}
-	data, err := io.ReadAll(resp.Body)
+	data, err := imageops.ReadLimited(resp.Body)
 	return data, resp.StatusCode, err
 }
 

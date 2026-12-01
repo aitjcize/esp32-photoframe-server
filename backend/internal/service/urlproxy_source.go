@@ -2,13 +2,12 @@ package service
 
 import (
 	"fmt"
-	"image"
-	"net/http"
 
 	"gorm.io/gorm"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
 // urlProxySource is the registry plugin for "URL proxy" sources — arbitrary
@@ -47,13 +46,13 @@ func (s *urlProxySource) Fetch(req *imagesource.Request) (*imagesource.Response,
 		return nil, gorm.ErrRecordNotFound
 	}
 
-	resp, err := http.Get(picked.URL)
+	resp, err := imageops.Download.Get(picked.URL)
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", picked.URL, err)
 	}
 	defer resp.Body.Close()
 
-	img, _, err := image.Decode(resp.Body)
+	img, _, err := imageops.Decode(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", picked.URL, err)
 	}

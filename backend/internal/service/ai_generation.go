@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
 type AIGenerationService struct {
@@ -169,7 +170,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 			return nil, fmt.Errorf("failed to download image from URL: %w", err)
 		}
 		defer imgResp.Body.Close()
-		imgData, err = io.ReadAll(imgResp.Body)
+		imgData, err = imageops.ReadLimited(imgResp.Body)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read image data: %w", err)
 		}
@@ -177,7 +178,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 		return nil, fmt.Errorf("no image data in OpenAI response")
 	}
 
-	img, _, err := image.Decode(bytes.NewReader(imgData))
+	img, _, err := imageops.Decode(bytes.NewReader(imgData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode image: %w", err)
 	}
@@ -289,7 +290,7 @@ func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrai
 		return nil, fmt.Errorf("failed to decode base64 image: %w", err)
 	}
 
-	img, _, err := image.Decode(bytes.NewReader(imgData))
+	img, _, err := imageops.Decode(bytes.NewReader(imgData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to decode image: %w", err)
 	}

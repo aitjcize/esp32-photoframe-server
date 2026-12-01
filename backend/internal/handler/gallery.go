@@ -463,7 +463,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 // downloadToTemp fetches url into a temp file and returns its path; the caller
 // is responsible for removing it.
 func (h *GalleryHandler) downloadToTemp(url string) (string, error) {
-	resp, err := http.Get(url)
+	resp, err := imageops.Download.Get(url)
 	if err != nil {
 		return "", err
 	}
@@ -495,7 +495,7 @@ func (h *GalleryHandler) generateThumbnail(srcPath, destPath string) error {
 	}
 	defer f.Close()
 
-	img, _, err := image.Decode(f)
+	img, _, err := imageops.Decode(f)
 	if err != nil {
 		return err
 	}

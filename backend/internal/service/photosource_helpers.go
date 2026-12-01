@@ -281,6 +281,6 @@ func LoadLocalPhoto(dataDir string, item model.Image) (image.Image, error) {
 		return nil, err
 	}
 	defer f.Close()
-	img, _, err := image.Decode(f)
+	img, _, err := imageops.Decode(f)
 	return img, err
 }

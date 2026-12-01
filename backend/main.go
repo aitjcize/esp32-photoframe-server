@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/handler"
@@ -163,6 +164,9 @@ func main() {
 			`"error":"${error}","latency_human":"${latency_human}"}` + "\n",
 	}))
 	e.Use(echoMiddleware.Recover())
+	// Generous for photo uploads, but bounded: nothing buffers a request
+	// body without end
+	e.Use(echoMiddleware.BodyLimit("100M"))
 	e.Use(echoMiddleware.CORSWithConfig(echoMiddleware.CORSConfig{
 		AllowOrigins: []string{"http://localhost:5173", "http://homeassistant.local:8123"},
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
@@ -331,6 +335,10 @@ func main() {
 	if listenPort == "" {
 		listenPort = "9607"
 	}
+	// A client must send its request headers within this, so slow clients
+	// can't hold connections open forever (slowloris). No overall write
+	// timeout: images stream to frames on slow links.
+	e.Server.ReadHeaderTimeout = 10 * time.Second
 	e.Logger.Fatal(e.Start(":" + listenPort))
 }
 

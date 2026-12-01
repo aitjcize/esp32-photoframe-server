@@ -41,6 +41,12 @@
   the route takes the frame's token like `/image` does. Frames on firmware
   before v2.9.0 don't send it there and lose the thumbnail preview of what
   they show; update the firmware.
+- **Limits on images and requests.** An image from a source (a URL source,
+  Immich, Synology, an AI provider, an upload) over 64 MB or 100 megapixels
+  is refused instead of decoded: a small file declaring huge dimensions made
+  the server allocate gigabytes and get killed. Image downloads time out
+  after 60 seconds instead of never, request bodies are capped at 100 MB,
+  and a client must send its request headers within 10 seconds.
 - **Push sends gallery images only.** The push endpoint also took a file
   path and sent whatever file on the server it named to the device, so a
   logged-in request could read any file (the database with its stored

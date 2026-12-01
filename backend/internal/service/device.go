@@ -13,6 +13,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"gorm.io/gorm"
@@ -518,7 +519,7 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 	defer f.Close()
 
 	// 3. Decode
-	srcImg, _, err := image.Decode(f)
+	srcImg, _, err := imageops.Decode(f)
 	if err != nil {
 		return fmt.Errorf("failed to decode image: %w", err)
 	}
