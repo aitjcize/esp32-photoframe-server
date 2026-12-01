@@ -3525,18 +3525,21 @@ const dateFormatOptions = [
 const aiModelOptionsForProvider = (provider: string | undefined) => {
   if (provider === 'openai') {
     return [
-      { title: 'GPT Image 1.5', value: 'gpt-image-1.5' },
-      { title: 'GPT Image 1', value: 'gpt-image-1' },
-      { title: 'GPT Image 1 Mini', value: 'gpt-image-1-mini' },
+      { title: 'GPT Image 2.6 Flare (fast)', value: 'gpt-image-2.6-flare' },
+      {
+        title: 'GPT Image 2.6 Sunburst (detail)',
+        value: 'gpt-image-2.6-sunburst',
+      },
+      { title: 'GPT Image 2.5 Flare', value: 'gpt-image-2.5-flare' },
     ];
   } else if (provider === 'google') {
     return [
+      { title: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1' },
       {
-        title: 'Gemini 3.1 Flash Image',
-        value: 'gemini-3.1-flash-image-preview',
+        title: 'Gemini 3.1 Flash Lite Image (budget)',
+        value: 'gemini-3.1-flash-lite-image',
       },
-      { title: 'Gemini 3 Pro Image', value: 'gemini-3-pro-image-preview' },
-      { title: 'Gemini 2.5 Flash Image', value: 'gemini-2.5-flash-image' },
+      { title: 'Gemini 3 Pro Image', value: 'gemini-3-pro-image' },
     ];
   }
   return [];
@@ -3610,9 +3613,9 @@ watch(
     if (newProvider !== oldProvider && oldProvider !== undefined) {
       // Set default model for the new provider
       if (newProvider === 'openai') {
-        editingDevice.ai_model = 'gpt-image-1.5';
+        editingDevice.ai_model = 'gpt-image-2.6-flare';
       } else if (newProvider === 'google') {
-        editingDevice.ai_model = 'gemini-3.1-flash-image-preview';
+        editingDevice.ai_model = 'gemini-nano-banana-2.1';
       } else {
         editingDevice.ai_model = '';
       }

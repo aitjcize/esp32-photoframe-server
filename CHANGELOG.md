@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- **Current AI image models.** OpenAI and Google have shut down every image
+  model this server offered, so AI Generation failed. The choices are now
+  GPT Image 2.6 Flare (the new default), 2.6 Sunburst and 2.5 Flare, and
+  Nano Banana 2.1 (the new default), Gemini 3.1 Flash Lite Image and Gemini 3
+  Pro Image. Devices set to a retired model move to the provider's default.
+  OpenAI images are requested at medium quality, which the dithered panel
+  can't tell from high at a lower cost.
+
 ### Security
 
 - **A frame's access token now only fetches images and syncs config.** It
