@@ -167,7 +167,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	// ALWAYS overrides logical resolution/orientation from Headers if present
 	if wStr := c.Request().Header.Get("X-Display-Width"); wStr != "" {
-		if w, err := strconv.Atoi(wStr); err == nil && w > 0 {
+		if w, err := strconv.Atoi(wStr); err == nil && w > 0 && w <= maxDisplayDim {
 			logicalW = w
 			nativeW = w
 			if deviceFound && device.Width != w {
@@ -177,7 +177,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 	}
 	if hStr := c.Request().Header.Get("X-Display-Height"); hStr != "" {
-		if he, err := strconv.Atoi(hStr); err == nil && he > 0 {
+		if he, err := strconv.Atoi(hStr); err == nil && he > 0 && he <= maxDisplayDim {
 			logicalH = he
 			nativeH = he
 			if deviceFound && device.Height != he {
@@ -186,6 +186,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 			}
 		}
 	}
+	// A size stored before the header was bounded can't drive rendering either
+	if nativeW > maxDisplayDim || nativeH > maxDisplayDim {
+		return respondError(c, http.StatusBadRequest, "display size out of range")
+	}
+
 	// Determine effective orientation from header or device config
 	orientation := ""
 	if oStr := c.Request().Header.Get("X-Display-Orientation"); oStr != "" {
@@ -865,6 +870,10 @@ func buildConfigPayload(device *model.Device) string {
 	}
 	return string(data)
 }
+
+// maxDisplayDim bounds the display width and height a frame may ask for:
+// rendering allocates for every pixel, and the largest panel is 1872 wide.
+const maxDisplayDim = 4096
 
 // isServedThumbnailID reports whether id has the form ServeImage gives a
 // served thumbnail: decimal digits only.

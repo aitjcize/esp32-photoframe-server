@@ -50,6 +50,9 @@
   the server allocate gigabytes and get killed. Image downloads time out
   after 60 seconds instead of never, request bodies are capped at 100 MB,
   and a client must send its request headers within 10 seconds.
+- **A frame can't ask for an enormous image.** The display size a frame
+  reports is limited to 4096 pixels a side: a larger one made the server
+  allocate for every pixel.
 - **Push sends gallery images only.** The push endpoint also took a file
   path and sent whatever file on the server it named to the device, so a
   logged-in request could read any file (the database with its stored
