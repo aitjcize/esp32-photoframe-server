@@ -13,6 +13,13 @@
   could forge one to get into the server. If a frame set up before v1.10.0
   stops getting pictures (the server log names it), open it in Edit Device
   and press Save to give it a new token.
+- **A stored password never follows a changed address.** Editing a
+  Synology or Immich connection to point at another server now asks for its
+  password or API key again, and changing a device's host clears its stored
+  frame password until it is entered again (the dashboard asks once the
+  frame refuses). Before, the stored secret was sent to whatever address the
+  edit named. Renaming a frame whose host is its `.local` name changes the
+  host too, so enter the frame password again with the rename.
 
 ### Removed
 

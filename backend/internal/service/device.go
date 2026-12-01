@@ -328,17 +328,20 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 	// The password is only written by SetHTTPPassword and ChangeFramePassword,
 	// and the auth flag by the frame's answers as they come in; saving the
 	// copies loaded above could undo a change made meanwhile. A new host is
-	// the exception for the flag: the refusal was the old host's frame's,
-	// and the frame at the new one has not answered anything yet.
-	omit := []string{"http_password"}
+	// the exception: the password was entered for the old host's frame and
+	// is never sent to another address -- it is cleared, to be entered again
+	// (the webapp sends it right after this save, or asks once the frame
+	// refuses) -- and the refusal flag was the old frame's too.
+	omit := []string{}
 	if hostChanged {
+		device.HTTPPassword = ""
 		device.AuthRequired = false
 		device.AuthFailedAt = nil
 		// Likewise the stored settings were delivered, if at all, to the
 		// old host's frame: the next save pushes them to the new one.
 		device.ConfigUndelivered = true
 	} else {
-		omit = append(omit, "auth_required", "auth_failed_at", "config_undelivered")
+		omit = append(omit, "http_password", "auth_required", "auth_failed_at", "config_undelivered")
 	}
 	if err := s.db.Omit(omit...).Save(&device).Error; err != nil {
 		return nil, err

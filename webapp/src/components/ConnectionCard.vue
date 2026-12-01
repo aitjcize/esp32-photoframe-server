@@ -217,10 +217,10 @@
             type="password"
             variant="outlined"
             class="mb-4"
-            :placeholder="
-              connection.config.has_api_key ? '(unchanged)' : undefined
-            "
-            :persistent-placeholder="!!connection.config.has_api_key"
+            :placeholder="keepsSecret ? '(unchanged)' : undefined"
+            :persistent-placeholder="keepsSecret"
+            :hint="secretHint"
+            :persistent-hint="!!secretHint"
           ></v-text-field>
         </template>
         <template v-else>
@@ -243,10 +243,10 @@
             type="password"
             variant="outlined"
             class="mb-2"
-            :placeholder="
-              connection.config.has_password ? '(unchanged)' : undefined
-            "
-            :persistent-placeholder="!!connection.config.has_password"
+            :placeholder="keepsSecret ? '(unchanged)' : undefined"
+            :persistent-placeholder="keepsSecret"
+            :hint="secretHint"
+            :persistent-hint="!!secretHint"
           ></v-text-field>
           <v-checkbox
             v-model="form.skip_cert"
@@ -358,14 +358,37 @@ const resetForm = () => {
   form.skip_cert = !!cfg.skip_cert;
   form.otp_code = '';
 };
-const canConnect = computed(() => {
-  const cfg = props.connection.config || {};
-  if (isImmich.value) {
-    return !!form.url && (!!form.api_key || !!cfg.has_api_key);
+// Scheme, host and port of a URL, to tell whether an edit moves the
+// connection to another server
+const serverOf = (u: string) => {
+  try {
+    const p = new URL(u.trim());
+    return `${p.protocol}//${p.host}`.toLowerCase();
+  } catch {
+    return u.trim().replace(/\/+$/, '').toLowerCase();
   }
-  return (
-    !!form.url && !!form.account && (!!form.password || !!cfg.has_password)
-  );
+};
+// The stored secret is kept only on the same server: the server refuses to
+// send it anywhere it wasn't entered for, so a new address needs it again.
+const movedServer = computed(() => {
+  const saved = props.connection.config?.url || '';
+  return !!saved && serverOf(form.url) !== serverOf(saved);
+});
+const hasStoredSecret = computed(() => {
+  const cfg = props.connection.config || {};
+  return isImmich.value ? !!cfg.has_api_key : !!cfg.has_password;
+});
+const keepsSecret = computed(() => hasStoredSecret.value && !movedServer.value);
+const secretHint = computed(() =>
+  hasStoredSecret.value && movedServer.value
+    ? 'Enter it again for the new server address'
+    : undefined
+);
+const canConnect = computed(() => {
+  if (isImmich.value) {
+    return !!form.url && (!!form.api_key || keepsSecret.value);
+  }
+  return !!form.url && !!form.account && (!!form.password || keepsSecret.value);
 });
 const cancelEditCredentials = () => {
   editingCredentials.value = false;

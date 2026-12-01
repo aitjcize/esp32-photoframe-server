@@ -498,11 +498,23 @@ func TestChangeFramePasswordWaitsForInFlightRequests(t *testing.T) {
 
 func TestUpdateDeviceKeepsStoredPassword(t *testing.T) {
 	svc, db, id := setupFramePasswordTest(t, &fakeFrame{}, "keep-me")
+	var before model.Device
+	require.NoError(t, db.First(&before, id).Error)
 
-	d, err := svc.UpdateDevice(id, "Renamed", "frame.local", "landscape", false, false, false, false, 0, 0, "", "", "", "", "", false, "", "")
+	d, err := svc.UpdateDevice(id, "Renamed", before.Host, "landscape", false, false, false, false, 0, 0, "", "", "", "", "", false, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "Renamed", d.Name)
 	assert.Equal(t, "keep-me", storedPassword(t, db, id))
+}
+
+// The password was entered for the frame at the old address: it is never
+// sent to another one, so a new host clears it until it is entered again.
+func TestUpdateDeviceHostChangeClearsStoredPassword(t *testing.T) {
+	svc, db, id := setupFramePasswordTest(t, &fakeFrame{}, "keep-me")
+
+	_, err := svc.UpdateDevice(id, "Frame", deadHost(t), "landscape", false, false, false, false, 0, 0, "", "", "", "", "", false, "", "")
+	require.NoError(t, err)
+	assert.Equal(t, "", storedPassword(t, db, id))
 }
 
 // Writes of the connection details wait for a change in progress, so the

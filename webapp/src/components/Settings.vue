@@ -1089,9 +1089,12 @@
                                   <v-text-field
                                     v-model="deviceHttpPassword"
                                     :label="
-                                      editingDevice.http_password_set
-                                        ? 'Frame password (set — blank keeps it)'
-                                        : 'Frame password (only if enabled on the frame)'
+                                      editingDevice.http_password_set &&
+                                      deviceHostMoved
+                                        ? 'Frame password (enter it again for the new host)'
+                                        : editingDevice.http_password_set
+                                          ? 'Frame password (set — blank keeps it)'
+                                          : 'Frame password (only if enabled on the frame)'
                                     "
                                     type="password"
                                     maxlength="63"
@@ -2877,6 +2880,14 @@ const loadDeviceCalendars = async (accountId: number | null | undefined) => {
 // Edit Device State
 const showEditDeviceDialog = ref(false);
 const editingDevice = reactive<Partial<Device>>({});
+// The host the device was saved with: the server clears the stored frame
+// password when it changes (it was entered for the frame at the old address)
+const editingDeviceSavedHost = ref('');
+const deviceHostMoved = computed(
+  () =>
+    !!editingDevice.id &&
+    (editingDevice.host || '').trim() !== editingDeviceSavedHost.value.trim()
+);
 const deviceDialogTab = ref('general');
 
 // Grayscale devices ("gc16", and any future "gc8"/"gc4") hide the color-only
@@ -3645,6 +3656,7 @@ const deviceURL = (device: Device) => {
 
 const editDevice = async (device: Device) => {
   Object.assign(editingDevice, device);
+  editingDeviceSavedHost.value = device.host || '';
   if (!editingDevice.background_color) {
     editingDevice.background_color = 'white';
   }

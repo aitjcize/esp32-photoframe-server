@@ -2,7 +2,9 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -142,8 +144,27 @@ func integer(m map[string]any, key string) (int, bool) {
 	return 0, false
 }
 
+// sameServer reports whether two connection URLs name the same server
+// (scheme, host and port), so a stored secret may follow the edit.
+func sameServer(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return strings.EqualFold(ua.Scheme, ub.Scheme) && strings.EqualFold(ua.Host, ub.Host)
+}
+
+// errSecretForNewServer refuses an edit that moves a connection to another
+// server without re-entering its secret: the stored one is never sent to a
+// server it wasn't entered for.
+func errSecretForNewServer(what string) error {
+	return fmt.Errorf("enter the %s again for the new server address", what)
+}
+
 // applyConfig merges the request's config fields into the stored config.
-// Secrets (api_key, password) are replaced only when sent non-empty.
+// Secrets (api_key, password) are replaced only when sent non-empty, and
+// must be sent again when the URL moves to another server.
 func applyConfig(c *model.Connection, in map[string]any) error {
 	if in == nil {
 		in = map[string]any{}
@@ -151,11 +172,14 @@ func applyConfig(c *model.Connection, in map[string]any) error {
 	switch c.Source {
 	case model.SourceImmich:
 		cfg := c.ImmichConfig()
+		oldURL := cfg.URL
 		if v, ok := str(in, "url"); ok {
 			cfg.URL = strings.TrimRight(v, "/")
 		}
 		if v, ok := str(in, "api_key"); ok && v != "" {
 			cfg.APIKey = v
+		} else if cfg.APIKey != "" && !sameServer(oldURL, cfg.URL) {
+			return errSecretForNewServer("API key")
 		}
 		if v, ok := str(in, "memory_mode"); ok {
 			if v != service.ImmichMemoryModeLatest {
@@ -175,6 +199,7 @@ func applyConfig(c *model.Connection, in map[string]any) error {
 		return c.EncodeConfig(cfg)
 	case model.SourceSynologyPhotos:
 		cfg := c.SynologyConfig()
+		oldURL := cfg.URL
 		if v, ok := str(in, "url"); ok {
 			cfg.URL = strings.TrimRight(v, "/")
 		}
@@ -183,6 +208,8 @@ func applyConfig(c *model.Connection, in map[string]any) error {
 		}
 		if v, ok := rawStr(in, "password"); ok && v != "" {
 			cfg.Password = v
+		} else if cfg.Password != "" && !sameServer(oldURL, cfg.URL) {
+			return errSecretForNewServer("password")
 		}
 		if v, ok := boolean(in, "skip_cert"); ok {
 			cfg.SkipCert = v
