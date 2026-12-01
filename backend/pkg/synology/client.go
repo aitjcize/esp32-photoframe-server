@@ -339,7 +339,8 @@ func (c *Client) GetPhoto(id int, cacheKey string, size string, album AlbumRef, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, reqURL)
+		// Not the URL: its query carries the SynoToken (and any passphrase)
+		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, fullURL)
 	}
 
 	return imageops.ReadLimited(resp.Body)

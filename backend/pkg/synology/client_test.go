@@ -94,3 +94,20 @@ func TestLoginPostsThePasswordAndKeepsItOutOfErrors(t *testing.T) {
 	assert.NotContains(t, err.Error(), "hunter2")
 	assert.NotContains(t, err.Error(), "123456")
 }
+
+// A failed photo request names the server, not the URL: its query carries the
+// session token and a shared album's passphrase.
+func TestGetPhotoErrorLeavesOutTokenAndPassphrase(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL, "user", "pass", false)
+	require.NoError(t, err)
+	_, err = c.GetPhoto(1, "1_2", "small", AlbumRef{Passphrase: "secret-pass"}, "secret-token")
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret-token")
+	assert.NotContains(t, err.Error(), "secret-pass")
+	assert.Contains(t, err.Error(), "404")
+}

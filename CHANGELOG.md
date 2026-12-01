@@ -28,7 +28,7 @@
   offline, a certificate it doesn't trust -- used to quote that URL, so the
   password showed up in the Test result, sync status, the add-on log and a
   frame's last fetch error. Request errors now name the address without its
-  query string.
+  query string, and so does an error status from the NAS.
 - **The Telegram bot only takes photos from your chats.** Anyone who found
   the bot's username could add photos to the gallery and, with Push to
   Device on, show them on a frame. The first chat to write to the bot now
