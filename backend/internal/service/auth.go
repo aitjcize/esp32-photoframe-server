@@ -288,8 +288,12 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 		if err := s.db.First(&apiKey, claims.KeyID).Error; err != nil || apiKey.UserID != claims.UserID {
 			return nil, errors.New("token revoked")
 		}
-		// Enrich from DB for tokens issued before keys named their device
-		if claims.DeviceID == 0 && apiKey.DeviceID != nil {
+		// The key's binding as it is now, not as it was when the token was
+		// issued: rebinding a key in the UI (or unbinding it) must change
+		// which frame its token acts for. Also covers tokens issued before
+		// keys named their device.
+		claims.DeviceID = 0
+		if apiKey.DeviceID != nil {
 			claims.DeviceID = *apiKey.DeviceID
 		}
 		return claims, nil

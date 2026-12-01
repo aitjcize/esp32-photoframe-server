@@ -8,6 +8,8 @@
   used to work on the whole admin API, and a frame shows it to anyone who can
   read its settings, so anyone on the network could take over the server with
   it. It is now refused everywhere else. The web UI is unaffected.
+- **Changing a frame token's bound device takes effect at once.** A token
+  kept acting for the device it was issued for until it was replaced.
 - **Tokens signed with the old built-in secret are no longer accepted.**
   Servers before v1.10.0 signed tokens with a hard-coded secret, and anyone
   could forge one to get into the server. If a frame set up before v1.10.0

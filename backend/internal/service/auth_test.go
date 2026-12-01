@@ -238,3 +238,32 @@ func TestAuthService_IsCurrentDeviceToken(t *testing.T) {
 	require.NoError(t, svc.RevokeToken(1, key.ID))
 	assert.False(t, svc.IsCurrentDeviceToken(tok, 1, devB), "revoked")
 }
+
+// Rebinding or unbinding a key in the UI changes which frame its token acts
+// for at once, not only for tokens issued afterwards.
+func TestDeviceTokenFollowsTheKeysCurrentBinding(t *testing.T) {
+	db := setupAuthDB(t)
+	svc := NewAuthService(db, "secret-a")
+	require.NoError(t, svc.Register("admin", "pw"))
+	var user model.User
+	require.NoError(t, db.Where("username = ?", "admin").First(&user).Error)
+
+	frame7 := uint(7)
+	tok, err := svc.GenerateDeviceToken(user.ID, "admin", "frame", &frame7)
+	require.NoError(t, err)
+	claims, err := svc.ValidateToken(tok)
+	require.NoError(t, err)
+	var key model.APIKey
+	require.NoError(t, db.First(&key, claims.KeyID).Error)
+
+	frame9 := uint(9)
+	require.NoError(t, svc.UpdateTokenDevice(user.ID, key.ID, &frame9))
+	claims, err = svc.ValidateToken(tok)
+	require.NoError(t, err)
+	assert.Equal(t, frame9, claims.DeviceID)
+
+	require.NoError(t, svc.UpdateTokenDevice(user.ID, key.ID, nil))
+	claims, err = svc.ValidateToken(tok)
+	require.NoError(t, err)
+	assert.Zero(t, claims.DeviceID)
+}
