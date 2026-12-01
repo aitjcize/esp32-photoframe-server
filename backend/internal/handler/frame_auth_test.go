@@ -248,8 +248,11 @@ func TestPushToDeviceRejectedPasswordIs409(t *testing.T) {
 	db, id := frameAt(t, srv, "stale")
 	img := filepath.Join(t.TempDir(), "photo.jpg")
 	require.NoError(t, os.WriteFile(img, []byte("not really a jpeg"), 0o644))
+	require.NoError(t, db.AutoMigrate(&model.Image{}))
+	photo := model.Image{FilePath: img}
+	require.NoError(t, db.Create(&photo).Error)
 
-	rec := callDeviceHandler(t, db, id, http.MethodPost, fmt.Sprintf(`{"url":%q}`, img),
+	rec := callDeviceHandler(t, db, id, http.MethodPost, fmt.Sprintf(`{"image_id":%d}`, photo.ID),
 		(*DeviceHandler).PushToDevice)
 	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	body := decode(t, rec)

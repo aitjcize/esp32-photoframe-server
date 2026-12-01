@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -89,4 +90,25 @@ func TestGalleryIDsMustBeNumbers(t *testing.T) {
 	assert.Equal(t, http.StatusOK, call(http.MethodDelete, h.DeleteURLSource, "1"))
 	db.Model(&model.URLSource{}).Count(&sources)
 	assert.EqualValues(t, 1, sources)
+}
+
+// Push used to take a server path too and send whatever file it named to the
+// device -- any host registered as one. It takes a gallery image id only.
+func TestPushTakesOnlyAGalleryImage(t *testing.T) {
+	h := NewDeviceHandler(nil, nil, nil)
+	for name, body := range map[string]string{
+		"path only":  `{"url":"/etc/passwd"}`,
+		"no image":   `{}`,
+		"zero image": `{"image_id":0,"url":"/data/photoframe.db"}`,
+	} {
+		e := echo.New()
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.SetParamNames("id")
+		c.SetParamValues("1")
+		_ = h.PushToDevice(c)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+	}
 }

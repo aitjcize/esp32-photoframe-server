@@ -433,110 +433,115 @@ func (h *DeviceHandler) DeleteDevice(c echo.Context) error {
 
 // POST /api/devices/:id/push
 func (h *DeviceHandler) PushToDevice(c echo.Context) error {
-	deviceID, _ := strconv.Atoi(c.Param("id"))
+	deviceID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	// A gallery image only. This used to take a path too, and pushed whatever
+	// file on the server it named -- to any host registered as a device.
 	var req struct {
-		ImageID uint   `json:"image_id"`
-		URL     string `json:"url"` // Optional direct URL/Path
+		ImageID uint `json:"image_id"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
+	if req.ImageID == 0 {
+		return respondError(c, http.StatusBadRequest, "image_id required")
+	}
 
-	imagePath := req.URL
+	var imagePath string
 	var tempFile string // If we create a temp file, we must clean it up
 
-	if req.ImageID != 0 {
-		var img model.Image
-		if err := h.db.First(&img, req.ImageID).Error; err != nil {
-			return respondError(c, http.StatusNotFound, "image not found")
+	var img model.Image
+	if err := h.db.First(&img, req.ImageID).Error; err != nil {
+		return respondError(c, http.StatusNotFound, "image not found")
+	}
+
+	if img.Source == model.SourceSynologyPhotos {
+		// The Synology photo id lives in ExternalID, matching the serving path.
+		synoID, err := strconv.Atoi(img.ExternalID)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("invalid synology photo id %q: %v", img.ExternalID, err))
+		}
+		// Download from the connection the photo came from.
+		svc, err := h.conns.SynologyForImage(img)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, err.Error())
+		}
+		data, err := svc.DownloadPhoto(synoID)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download synology photo: %v", err))
 		}
 
-		if img.Source == model.SourceSynologyPhotos {
-			// The Synology photo id lives in ExternalID, matching the serving path.
-			synoID, err := strconv.Atoi(img.ExternalID)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("invalid synology photo id %q: %v", img.ExternalID, err))
-			}
-			// Download from the connection the photo came from.
-			svc, err := h.conns.SynologyForImage(img)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, err.Error())
-			}
-			data, err := svc.DownloadPhoto(synoID)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download synology photo: %v", err))
-			}
-
-			// Save to temp file
-			tmp, err := ioutil.TempFile("", "syno_push_*.jpg")
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, "failed to create temp file")
-			}
-			defer os.Remove(tmp.Name()) // Clean up
-			tempFile = tmp.Name()
-
-			if _, err := tmp.Write(data); err != nil {
-				tmp.Close()
-				return respondError(c, http.StatusInternalServerError, "failed to write temp file")
-			}
-			tmp.Close()
-			imagePath = tempFile
-		} else if img.Source == model.SourceImmich {
-			// Download from the Immich connection the photo came from.
-			svc, err := h.conns.ImmichForImage(img)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, err.Error())
-			}
-			data, err := svc.DownloadPhoto(img.ExternalID)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download immich photo: %v", err))
-			}
-
-			tmp, err := ioutil.TempFile("", "immich_push_*.jpg")
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, "failed to create temp file")
-			}
-			defer os.Remove(tmp.Name())
-			tempFile = tmp.Name()
-
-			if _, err := tmp.Write(data); err != nil {
-				tmp.Close()
-				return respondError(c, http.StatusInternalServerError, "failed to write temp file")
-			}
-			tmp.Close()
-			imagePath = tempFile
-		} else if strings.HasPrefix(img.FilePath, "http://") || strings.HasPrefix(img.FilePath, "https://") {
-			// Topic sources (unsplash, pexels) store a remote image URL in
-			// FilePath rather than a local file — fetch it to a temp file.
-			resp, err := http.Get(img.FilePath)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: %v", err))
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: status %d", resp.StatusCode))
-			}
-			data, err := ioutil.ReadAll(resp.Body)
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to read photo: %v", err))
-			}
-
-			tmp, err := ioutil.TempFile("", "url_push_*.jpg")
-			if err != nil {
-				return respondError(c, http.StatusInternalServerError, "failed to create temp file")
-			}
-			defer os.Remove(tmp.Name())
-			tempFile = tmp.Name()
-
-			if _, err := tmp.Write(data); err != nil {
-				tmp.Close()
-				return respondError(c, http.StatusInternalServerError, "failed to write temp file")
-			}
-			tmp.Close()
-			imagePath = tempFile
-		} else {
-			imagePath = img.FilePath
+		// Save to temp file
+		tmp, err := ioutil.TempFile("", "syno_push_*.jpg")
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, "failed to create temp file")
 		}
+		defer os.Remove(tmp.Name()) // Clean up
+		tempFile = tmp.Name()
+
+		if _, err := tmp.Write(data); err != nil {
+			tmp.Close()
+			return respondError(c, http.StatusInternalServerError, "failed to write temp file")
+		}
+		tmp.Close()
+		imagePath = tempFile
+	} else if img.Source == model.SourceImmich {
+		// Download from the Immich connection the photo came from.
+		svc, err := h.conns.ImmichForImage(img)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, err.Error())
+		}
+		data, err := svc.DownloadPhoto(img.ExternalID)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download immich photo: %v", err))
+		}
+
+		tmp, err := ioutil.TempFile("", "immich_push_*.jpg")
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, "failed to create temp file")
+		}
+		defer os.Remove(tmp.Name())
+		tempFile = tmp.Name()
+
+		if _, err := tmp.Write(data); err != nil {
+			tmp.Close()
+			return respondError(c, http.StatusInternalServerError, "failed to write temp file")
+		}
+		tmp.Close()
+		imagePath = tempFile
+	} else if strings.HasPrefix(img.FilePath, "http://") || strings.HasPrefix(img.FilePath, "https://") {
+		// Topic sources (unsplash, pexels) store a remote image URL in
+		// FilePath rather than a local file — fetch it to a temp file.
+		resp, err := http.Get(img.FilePath)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: %v", err))
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: status %d", resp.StatusCode))
+		}
+		data, err := ioutil.ReadAll(resp.Body)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to read photo: %v", err))
+		}
+
+		tmp, err := ioutil.TempFile("", "url_push_*.jpg")
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, "failed to create temp file")
+		}
+		defer os.Remove(tmp.Name())
+		tempFile = tmp.Name()
+
+		if _, err := tmp.Write(data); err != nil {
+			tmp.Close()
+			return respondError(c, http.StatusInternalServerError, "failed to write temp file")
+		}
+		tmp.Close()
+		imagePath = tempFile
+	} else {
+		imagePath = img.FilePath
 	}
 
 	if imagePath == "" {

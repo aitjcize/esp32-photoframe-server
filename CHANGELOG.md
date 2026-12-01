@@ -41,6 +41,11 @@
   the route takes the frame's token like `/image` does. Frames on firmware
   before v2.9.0 don't send it there and lose the thumbnail preview of what
   they show; update the firmware.
+- **Push sends gallery images only.** The push endpoint also took a file
+  path and sent whatever file on the server it named to the device, so a
+  logged-in request could read any file (the database with its stored
+  secrets, for one) through a host registered as a device. Nothing used it;
+  it's gone.
 - **Gallery and URL-source ids must be numbers.** A crafted id reached the
   database as SQL, so a logged-in request could delete every URL source at
   once.
