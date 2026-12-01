@@ -193,10 +193,11 @@ func main() {
 	// Unified endpoint: source resolved server-side from the device.
 	e.GET("/image", ih.ServeImage, deviceMiddleware)
 
-	// Thumbnail likely needs protection too, or obscure IDs. For now, keep public as they are temporary?
-	// User said "access the /image/<source>/ endpoint. This one... people can't just access".
-	// Let's protect main image endpoint.
-	e.GET("/served-image-thumbnail/:id", ih.GetServedImageThumbnail)
+	// The thumbnail of the image just served, named in its X-Thumbnail-URL.
+	// The frame fetches it with its token (firmware v2.9.0 and later); the
+	// ids are timestamps, so without one anyone could fetch what a frame
+	// shows.
+	e.GET("/served-image-thumbnail/:id", ih.GetServedImageThumbnail, deviceMiddleware)
 
 	// Device Config Sync (Protected - device token or session auth)
 	e.POST("/api/device-config/sync", ih.SyncDeviceConfig, deviceMiddleware)

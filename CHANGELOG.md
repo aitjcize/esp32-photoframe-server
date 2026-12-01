@@ -34,6 +34,13 @@
   are refused and told their chat ID, which can be added under **Allowed
   chats** in the gallery's Telegram settings. A chat can send up to 20
   photos an hour.
+- **The served-image thumbnail could read files outside the data folder.**
+  `/served-image-thumbnail/<id>` needed no login and built a file path from
+  the id, so a crafted id read any `.jpg` the server could reach, gallery
+  photos included. Only the ids the server hands out are accepted now, and
+  the route takes the frame's token like `/image` does. Frames on firmware
+  before v2.9.0 don't send it there and lose the thumbnail preview of what
+  they show; update the firmware.
 - **Settings no longer hand out secrets.** The settings page loaded the
   server's token-signing key along with the Google client secret, the
   OpenAI and Gemini keys and the Telegram bot token, and the settings API

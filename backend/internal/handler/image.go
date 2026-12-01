@@ -866,10 +866,26 @@ func buildConfigPayload(device *model.Device) string {
 	return string(data)
 }
 
+// isServedThumbnailID reports whether id has the form ServeImage gives a
+// served thumbnail: decimal digits only.
+func isServedThumbnailID(id string) bool {
+	if id == "" || len(id) > 20 {
+		return false
+	}
+	for _, r := range id {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *ImageHandler) GetServedImageThumbnail(c echo.Context) error {
 	id := c.Param("id")
-	// Prevent directory traversal
-	if id == "" || id == "." || id == ".." {
+	// The ids ServeImage hands out are UnixNano timestamps. Anything else is
+	// refused before it reaches a path: "x/../../<dir>/<name>" used to read
+	// any .jpg on the host, and this route needs no login.
+	if !isServedThumbnailID(id) {
 		return respondError(c, http.StatusBadRequest, "invalid id")
 	}
 
