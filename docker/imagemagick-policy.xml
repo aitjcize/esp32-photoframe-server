@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ImageMagick policy for the server. ImageMagick reads uploads (whose file
+  extension picks the coder) and Immich originals (format guessed from the
+  content), so the coders that script, draw text from files, or fetch URLs
+  are turned off, and so are the PostScript/PDF delegates. The photo formats
+  the server converts (JPEG, PNG, WebP, GIF, HEIC/HEIF/AVIF, TIFF, BMP,
+  camera RAW) stay on. Resource limits keep a decompression bomb from
+  exhausting the add-on.
+-->
+<policymap>
+  <policy domain="resource" name="memory" value="1GiB"/>
+  <policy domain="resource" name="map" value="2GiB"/>
+  <policy domain="resource" name="disk" value="4GiB"/>
+  <policy domain="resource" name="width" value="32KP"/>
+  <policy domain="resource" name="height" value="32KP"/>
+  <policy domain="resource" name="area" value="256MP"/>
+  <policy domain="resource" name="time" value="120"/>
+  <policy domain="coder" rights="none" pattern="{MSL,MVG,SVG,MSVG,RSVG,SVGZ,TEXT,TXT,LABEL,CAPTION,PANGO,URL,HTTP,HTTPS,FTP,EPHEMERAL,PS,PS2,PS3,EPS,EPI,EPSF,EPSI,EPT,PDF,PDFA,AI,XPS}"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+</policymap>

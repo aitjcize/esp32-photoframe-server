@@ -34,6 +34,19 @@
   are refused and told their chat ID, which can be added under **Allowed
   chats** in the gallery's Telegram settings. A chat can send up to 20
   photos an hour.
+- **The add-on no longer has access to Home Assistant's configuration
+  folder.** It mounted all of `/config` read-write only to move data out of
+  it once, in v1.4.8 (February 2026). The mount and that migration are gone.
+- **ImageMagick runs with a restrictive policy.** Uploads and Immich
+  originals go through ImageMagick, which allowed every coder. Scripting,
+  text-from-file, URL and PostScript/PDF coders are now off, and image size,
+  memory and time are capped; the photo formats (JPEG, PNG, WebP, GIF,
+  HEIC/HEIF/AVIF, TIFF, BMP) convert as before.
+
+### Upgrading
+
+- **From v1.4.7 or older:** update to v1.19.x first and start it once, so it
+  moves your data out of `/config`; this release no longer does.
 
 ### Removed
 

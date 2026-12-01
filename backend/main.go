@@ -27,88 +27,9 @@ func main() {
 		dbPath = "esp32-photoframe/photoframe.db"
 	}
 
-	// Migration Logic: Check if legacy DB exists in /config and new DB doesn't exist
-	// This is specific to HA Add-on migration
-	legacyDBPath := "/config/esp32-photoframe-server/photoframe.db"
-	if dbPath == "/data/photoframe.db" {
-		if _, err := os.Stat(legacyDBPath); err == nil {
-			if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-				log.Println("Migrating database from legacy path:", legacyDBPath)
-				if err := os.Rename(legacyDBPath, dbPath); err != nil {
-					log.Printf("Failed to migrate database: %v", err)
-					// Try copying if rename fails (start across filesystems)
-					input, err := os.ReadFile(legacyDBPath)
-					if err == nil {
-						err = os.WriteFile(dbPath, input, 0644)
-						if err == nil {
-							log.Println("Database copied successfully")
-							os.Remove(legacyDBPath)
-						} else {
-							log.Printf("Failed to copy database: %v", err)
-						}
-					}
-				} else {
-					log.Println("Database migration successful")
-				}
-			}
-		}
-	}
-
-	// Data Directory Migration for Add-on
-	// Check if legacy data directory exists and new data directory is /data
 	dataDir := os.Getenv("DATA_DIR")
 	if dataDir == "" {
 		dataDir = "esp32-photoframe/data"
-	}
-	legacyDataDir := "/config/esp32-photoframe-server/data"
-
-	if dataDir == "/data" {
-		if info, err := os.Stat(legacyDataDir); err == nil && info.IsDir() {
-			log.Println("Found legacy data directory, attempting migration to:", dataDir)
-
-			// Use pure Go for copying to ensure compatibility with BusyBox
-			// BusyBox cp doesn't support -n flag
-			err := filepath.Walk(legacyDataDir, func(srcPath string, info os.FileInfo, err error) error {
-				if err != nil {
-					return err
-				}
-
-				// Calculate relative path
-				relPath, err := filepath.Rel(legacyDataDir, srcPath)
-				if err != nil {
-					return err
-				}
-				dstPath := filepath.Join(dataDir, relPath)
-
-				if info.IsDir() {
-					return os.MkdirAll(dstPath, info.Mode())
-				}
-
-				// Skip if destination already exists (no-clobber behavior)
-				if _, err := os.Stat(dstPath); err == nil {
-					log.Printf("Skipping %s (already exists)", relPath)
-					return nil
-				}
-
-				// Copy file
-				input, err := os.ReadFile(srcPath)
-				if err != nil {
-					return err
-				}
-				if err := os.WriteFile(dstPath, input, info.Mode()); err != nil {
-					return err
-				}
-				log.Printf("Copied %s", relPath)
-				return nil
-			})
-
-			if err != nil {
-				log.Printf("Failed to migrate data directory: %v", err)
-			} else {
-				log.Println("Data directory migration successful")
-				log.Println("Please manually verify and remove legacy data in " + legacyDataDir)
-			}
-		}
 	}
 
 	// Ensure directory exists for dbPath

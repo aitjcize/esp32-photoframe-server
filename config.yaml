@@ -16,8 +16,6 @@ ingress_port: 9607
 panel_icon: mdi:image-frame
 panel_title: ESP32 PhotoFrame Server
 webui: http://[HOST]:[PORT:9607]
-map:
-  - config:rw
 options: {}
 schema: {}
 environment:

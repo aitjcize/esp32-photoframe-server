@@ -106,6 +106,10 @@ COPY --from=frontend-builder /app/dist /app/static
 # Copy Migrations
 COPY backend/db/migrations /app/db/migrations
 
+# ImageMagick policy: no scripting, text-from-file, URL or PostScript coders,
+# and resource limits (see the file)
+COPY docker/imagemagick-policy.xml /etc/ImageMagick-7/policy.xml
+
 WORKDIR /app
 
 # Environment Variables
