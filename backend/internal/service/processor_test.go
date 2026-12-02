@@ -12,7 +12,7 @@ import (
 func TestMapProcessingSettings_CompressDynamicRange(t *testing.T) {
 	proc := NewProcessorService()
 
-	on := proc.MapProcessingSettings(&photoframe.ProcessingSettings{CompressDynamicRange: true}, nil, false)
+	on := proc.MapProcessingSettings(&photoframe.ProcessingSettings{CompressDynamicRange: true}, nil, 0)
 	if _, ok := on["compress-dynamic-range"]; !ok {
 		t.Errorf("true: expected --compress-dynamic-range, got %v", on)
 	}
@@ -20,7 +20,7 @@ func TestMapProcessingSettings_CompressDynamicRange(t *testing.T) {
 		t.Errorf("true: unexpected --no-compress-dynamic-range in %v", on)
 	}
 
-	off := proc.MapProcessingSettings(&photoframe.ProcessingSettings{CompressDynamicRange: false}, nil, false)
+	off := proc.MapProcessingSettings(&photoframe.ProcessingSettings{CompressDynamicRange: false}, nil, 0)
 	if _, ok := off["no-compress-dynamic-range"]; !ok {
 		t.Errorf("false: expected --no-compress-dynamic-range, got %v", off)
 	}
@@ -29,7 +29,7 @@ func TestMapProcessingSettings_CompressDynamicRange(t *testing.T) {
 	}
 
 	// No settings at all: neither flag, the CLI keeps its defaults.
-	none := proc.MapProcessingSettings(nil, nil, false)
+	none := proc.MapProcessingSettings(nil, nil, 0)
 	for _, k := range []string{"compress-dynamic-range", "no-compress-dynamic-range"} {
 		if _, ok := none[k]; ok {
 			t.Errorf("nil settings: unexpected --%s in %v", k, none)

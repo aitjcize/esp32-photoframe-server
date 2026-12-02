@@ -475,12 +475,15 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 	}
 
-	// GC16 grayscale mode: prefer the device-reported display type, falling back
+	// Grayscale mode: prefer the device-reported display type, falling back
 	// to the board name for firmware that predates the display_type field.
 	// Only treat as grayscale when the device is known.
-	grayscale := deviceFound && device.IsGrayscale()
+	grayLevels := 0
+	if deviceFound {
+		grayLevels = device.GrayLevels()
+	}
 
-	headerOpts := h.processor.MapProcessingSettings(settings, palette, grayscale)
+	headerOpts := h.processor.MapProcessingSettings(settings, palette, grayLevels)
 	for k, v := range headerOpts {
 		procOptions[k] = v
 	}

@@ -21,7 +21,10 @@ func NewProcessorService() *ProcessorService {
 	return &ProcessorService{}
 }
 
-func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, grayscale bool) map[string]string {
+// MapProcessingSettings maps a device's processing settings and palette to
+// epaper-image-convert options. grayLevels is 0 for a color panel, else the
+// number of gray levels its panel shows (16, or 4 for a "gc4" panel).
+func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, grayLevels int) map[string]string {
 	opts := make(map[string]string)
 
 	// Tone/dither options come from the device's stored settings. When settings
@@ -65,12 +68,18 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 		}
 	}
 
-	if grayscale {
-		// GC16: the whole gray palette (theoretical output ramp + the calibrated
+	if grayLevels > 0 {
+		// The whole gray palette (theoretical output ramp + the calibrated
 		// perceived ramp) lives in epaper-image-convert -- we never hardcode a
 		// gray ramp here. If the device reported its measured luminance endpoints
 		// (Y of full black/white), pass them so the CLI derives the panel's
-		// perceived ramp; otherwise fall back to the built-in grayscale16 preset.
+		// perceived ramp; otherwise fall back to the built-in preset for its
+		// number of levels. 16 levels is the CLI's default, and --gray-levels
+		// (new in 0.1.22) is passed only for other counts so an older converter
+		// keeps working for GC16 devices.
+		if grayLevels != 16 {
+			opts["gray-levels"] = fmt.Sprintf("%d", grayLevels)
+		}
 		if palette != nil && palette.BlackY != nil && palette.WhiteY != nil {
 			opts["gray-black-y"] = fmt.Sprintf("%v", *palette.BlackY)
 			opts["gray-white-y"] = fmt.Sprintf("%v", *palette.WhiteY)
@@ -78,7 +87,7 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 				opts["gray-gamma"] = fmt.Sprintf("%v", *palette.Gamma)
 			}
 		} else {
-			opts["palette-preset"] = "grayscale16"
+			opts["palette-preset"] = fmt.Sprintf("grayscale%d", grayLevels)
 		}
 	} else if palette != nil {
 		paletteWrapper := map[string]interface{}{

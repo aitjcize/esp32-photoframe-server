@@ -626,9 +626,9 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 	}
 
 	// Merge processing settings + palette so the CLI quantizes to the right
-	// color model. Without this a grayscale (GC16) panel would fall back to
-	// Spectra-6 color quantization. Mirrors what the /image handler does.
-	grayscale := device.IsGrayscale()
+	// color model. Without this a grayscale panel would fall back to Spectra-6
+	// color quantization. Mirrors what the /image handler does.
+	grayLevels := device.GrayLevels()
 
 	// Parse the device's stored color palette (JSON string column); nil if
 	// absent or empty ("{}"). For grayscale panels this supplies a calibrated
@@ -649,7 +649,7 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 
 	// Merge the mapped CLI options (palette, tone-mapping, etc.) without
 	// clobbering dimension/orientation/format already set above.
-	mapped := s.processor.MapProcessingSettings(settings, palette, grayscale)
+	mapped := s.processor.MapProcessingSettings(settings, palette, grayLevels)
 	for k, v := range mapped {
 		if k == "dimension" || k == "orientation" || k == "format" {
 			continue

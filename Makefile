@@ -32,12 +32,17 @@ run:
 	docker rm -f photoframe-server || true
 	docker run -d -p 9607:9607 -v "$(PWD)/data:/data" --name photoframe-server photoframe-server
 
+# The oldest epaper-image-convert the backend's options work with (--gray-levels
+# for 4-gray panels)
+CONVERTER_MIN_VERSION := 0.1.22
+
 dev:
-	@if ! command -v epaper-image-convert >/dev/null 2>&1; then \
-		echo "Installing epaper-image-convert..."; \
-		npm install -g @aitjcize/epaper-image-convert; \
+	@have="$$(epaper-image-convert --version 2>/dev/null)"; \
+	if [ -z "$$have" ] || [ "$$(printf '%s\n%s\n' "$(CONVERTER_MIN_VERSION)" "$$have" | sort -V | head -1)" != "$(CONVERTER_MIN_VERSION)" ]; then \
+		echo "Installing epaper-image-convert (have: $${have:-none}, need >= $(CONVERTER_MIN_VERSION))..."; \
+		npm install -g @aitjcize/epaper-image-convert@latest; \
 	else \
-		echo "epaper-image-convert already installed, skipping..."; \
+		echo "epaper-image-convert $$have already installed, skipping..."; \
 	fi
 	@if [ ! -f bin/fonts/NotoSans-Regular.ttf ]; then \
 		echo "Downloading NotoSans font..."; \

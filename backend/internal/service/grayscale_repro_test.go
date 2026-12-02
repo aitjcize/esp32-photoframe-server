@@ -1,10 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
@@ -41,7 +45,7 @@ func TestGrayscale_AutoRotate_FirmwarePalette(t *testing.T) {
 	}
 
 	opts := map[string]string{"dimension": "64x48", "format": "png"}
-	for k, v := range proc.MapProcessingSettings(nil, &pal, true) {
+	for k, v := range proc.MapProcessingSettings(nil, &pal, 16) {
 		opts[k] = v
 	}
 	t.Logf("opts: %+v", opts)
@@ -56,7 +60,7 @@ func TestGrayscale_AutoRotate_NoPalette(t *testing.T) {
 	haveCLI(t)
 	proc := NewProcessorService()
 	opts := map[string]string{"dimension": "64x48", "format": "png"}
-	for k, v := range proc.MapProcessingSettings(nil, nil, true) {
+	for k, v := range proc.MapProcessingSettings(nil, nil, 16) {
 		opts[k] = v
 	}
 	t.Logf("opts: %+v", opts)
@@ -77,7 +81,7 @@ func TestGrayscale_AutoRotate_ColorPalette(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	opts := map[string]string{"dimension": "64x48", "format": "png"}
-	for k, v := range proc.MapProcessingSettings(nil, &pal, true) {
+	for k, v := range proc.MapProcessingSettings(nil, &pal, 16) {
 		opts[k] = v
 	}
 	t.Logf("opts: %+v", opts)
@@ -94,7 +98,7 @@ func TestGrayscale_OptsUsePresetOrEndpoints(t *testing.T) {
 	proc := NewProcessorService()
 
 	// No device palette -> built-in preset, no hardcoded palette JSON.
-	opts := proc.MapProcessingSettings(nil, nil, true)
+	opts := proc.MapProcessingSettings(nil, nil, 16)
 	if got := opts["palette-preset"]; got != "grayscale16" {
 		t.Errorf("no-palette grayscale: palette-preset = %q, want grayscale16", got)
 	}
@@ -105,7 +109,7 @@ func TestGrayscale_OptsUsePresetOrEndpoints(t *testing.T) {
 	// Device-reported luminance endpoints -> passed to the CLI for derivation.
 	black, white := 0.02, 0.90
 	pal := &photoframe.Palette{BlackY: &black, WhiteY: &white}
-	opts = proc.MapProcessingSettings(nil, pal, true)
+	opts = proc.MapProcessingSettings(nil, pal, 16)
 	if opts["gray-black-y"] != "0.02" || opts["gray-white-y"] != "0.9" {
 		t.Errorf("endpoints: gray-black-y=%q gray-white-y=%q, want 0.02/0.9",
 			opts["gray-black-y"], opts["gray-white-y"])
@@ -123,7 +127,7 @@ func TestGrayscale_AutoRotate_CalibratedEndpoints(t *testing.T) {
 	black, white := 0.03, 0.85
 	pal := &photoframe.Palette{BlackY: &black, WhiteY: &white}
 	opts := map[string]string{"dimension": "64x48", "format": "png"}
-	for k, v := range proc.MapProcessingSettings(nil, pal, true) {
+	for k, v := range proc.MapProcessingSettings(nil, pal, 16) {
 		opts[k] = v
 	}
 	t.Logf("opts: %+v", opts)
@@ -145,11 +149,84 @@ func TestGrayscale_AutoRotate_WithSettings(t *testing.T) {
 	var pal photoframe.Palette
 	_ = json.Unmarshal([]byte(fwPalette), &pal)
 	opts := map[string]string{"dimension": "64x48", "format": "png"}
-	for k, v := range proc.MapProcessingSettings(settings, &pal, true) {
+	for k, v := range proc.MapProcessingSettings(settings, &pal, 16) {
 		opts[k] = v
 	}
 	t.Logf("opts: %+v", opts)
 	if _, _, err := proc.ProcessImage(grayImg(), opts); err != nil {
 		t.Fatalf("ProcessImage failed (this is the 500): %v", err)
+	}
+}
+
+// A 4-gray ("gc4") device: the CLI is told its level count, both with and
+// without the device's luminance endpoints.
+func TestGrayscale_FourLevelOpts(t *testing.T) {
+	proc := NewProcessorService()
+
+	opts := proc.MapProcessingSettings(nil, nil, 4)
+	if opts["palette-preset"] != "grayscale4" || opts["gray-levels"] != "4" {
+		t.Errorf("no-palette gc4: palette-preset=%q gray-levels=%q, want grayscale4/4",
+			opts["palette-preset"], opts["gray-levels"])
+	}
+
+	black, white := 0.02, 0.90
+	opts = proc.MapProcessingSettings(nil, &photoframe.Palette{BlackY: &black, WhiteY: &white}, 4)
+	if opts["gray-levels"] != "4" || opts["gray-black-y"] != "0.02" {
+		t.Errorf("calibrated gc4: gray-levels=%q gray-black-y=%q, want 4/0.02",
+			opts["gray-levels"], opts["gray-black-y"])
+	}
+
+	// GC16 and color panels get no --gray-levels: converters before 0.1.22
+	// don't know the flag
+	if _, ok := proc.MapProcessingSettings(nil, nil, 16)["gray-levels"]; ok {
+		t.Error("GC16: should not emit gray-levels")
+	}
+	if _, ok := proc.MapProcessingSettings(nil, &photoframe.Palette{BlackY: &black, WhiteY: &white}, 16)["gray-levels"]; ok {
+		t.Error("calibrated GC16: should not emit gray-levels")
+	}
+	if _, ok := proc.MapProcessingSettings(nil, nil, 0)["gray-levels"]; ok {
+		t.Error("color panel: should not emit gray-levels")
+	}
+}
+
+// The converter dithers a gc4 device's picture to the four levels 0, 85, 170
+// and 255 (needs epaper-image-convert 0.1.22 or later).
+func TestGrayscale_FourLevelOutput(t *testing.T) {
+	haveCLI(t)
+	out, err := exec.Command("epaper-image-convert", "--version").Output()
+	if err != nil {
+		t.Fatalf("epaper-image-convert --version: %v", err)
+	}
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d.%d.%d", &major, &minor, &patch); err != nil {
+		t.Fatalf("parse converter version %q: %v", out, err)
+	}
+	if major == 0 && (minor < 1 || (minor == 1 && patch < 22)) {
+		t.Skipf("epaper-image-convert %s predates 4-level grayscale (0.1.22)", strings.TrimSpace(string(out)))
+	}
+	proc := NewProcessorService()
+	black, white := 0.03, 0.85
+	for _, pal := range []*photoframe.Palette{nil, {BlackY: &black, WhiteY: &white}} {
+		opts := map[string]string{"dimension": "64x48", "format": "png"}
+		for k, v := range proc.MapProcessingSettings(nil, pal, 4) {
+			opts[k] = v
+		}
+		out, _, err := proc.ProcessImage(grayImg(), opts)
+		if err != nil {
+			t.Fatalf("ProcessImage failed: %v", err)
+		}
+		img, err := png.Decode(bytes.NewReader(out))
+		if err != nil {
+			t.Fatalf("decode output: %v", err)
+		}
+		b := img.Bounds()
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				r, _, _, _ := img.At(x, y).RGBA()
+				if v := r >> 8; v%85 != 0 {
+					t.Fatalf("pixel (%d,%d) = %d, not one of the four levels", x, y, v)
+				}
+			}
+		}
 	}
 }

@@ -2222,10 +2222,10 @@
                           class="mt-2 mb-4"
                         >
                           Calibrate the measured luminance of your grayscale
-                          (GC16) panel. These two values are the relative
-                          luminance (Y, 0&ndash;1) of full black and full white
-                          as displayed by your specific panel. They drive the
-                          grayscale dithering and dynamic-range compression.
+                          panel. These two values are the relative luminance (Y,
+                          0&ndash;1) of full black and full white as displayed
+                          by your specific panel. They drive the grayscale
+                          dithering and dynamic-range compression.
                         </v-alert>
 
                         <p class="text-body-2 mb-4">
@@ -2930,7 +2930,7 @@ const deviceHostMoved = computed(
 );
 const deviceDialogTab = ref('general');
 
-// Grayscale devices ("gc16", and any future "gc8"/"gc4") hide the color-only
+// Grayscale devices ("gc16", or "gc4" for a 4-gray panel) hide the color-only
 // controls — the 6-color palette calibration and saturation don't apply.
 const isGrayscale = computed(() =>
   (editingDevice.display_type ?? '').startsWith('gc')
@@ -3166,7 +3166,7 @@ const devicePalette = reactive<
   green: { r: 39, g: 102, b: 60 },
 });
 
-// Grayscale (GC16) calibration — the panel-measured relative luminance (Y, 0..1)
+// Grayscale calibration — the panel-measured relative luminance (Y, 0..1)
 // of full black / full white. Synced to the device through the same per-device
 // palette path as the 6-color palette (color_palette: { black_y, white_y }).
 const grayscaleCal = reactive<{
@@ -3980,7 +3980,7 @@ const saveDevice = async () => {
           google_api_key: deviceConfig.google_api_key,
         },
         processing_settings: { ...deviceProcessing },
-        // Grayscale (GC16) panels are calibrated by two luminance endpoints;
+        // Grayscale panels are calibrated by two luminance endpoints;
         // color panels by the 6 named colors. Both ride the same color_palette
         // field, which the server stores and the device pulls via X-Config-Payload.
         color_palette: isGrayscale.value

@@ -63,7 +63,8 @@ type Device struct {
 	Orientation string `json:"orientation"`
 	BoardName   string `json:"board_name"`
 	// Display color model reported by the device: "spectra6" (6-color ACeP),
-	// "gc16" (16-level grayscale / IT8951), or "" (legacy, treated as spectra6).
+	// "gc16" (16-level grayscale / IT8951), "gc4" (4-level grayscale, UC8179 on
+	// the reTerminal E1001), or "" (legacy, treated as spectra6).
 	DisplayType   string  `json:"display_type" gorm:"default:''"`
 	EnableCollage bool    `json:"enable_collage"` // Per-device collage setting
 	ShowDate      bool    `json:"show_date"`
@@ -137,9 +138,22 @@ func (d *Device) AfterFind(tx *gorm.DB) error {
 	return nil
 }
 
-// IsGrayscale reports whether this device drives a grayscale (GC16) panel.
+// IsGrayscale reports whether this device drives a grayscale panel.
 func (d *Device) IsGrayscale() bool {
 	return strings.HasPrefix(d.DisplayType, "gc") || d.BoardName == "seeedstudio_reterminal_e1003"
+}
+
+// GrayLevels is the number of gray levels the device's panel shows: 0 for a
+// color panel, 4 for a "gc4" panel, 16 for any other grayscale one.
+func (d *Device) GrayLevels() int {
+	switch {
+	case !d.IsGrayscale():
+		return 0
+	case d.DisplayType == "gc4":
+		return 4
+	default:
+		return 16
+	}
 }
 
 const (
