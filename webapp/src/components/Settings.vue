@@ -2745,7 +2745,7 @@ const newURL = reactive({
 const loadURLSources = async () => {
   try {
     const res = await listURLSources();
-    urlSources.value = res;
+    urlSources.value = res || [];
   } catch (e) {
     console.error('Failed to load URL sources', e);
   }

@@ -316,3 +316,31 @@ describe('Settings secrets', () => {
     );
   });
 });
+
+describe('Settings URL proxy', () => {
+  it('shows the empty-state row once the last source is deleted', async () => {
+    window.location.hash = '#src=url';
+    // The server lists one source, then (after the delete) none: null.
+    let listed = 0;
+    await mountSettings({
+      'GET gallery/urls': () => ({
+        data:
+          listed++ === 0
+            ? [{ id: 7, url: 'http://cam/snap.jpg', device_ids: null }]
+            : null,
+      }),
+      'DELETE gallery/urls/7': { data: {} },
+    });
+    expect(document.body.textContent).toContain('http://cam/snap.jpg');
+    await click(
+      document
+        .querySelector('tbody tr .mdi-delete')!
+        .closest('button') as HTMLElement
+    );
+    await click(findButton('Confirm'));
+    expect(backend.calls('DELETE gallery/urls/7')).toHaveLength(1);
+    expect(backend.calls('GET gallery/urls')).toHaveLength(2);
+    expect(document.body.textContent).not.toContain('http://cam/snap.jpg');
+    expect(document.body.textContent).toContain('No URL sources added.');
+  });
+});

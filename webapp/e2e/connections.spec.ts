@@ -379,22 +379,15 @@ test('URL proxy sources are added, bound to frames, edited and deleted', async (
   await expect(
     app.locator('tbody tr').filter({ hasText: 'b.jpg' })
   ).toHaveCount(0);
-  expect(await server.api('GET', 'gallery/urls')).toBeNull();
+  expect(await server.api('GET', 'gallery/urls')).toEqual([]);
+  await expect(app.getByText('No URL sources added.')).toBeVisible();
 });
 
-// Known bug: GET /api/gallery/urls answers null for no sources, which
-// Settings.vue keeps as the list, so the table (and its "No URL sources
-// added." row) fails to render. Expected to fail until that is fixed.
-test.fail(
-  'an empty URL proxy list shows its empty-state row',
-  async ({ app }) => {
-    const listed = app.waitForResponse((r) =>
-      r.url().endsWith('/api/gallery/urls')
-    );
-    await pickSource(app, 'URL Proxy');
-    await listed;
-    await expect(app.getByText('No URL sources added.')).toBeVisible({
-      timeout: 3000,
-    });
-  }
-);
+test('an empty URL proxy list shows its empty-state row', async ({ app }) => {
+  const listed = app.waitForResponse((r) =>
+    r.url().endsWith('/api/gallery/urls')
+  );
+  await pickSource(app, 'URL Proxy');
+  expect(await (await listed).json()).toEqual([]);
+  await expect(app.getByText('No URL sources added.')).toBeVisible();
+});

@@ -677,7 +677,7 @@ func (h *GalleryHandler) ListURLSources(c echo.Context) error {
 		DeviceIDs []uint    `json:"device_ids"`
 	}
 
-	var resp []URLSourceResponse
+	resp := []URLSourceResponse{}
 
 	// Collecting Bindings
 	// Opt: Pre-fetch all mappings

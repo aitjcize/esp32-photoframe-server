@@ -313,6 +313,10 @@ func TestURLSourcesCRUD(t *testing.T) {
 	d1, _ := a.device(model.Device{Name: "One"})
 	d2, _ := a.device(model.Device{Name: "Two"})
 
+	empty := a.admin(http.MethodGet, "/api/gallery/urls", nil)
+	require.Equal(t, http.StatusOK, empty.Code)
+	assert.JSONEq(t, "[]", empty.Body.String(), "no sources is an empty list, not null")
+
 	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/gallery/urls", map[string]any{"url": ""}).Code)
 	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/gallery/urls", "{").Code)
 
