@@ -398,3 +398,30 @@ func TestServedThumbnailMissingIs404(t *testing.T) {
 	rec := a.request(http.MethodGet, "/served-image-thumbnail/12345", nil, tok)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
+
+// A panel that dithers on-device gets full-color PNG, even from firmware
+// that takes epdgz, and a reported X-Display-Type is stored.
+func TestServeImageSendsFullColorToOnDevicePanels(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	a.uploadPhoto(128, 80)
+	d, tok := a.device(model.Device{Source: model.SourceGallery, Width: 64, Height: 40})
+
+	rec := a.request(http.MethodGet, "/image", nil, tok,
+		"X-Firmware-Version", "2.20.0", "X-Display-Type", "rgb")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
+	assert.NotEmpty(t, rec.Header().Get("X-Thumbnail-URL"))
+	img := decodePNG(t, rec.Body.Bytes())
+	assert.Equal(t, image.Rect(0, 0, 64, 40), img.Bounds())
+	colors := map[[3]uint32]bool{}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			colors[[3]uint32{r >> 8, g >> 8, bl >> 8}] = true
+		}
+	}
+	assert.Greater(t, len(colors), 6, "not quantized to the 6 inks")
+	assert.Equal(t, "rgb", a.reload(d).DisplayType)
+}
