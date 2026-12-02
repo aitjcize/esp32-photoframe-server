@@ -93,6 +93,14 @@ func TestMapProcessingSettings_OnDevice(t *testing.T) {
 				t.Errorf("%s: expected boolean --%s, got %v", name, k, opts)
 			}
 		}
+		if opts["format"] != "png" {
+			t.Errorf("%s: full color must be PNG (epdgz holds palette indices), got %v", name, opts)
+		}
+	}
+	for _, colors := range []ColorModel{ColorPalette, 4, 16} {
+		if f, ok := proc.MapProcessingSettings(settings, palette, colors)["format"]; ok {
+			t.Errorf("color model %d: unexpected --format %q; the firmware version picks it", colors, f)
+		}
 	}
 
 	opts := proc.MapProcessingSettings(settings, palette, ColorOnDevice)

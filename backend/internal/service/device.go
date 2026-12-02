@@ -510,9 +510,9 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 		}
 	}
 
-	// Use PNG for older firmware that doesn't support epdgz, and for panels
-	// that dither on-device (full color)
-	if device.DithersOnDevice() || sysInfoErr != nil || !photoframe.SupportsEPDGZ(sysInfo.Version) {
+	// Use PNG for older firmware that doesn't support epdgz (a panel that
+	// dithers on-device gets PNG from MapProcessingSettings)
+	if sysInfoErr != nil || !photoframe.SupportsEPDGZ(sysInfo.Version) {
 		processingOpts["format"] = "png"
 	}
 
@@ -659,11 +659,11 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 	// so the overlay layout and the converter agree on the scale mode.)
 	settings := pushSettings
 
-	// Merge the mapped CLI options (palette, tone-mapping, etc.) without
-	// clobbering dimension/orientation/format already set above.
+	// Merge the mapped CLI options (palette, tone-mapping, PNG for a panel
+	// that dithers on-device, etc.) without clobbering dimension/orientation.
 	mapped := s.processor.MapProcessingSettings(settings, palette, colors)
 	for k, v := range mapped {
-		if k == "dimension" || k == "orientation" || k == "format" {
+		if k == "dimension" || k == "orientation" {
 			continue
 		}
 		opts[k] = v

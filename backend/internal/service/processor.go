@@ -54,7 +54,8 @@ func ColorModelFor(d *model.Device) ColorModel {
 
 // MapProcessingSettings maps a device's processing settings and palette to
 // epaper-image-convert options for the panel's color model. For
-// ColorOnDevice, callers must also ask for PNG output.
+// ColorOnDevice that includes PNG output: the epdgz format holds palette
+// indices, not full color.
 func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, colors ColorModel) map[string]string {
 	grayLevels := colors.GrayLevels()
 	opts := make(map[string]string)
@@ -115,6 +116,7 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 		// settings: the CLI's defaults would compress and dither.
 		opts["no-compress-dynamic-range"] = "" // Boolean flag
 		opts["skip-dithering"] = ""            // Boolean flag
+		opts["format"] = "png"
 	case grayLevels > 0:
 		// The whole gray palette (theoretical output ramp + the calibrated
 		// perceived ramp) lives in epaper-image-convert -- we never hardcode a
@@ -179,7 +181,8 @@ func (s *ProcessorService) ProcessImage(img image.Image, options map[string]stri
 	}
 
 	if lossless {
-		err = png.Encode(f, img)
+		// Thrown away after the conversion, so favour speed over size
+		err = (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(f, img)
 	} else {
 		err = jpeg.Encode(f, img, &jpeg.Options{Quality: 95})
 	}

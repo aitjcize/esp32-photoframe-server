@@ -464,9 +464,9 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 
 	// Determine output format based on firmware version (epdgz requires >= 2.6.1).
-	// A panel that dithers on-device takes full-color PNG.
+	// A panel that dithers on-device gets PNG from MapProcessingSettings below.
 	firmwareVersion := c.Request().Header.Get("X-Firmware-Version")
-	if firmwareVersion == "" || !photoframe.SupportsEPDGZ(firmwareVersion) || (deviceFound && device.DithersOnDevice()) {
+	if firmwareVersion == "" || !photoframe.SupportsEPDGZ(firmwareVersion) {
 		procOptions["format"] = "png"
 	}
 
