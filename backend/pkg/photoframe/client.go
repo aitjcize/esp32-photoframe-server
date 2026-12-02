@@ -426,8 +426,9 @@ type SystemInfo struct {
 	Height     int    `json:"height"`
 	BoardName  string `json:"board_name"`
 	Version    string `json:"version"`
-	// Display color model: "spectra6" (6-color), "gc16" (16-level grayscale),
-	// or "" for legacy firmware (treated as spectra6).
+	// Display color model: "spectra6" (6-color), "gc16"/"gc4" (16/4-level
+	// grayscale), "skip-dithering" (a panel that dithers on its own), or "" for
+	// legacy firmware (treated as spectra6).
 	DisplayType string `json:"display_type"`
 }
 

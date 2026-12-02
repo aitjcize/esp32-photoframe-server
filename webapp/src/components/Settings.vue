@@ -2878,14 +2878,16 @@ const deviceDialogTab = ref('general');
 const isGrayscale = computed(() =>
   (editingDevice.display_type ?? '').startsWith('gc')
 );
-// Panels that dither on-device ("rgb", e.g. a Samsung EMDX) get full-color
-// images: dithering, color matching, dynamic-range compression and the
-// palette calibration don't apply.
-const dithersOnDevice = computed(() => editingDevice.display_type === 'rgb');
+// Panels that dither on-device ("skip-dithering", e.g. a Samsung EMDX) get
+// full-color images: dithering, color matching, dynamic-range compression and
+// the palette calibration don't apply.
+const dithersOnDevice = computed(
+  () => editingDevice.display_type === 'skip-dithering'
+);
 // Don't strand the user on a tab that's hidden for the current device type:
 // the Palette tab is color-only; the Grayscale tab is grayscale-only.
-watch([isGrayscale, dithersOnDevice], ([gray, rgb]) => {
-  if ((gray || rgb) && deviceDialogTab.value === 'palette') {
+watch([isGrayscale, dithersOnDevice], ([gray, skip]) => {
+  if ((gray || skip) && deviceDialogTab.value === 'palette') {
     deviceDialogTab.value = 'general';
   } else if (!gray && deviceDialogTab.value === 'grayscale') {
     deviceDialogTab.value = 'general';

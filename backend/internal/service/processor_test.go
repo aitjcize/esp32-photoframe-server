@@ -103,7 +103,7 @@ func TestMapProcessingSettings_OnDevice(t *testing.T) {
 	}
 }
 
-// "rgb" wins over a grayscale board: the panel dithers on its own.
+// "skip-dithering" wins over a grayscale board: the panel dithers on its own.
 func TestColorModelFor(t *testing.T) {
 	for _, tc := range []struct {
 		device model.Device
@@ -114,14 +114,14 @@ func TestColorModelFor(t *testing.T) {
 		{model.Device{DisplayType: "gc16"}, 16},
 		{model.Device{DisplayType: "gc4"}, 4},
 		{model.Device{BoardName: "seeedstudio_reterminal_e1003"}, 16},
-		{model.Device{DisplayType: model.DisplayTypeRGB}, ColorOnDevice},
-		{model.Device{DisplayType: model.DisplayTypeRGB, BoardName: "seeedstudio_reterminal_e1003"}, ColorOnDevice},
+		{model.Device{DisplayType: model.DisplayTypeSkipDithering}, ColorOnDevice},
+		{model.Device{DisplayType: model.DisplayTypeSkipDithering, BoardName: "seeedstudio_reterminal_e1003"}, ColorOnDevice},
 	} {
 		if got := ColorModelFor(&tc.device); got != tc.want {
 			t.Errorf("%+v: got %v, want %v", tc.device, got, tc.want)
 		}
 	}
-	if (&model.Device{DisplayType: model.DisplayTypeRGB, BoardName: "seeedstudio_reterminal_e1003"}).IsGrayscale() {
-		t.Error("an rgb device must not count as grayscale")
+	if (&model.Device{DisplayType: model.DisplayTypeSkipDithering, BoardName: "seeedstudio_reterminal_e1003"}).IsGrayscale() {
+		t.Error("a skip-dithering device must not count as grayscale")
 	}
 }

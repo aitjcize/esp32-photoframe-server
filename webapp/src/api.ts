@@ -111,7 +111,8 @@ export interface Device {
   image_connection_id?: number | null;
   board_name?: string;
   // Display color model reported by the device: "gc16" (16-level grayscale),
-  // "gc4" (4-level grayscale), "spectra6" (6-color), or undefined for legacy
+  // "gc4" (4-level grayscale), "spectra6" (6-color), "skip-dithering" (a panel
+  // that dithers on its own and gets full color), or undefined for legacy
   // firmware (treated as color).
   display_type?: string;
   created_at: string;

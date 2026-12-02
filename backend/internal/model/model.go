@@ -64,7 +64,8 @@ type Device struct {
 	BoardName   string `json:"board_name"`
 	// Display color model reported by the device: "spectra6" (6-color ACeP),
 	// "gc16" (16-level grayscale / IT8951), "gc4" (4-level grayscale, UC8179 on
-	// the reTerminal E1001), "rgb" (dithers on-device; see DisplayTypeRGB), or
+	// the reTerminal E1001), "skip-dithering" (the panel dithers
+	// on its own; see DisplayTypeSkipDithering), or
 	// "" (legacy, treated as spectra6).
 	DisplayType   string  `json:"display_type" gorm:"default:''"`
 	EnableCollage bool    `json:"enable_collage"` // Per-device collage setting
@@ -161,15 +162,15 @@ func (d *Device) GrayLevels() int {
 	}
 }
 
-// DisplayTypeRGB is reported by a panel that takes plain full-color images
-// and quantizes/dithers them itself, with no way to turn that off (e.g. a
-// Samsung EMDX e-paper display).
-const DisplayTypeRGB = "rgb"
+// DisplayTypeSkipDithering is reported by a panel that takes plain full-color
+// images and quantizes/dithers them itself, with no way to turn that off (e.g.
+// a Samsung EMDX e-paper display behind a bridge).
+const DisplayTypeSkipDithering = "skip-dithering"
 
 // DithersOnDevice reports whether the panel does its own quantization and
 // dithering, so the server must send it tone-mapped full-color pixels.
 func (d *Device) DithersOnDevice() bool {
-	return d.DisplayType == DisplayTypeRGB
+	return d.DisplayType == DisplayTypeSkipDithering
 }
 
 const (

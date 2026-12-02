@@ -408,7 +408,7 @@ func TestServeImageSendsFullColorToOnDevicePanels(t *testing.T) {
 	d, tok := a.device(model.Device{Source: model.SourceGallery, Width: 64, Height: 40})
 
 	rec := a.request(http.MethodGet, "/image", nil, tok,
-		"X-Firmware-Version", "2.20.0", "X-Display-Type", "rgb")
+		"X-Firmware-Version", "2.20.0", "X-Display-Type", "skip-dithering")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"))
 	assert.NotEmpty(t, rec.Header().Get("X-Thumbnail-URL"))
@@ -423,5 +423,5 @@ func TestServeImageSendsFullColorToOnDevicePanels(t *testing.T) {
 		}
 	}
 	assert.Greater(t, len(colors), 6, "not quantized to the 6 inks")
-	assert.Equal(t, "rgb", a.reload(d).DisplayType)
+	assert.Equal(t, "skip-dithering", a.reload(d).DisplayType)
 }
