@@ -12,6 +12,9 @@
   settings hide the palette and dithering controls for it. Contributed by
   @knyghtryda (#67). The README describes what a non-ESP32 frame implements
   to use the server.
+- **4-gray panels.** A frame that reports the display type `gc4` (the
+  reTerminal E1001) is dithered to its four gray levels instead of sixteen.
+  Needs epaper-image-convert 0.1.22 or newer.
 
 ### Changed
 
@@ -19,6 +22,22 @@
   push, and from an optional `X-Display-Type` header on each image fetch,
   instead of only when the device is added or refreshed. Only known types
   (`spectra6`, `gc16`, `gc4`, `skip-dithering`) are stored.
+- **A grayscale frame without saved processing settings gets the grayscale
+  preset**, the frame's own default, instead of the color one.
+- **Smoother dithering at the top and left edges** (epaper-image-convert
+  0.1.24): flat, muted areas there no longer collapse into stripes of one
+  ink.
+- The README marks each photo source Official or Community.
+
+### Fixed
+
+- A wrong password on the login page showed no error the first time.
+- The URL Proxy list failed to show when it was empty, and kept the last
+  source after it was deleted.
+- A Google Photos import showed the gallery as loaded before it finished,
+  and a connection's photo count stayed stale until a reload after a sync.
+- The add-source dialog reopened at the Google step after going to System
+  to enter the Google client.
 
 ## v1.20.0
 
