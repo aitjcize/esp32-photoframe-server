@@ -723,6 +723,14 @@
                         >
                           Grayscale
                         </v-chip>
+                        <v-chip
+                          v-else-if="device.display_type === 'skip-dithering'"
+                          size="x-small"
+                          class="ml-2"
+                          title="The panel dithers on its own and is sent full-color images"
+                        >
+                          Dithers on device
+                        </v-chip>
                       </td>
                       <td>
                         <span v-if="device.firmware_version">
@@ -811,6 +819,14 @@
                           class="ml-2"
                         >
                           Grayscale
+                        </v-chip>
+                        <v-chip
+                          v-else-if="device.display_type === 'skip-dithering'"
+                          size="x-small"
+                          class="ml-2"
+                          title="The panel dithers on its own and is sent full-color images"
+                        >
+                          Dithers on device
                         </v-chip>
                       </v-list-item-subtitle>
                       <v-list-item-subtitle v-if="device.auth_required">
