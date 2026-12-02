@@ -1,0 +1,5 @@
+# Test output
+coverage/
+test-results/
+playwright-report/
+e2e/.cache/

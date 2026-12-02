@@ -1,0 +1,231 @@
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import AddConnectionDialog from './AddConnectionDialog.vue';
+import { useConnectionsStore } from '../stores/connections';
+import {
+  bodyText,
+  click,
+  fakeBackend,
+  findButton,
+  flushPromises,
+  freshPinia,
+  inputByLabel,
+  mountWithVuetify,
+  typeInto,
+} from '../test/helpers';
+
+let wrapper: ReturnType<typeof mountWithVuetify>;
+let backend: ReturnType<typeof fakeBackend>;
+afterEach(() => {
+  wrapper?.unmount();
+  backend?.restore();
+});
+
+const row = (id: number, source: string, name: string, connected = false) => ({
+  id,
+  source,
+  name,
+  connected,
+  enabled: true,
+  config: {},
+  created_at: '',
+});
+
+function mountDialog(
+  routes: Record<string, any>,
+  props: Record<string, any> = {},
+  existing: any[] = []
+) {
+  backend = fakeBackend(routes);
+  const pinia = freshPinia();
+  const store = useConnectionsStore();
+  store.connections = existing;
+  wrapper = mountWithVuetify(AddConnectionDialog, {
+    pinia,
+    props: {
+      modelValue: true,
+      googleReady: false,
+      'onUpdate:modelValue': (v: boolean) =>
+        wrapper.setProps({ modelValue: v }),
+      ...props,
+    },
+  });
+  return store;
+}
+
+const chooseProvider = async (label: string) => {
+  const item = Array.from(document.querySelectorAll('.v-list-item')).find(
+    (i) => i.querySelector('.v-list-item-title')?.textContent?.trim() === label
+  ) as HTMLElement;
+  await click(item);
+};
+
+describe('AddConnectionDialog', () => {
+  it('lists the photo providers and names a second connection with a number', async () => {
+    mountDialog({}, {}, [row(1, 'immich', 'Immich')]);
+    await flushPromises();
+    for (const label of [
+      'Immich',
+      'Synology Photos',
+      'Google Photos',
+      'Unsplash',
+      'Pexels',
+    ]) {
+      expect(bodyText()).toContain(label);
+    }
+    await chooseProvider('Immich');
+    expect(bodyText()).toContain('Add Immich');
+    expect(inputByLabel('Name').value).toBe('Immich 2');
+  });
+
+  it('creates, configures and verifies a connection, then closes', async () => {
+    const store = mountDialog({
+      'POST connections': (req: any) => ({
+        data: row(5, req.body.source, req.body.name),
+      }),
+      'PUT connections/5': { data: row(5, 'immich', 'Home') },
+      'POST connections/5/test': { data: row(5, 'immich', 'Home', true) },
+    });
+    await chooseProvider('Immich');
+    expect(findButton('Connect').disabled).toBe(true);
+    await typeInto(inputByLabel('Name'), '  Home ');
+    await typeInto(inputByLabel('Immich Server URL'), 'http://immich:2283');
+    await typeInto(inputByLabel('API Key'), 'k');
+    await click(findButton('Connect'));
+    expect(backend.calls('POST connections')[0].body).toEqual({
+      source: 'immich',
+      name: 'Home',
+    });
+    expect(backend.calls('PUT connections/5')[0].body).toEqual({
+      config: { url: 'http://immich:2283', api_key: 'k' },
+    });
+    expect(wrapper.emitted('created')?.[0]?.[0]).toMatchObject({
+      id: 5,
+      connected: true,
+    });
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]]);
+    expect(store.byId(5)?.connected).toBe(true);
+  });
+
+  it('removes the row again when the user cancels after a failed attempt', async () => {
+    const store = mountDialog({
+      'POST connections': { data: row(6, 'pexels', 'Pexels') },
+      'PUT connections/6': { data: row(6, 'pexels', 'Pexels') },
+      'POST connections/6/test': {
+        status: 400,
+        data: { error: 'invalid key' },
+      },
+      'DELETE connections/6': { data: {} },
+    });
+    await chooseProvider('Pexels');
+    await typeInto(inputByLabel('Pexels API Key'), 'bad');
+    await click(findButton('Connect'));
+    expect(bodyText()).toContain('Connection failed: invalid key');
+    // A retry reuses the row instead of creating another.
+    await click(findButton('Connect'));
+    expect(backend.calls('POST connections')).toHaveLength(1);
+    await click(findButton('Cancel'));
+    expect(backend.calls('DELETE connections/6')).toHaveLength(1);
+    expect(store.connections).toEqual([]);
+    expect(wrapper.emitted('created')).toBeUndefined();
+  });
+
+  it('renames the row on a retry with a new name', async () => {
+    mountDialog({
+      'POST connections': { data: row(7, 'unsplash', 'Unsplash') },
+      'PUT connections/7': (req: any) => ({
+        data: row(7, 'unsplash', req.body.name ?? 'Unsplash'),
+      }),
+      'POST connections/7/test': { status: 400, data: { error: 'no' } },
+    });
+    await chooseProvider('Unsplash');
+    await typeInto(inputByLabel('Unsplash Access Key'), 'k');
+    await click(findButton('Connect'));
+    await typeInto(inputByLabel('Name'), 'Stock');
+    await click(findButton('Connect'));
+    expect(backend.calls('PUT connections/7').map((r) => r.body)).toEqual([
+      { config: { api_key: 'k' } },
+      { name: 'Stock' },
+      { config: { api_key: 'k' } },
+    ]);
+  });
+
+  it.each([
+    [
+      'login failed with code: 403',
+      '2FA required: enter the OTP code and connect again.',
+    ],
+    [
+      'login failed with code: 404',
+      'The OTP code was not accepted: enter the current code and connect again.',
+    ],
+  ])('asks for a Synology one-time code on %s', async (err, msg) => {
+    mountDialog({
+      'POST connections': {
+        data: row(9, 'synology_photos', 'Synology Photos'),
+      },
+      'PUT connections/9': { data: row(9, 'synology_photos', 'x') },
+      'POST connections/9/test': { status: 400, data: { error: err } },
+    });
+    await chooseProvider('Synology Photos');
+    expect(() => inputByLabel('OTP Code (2FA)')).toThrow();
+    await typeInto(inputByLabel('NAS URL'), 'https://nas:5001');
+    await typeInto(inputByLabel('Account'), 'me');
+    await typeInto(inputByLabel('Password'), 'pw');
+    await click(findButton('Connect'));
+    expect(bodyText()).toContain(msg);
+    await typeInto(inputByLabel('OTP Code (2FA)'), '654321');
+    await click(findButton('Connect'));
+    expect(backend.calls('POST connections/9/test')[1].body).toEqual({
+      otp_code: '654321',
+    });
+  });
+
+  it('back returns to the provider list and discards the attempt', async () => {
+    mountDialog({
+      'POST connections': { data: row(3, 'pexels', 'Pexels') },
+      'PUT connections/3': { status: 500 },
+      'DELETE connections/3': { data: {} },
+    });
+    await chooseProvider('Pexels');
+    await typeInto(inputByLabel('Pexels API Key'), 'k');
+    await click(findButton('Connect'));
+    await click(document.querySelector('button[title="Back"]')!);
+    expect(backend.calls('DELETE connections/3')).toHaveLength(1);
+    expect(bodyText()).toContain('Add a photo source');
+  });
+
+  it('points to the System tab until the Google client is configured', async () => {
+    mountDialog({});
+    await chooseProvider('Google Photos');
+    expect(bodyText()).toContain('Enter the Google API client ID and secret');
+    expect(findButton('Sign in with Google').disabled).toBe(true);
+    await click(findButton('Open'));
+    expect(wrapper.emitted('openSystem')).toHaveLength(1);
+  });
+
+  it('goes straight to the calendar form and on to Google consent', async () => {
+    const before = vi.fn(async () => {});
+    mountDialog(
+      {
+        'POST connections': {
+          data: row(11, 'google_calendar', 'Google Calendar'),
+        },
+        'GET connections/11/google/login': {
+          data: { url: 'https://consent.example/x' },
+        },
+      },
+      {
+        sources: ['google_calendar'],
+        googleReady: true,
+        beforeGoogleConnect: before,
+      }
+    );
+    await flushPromises();
+    expect(bodyText()).toContain('Add Google Calendar');
+    expect(bodyText()).toContain('calendar this connection should offer');
+    await click(findButton('Sign in with Google'));
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(backend.calls('GET connections/11/google/login')).toHaveLength(1);
+    expect(wrapper.emitted('created')?.[0]?.[0]).toMatchObject({ id: 11 });
+  });
+});

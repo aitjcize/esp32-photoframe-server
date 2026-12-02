@@ -10,6 +10,10 @@
     "preview": "vite preview",
     "format": "prettier --write .",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "vite build && playwright test",
+    "e2e": "playwright test",
+    "type-check:e2e": "tsc --noEmit -p e2e",
     "format:check": "prettier --check ."
   },
   "dependencies": {
@@ -23,13 +27,18 @@
     "vuetify": "^3.11.8"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
     "@typescript-eslint/eslint-plugin": "^8.53.1",
     "@typescript-eslint/parser": "^8.53.1",
     "@vitejs/plugin-vue": "^4.5.2",
+    "@vitest/coverage-v8": "^2.1.9",
+    "@vue/test-utils": "^2.6.0",
     "eslint": "^9.39.2",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
     "eslint-plugin-vue": "^10.7.0",
+    "jsdom": "^25.0.1",
     "prettier": "^3.8.1",
     "typescript": "^5.2.2",
     "vite": "^5.0.8",

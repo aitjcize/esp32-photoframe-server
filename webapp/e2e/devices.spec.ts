@@ -1,0 +1,378 @@
+import { join } from 'node:path';
+import {
+  addFrame,
+  choose,
+  confirm,
+  deviceRow,
+  dialog,
+  expect,
+  snackbar,
+  test,
+} from './support/fixtures';
+import { FIXTURES_DIR } from './support/paths';
+
+const save = (page: import('@playwright/test').Page) =>
+  dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
+
+test('adding a frame reads its name and model, and opens it for editing', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Living Room', board: 'reTerminal E1002' });
+  await addFrame(app, f.host);
+  await expect(snackbar(app)).toHaveText(
+    'Device added. Fetched settings from device.'
+  );
+  const d = dialog(app);
+  await expect(d.locator('.v-card-title')).toHaveText('Living Room');
+  await expect(d.getByLabel('Host / IP')).toHaveValue(f.host);
+  // A color panel: palette calibration, no grayscale tab.
+  await expect(d.getByRole('tab', { name: 'Palette' })).toBeVisible();
+  await expect(d.getByRole('tab', { name: 'Grayscale' })).toHaveCount(0);
+  await d.getByRole('button', { name: 'Cancel' }).click();
+
+  const row = deviceRow(app, 'Living Room');
+  await expect(row).toContainText('reTerminal E1002');
+  await expect(row).not.toContainText('Grayscale');
+  expect(f.requests('/api/system-info').length).toBeGreaterThan(0);
+  expect(f.requests('/api/settings/palette').length).toBeGreaterThan(0);
+});
+
+test('saving pushes the edited name, schedule and processing to the frame', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await expect(d.locator('.v-card-title')).toHaveText('Hall');
+
+  await d.getByLabel('Device Name').fill('Entry Hall');
+  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await d.getByLabel('Enable Auto-Rotate').check();
+  await d.getByRole('button', { name: 'Weekdays' }).click();
+  await expect(d.getByText('Rotate every 12 hours, weekdays')).toBeVisible();
+  await d.getByRole('button', { name: 'Add another schedule' }).click();
+  await d.getByRole('button', { name: 'At specific times' }).nth(1).click();
+  await d.getByRole('tab', { name: 'Processing' }).click();
+  await choose(app, d.getByLabel('Tone Mapping'), 'S-Curve');
+  await save(app);
+
+  await expect(snackbar(app)).toHaveText(
+    'Device saved and config pushed to device.'
+  );
+  expect(f.state.config.device_name).toBe('Entry Hall');
+  expect(f.state.config.auto_rotate).toBe(true);
+  expect(f.state.config.rotate_cron).toEqual(['0 */12 1-5', '0 8 *']);
+  expect(f.state.processing.toneMode).toBe('scurve');
+  await expect(deviceRow(app, 'Entry Hall')).toBeVisible();
+});
+
+test('palette calibration of a color frame is stored for the frame', async ({
+  app,
+  frame,
+  server,
+}) => {
+  const f = await frame({ name: 'Color' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Palette' }).click();
+  const red = d.locator('.v-card').filter({
+    has: app.locator('.text-subtitle-2', { hasText: /^\s*red\s*$/ }),
+  });
+  await red.getByLabel('R').fill('201');
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+
+  const [device] = await server.api('GET', 'devices');
+  const stored = await server.api('GET', `devices/${device.id}/config`);
+  expect(stored.color_palette.red).toEqual({ r: 201, g: 19, b: 0 });
+  expect(stored.color_palette).not.toHaveProperty('black_y');
+});
+
+for (const displayType of ['gc16', 'gc4']) {
+  test(`a ${displayType} frame is calibrated by luminance, not by palette`, async ({
+    app,
+    frame,
+    server,
+  }) => {
+    const f = await frame({
+      name: `Gray ${displayType}`,
+      displayType,
+      palette: { black_y: 0.009, white_y: 0.65 },
+    });
+    await addFrame(app, f.host);
+    const d = dialog(app);
+    await expect(d.getByRole('tab', { name: 'Grayscale' })).toBeVisible();
+    await expect(d.getByRole('tab', { name: 'Palette' })).toHaveCount(0);
+
+    // Saturation means nothing on a gray panel.
+    await d.getByRole('tab', { name: 'Processing' }).click();
+    await expect(d.getByText('Exposure')).toBeVisible();
+    await expect(d.getByText('Saturation')).toHaveCount(0);
+
+    await d.getByRole('tab', { name: 'Grayscale' }).click();
+    await expect(d.getByLabel('White luminance (Y)')).toHaveValue('0.65');
+    await d.getByLabel('Black luminance (Y)').fill('0.02');
+    await d.getByLabel('White luminance (Y)').fill('0.71');
+    await d.getByLabel('Mid-tone gamma').fill('1.3');
+    await save(app);
+    await expect(snackbar(app)).toContainText('Device saved');
+
+    await expect(deviceRow(app, `Gray ${displayType}`)).toContainText(
+      'Grayscale'
+    );
+    const [device] = await server.api('GET', 'devices');
+    const stored = await server.api('GET', `devices/${device.id}/config`);
+    expect(stored.color_palette).toEqual({
+      black_y: 0.02,
+      white_y: 0.71,
+      gamma: 1.3,
+    });
+  });
+}
+
+test('the reset button restores the grayscale defaults', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({
+    displayType: 'gc16',
+    palette: { black_y: 0.1, white_y: 0.5 },
+  });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Grayscale' }).click();
+  await expect(d.getByLabel('Black luminance (Y)')).toHaveValue('0.1');
+  await d.getByRole('button', { name: 'Reset to Defaults' }).click();
+  await expect(d.getByLabel('Black luminance (Y)')).toHaveValue('0.009');
+  await expect(d.getByLabel('White luminance (Y)')).toHaveValue('0.65');
+  await expect(d.getByLabel('Mid-tone gamma')).toHaveValue('1.42');
+});
+
+test('a frame that cannot be reached is added with defaults and saved for later', async ({
+  app,
+}) => {
+  const host = '127.0.0.1:9';
+  await addFrame(app, host);
+  const d = dialog(app);
+  await expect(d.locator('.v-card-title')).toHaveText(host);
+  await save(app);
+  await expect(snackbar(app)).toHaveText(
+    'Device saved. Device is offline — config will sync on next image fetch.'
+  );
+  await expect(deviceRow(app, host)).toContainText('800x480');
+});
+
+test('a frame with a password asks for it, and works once it is entered', async ({
+  app,
+  frame,
+  server,
+}) => {
+  const f = await frame({ name: 'Locked', password: 'frame-secret' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  // It could not be read without the password: placeholder name, a notice.
+  await expect(d.locator('.v-card-title')).toHaveText(f.host);
+  await expect(
+    d.getByText('This frame refuses the password the server has for it')
+  ).toBeVisible();
+  await d.getByRole('button', { name: 'Enter password' }).click();
+
+  const prompt = dialog(app);
+  await expect(prompt).toContainText('now requires a password');
+  await prompt.getByLabel('Frame password').fill('wrong');
+  await prompt.getByRole('button', { name: 'Save' }).click();
+  await expect(prompt.locator('.v-messages')).toContainText(
+    /reject|refus|password/i
+  );
+  await prompt.getByLabel('Frame password').fill('frame-secret');
+  await prompt.getByRole('button', { name: 'Save' }).click();
+  await expect(snackbar(app)).toContainText('accepted the password');
+  await expect(app.getByText('This frame refuses the password')).toHaveCount(0);
+
+  // Sync from the frame now reads it with the stored password.
+  await app.getByRole('button', { name: 'Sync from Device' }).click();
+  await expect(snackbar(app)).toHaveText('Settings synced from device');
+  await expect(dialog(app).locator('.v-card-title')).toHaveText('Locked');
+  const [device] = await server.api('GET', 'devices');
+  expect(device.http_password_set).toBe(true);
+  expect(device).not.toHaveProperty('http_password');
+  expect(device.auth_required).toBe(false);
+});
+
+test('a password entered when adding is used to read the frame', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Den', password: 'den-pass' });
+  await addFrame(app, f.host, 'den-pass');
+  await expect(dialog(app).locator('.v-card-title')).toHaveText('Den');
+  const auth = f.requests('/api/system-info')[0].headers.authorization!;
+  expect(Buffer.from(auth.split(' ')[1], 'base64').toString()).toBe(
+    'photoframe:den-pass'
+  );
+});
+
+test('changing the password on the frame changes it there and on the server', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Office' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Advanced' }).click();
+  await d.getByRole('button', { name: 'Set a password on the frame' }).click();
+  await d.getByLabel('New frame password', { exact: true }).fill('new-pass');
+  await d.getByLabel('Repeat new frame password').fill('other');
+  await d.getByRole('button', { name: 'Change on the frame' }).click();
+  await expect(d.getByText('The two passwords do not match.')).toBeVisible();
+  expect(f.state.password).toBe('');
+
+  await d.getByLabel('Repeat new frame password').fill('new-pass');
+  await d.getByRole('button', { name: 'Change on the frame' }).click();
+  await expect(
+    d.locator('.v-alert').filter({ hasText: 'Done.' })
+  ).toBeVisible();
+  expect(f.state.password).toBe('new-pass');
+  await expect(
+    d.getByLabel('Frame password (set — blank keeps it)')
+  ).toBeVisible();
+});
+
+test('syncing from the frame picks up what was changed on it', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Kitchen' });
+  await addFrame(app, f.host);
+  f.state.name = 'Kitchen Wall';
+  f.state.config.device_name = 'Kitchen Wall';
+  await app.getByRole('button', { name: 'Sync from Device' }).click();
+  await expect(snackbar(app)).toHaveText('Settings synced from device');
+  await expect(dialog(app).locator('.v-card-title')).toHaveText('Kitchen Wall');
+});
+
+test('a frame is deleted only after confirmation', async ({
+  app,
+  frame,
+  server,
+}) => {
+  const f = await frame({ name: 'Spare' });
+  await addFrame(app, f.host);
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  const del = deviceRow(app, 'Spare').getByRole('button', {
+    name: 'Delete Device',
+  });
+
+  await del.click();
+  await confirm(app, 'Cancel');
+  await expect(deviceRow(app, 'Spare')).toBeVisible();
+
+  await del.click();
+  await confirm(app);
+  await expect(snackbar(app)).toHaveText('Device removed');
+  await expect(app.getByText('No devices added.')).toBeVisible();
+  expect(await server.api('GET', 'devices')).toEqual([]);
+});
+
+test('a gallery photo is converted and pushed to the frame', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Push Target', version: 'v2.21.0' });
+  await addFrame(app, f.host);
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+
+  await app
+    .locator('input[type="file"]')
+    .setInputFiles(join(FIXTURES_DIR, 'photo.jpg'));
+  await expect(app.getByText('Uploaded 1 photo.')).toBeVisible();
+  await app.locator('.photo-card').first().click();
+
+  const d = dialog(app);
+  await expect(d).toContainText('Push to Device');
+  await expect(d.getByLabel(/Push Target/)).toBeChecked();
+  await d.getByRole('button', { name: 'Push', exact: true }).click();
+  await expect(
+    app.getByText('Image pushed to device successfully')
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+
+  const [push] = f.displayed();
+  const body = push.body.toString('latin1');
+  expect(push.headers['content-type']).toMatch(/^multipart\/form-data/);
+  // Firmware 2.21 takes the compressed format, with a thumbnail alongside.
+  expect(body).toContain('name="image"; filename="image.epdgz"');
+  expect(body).toContain('name="thumbnail"; filename="thumbnail.jpg"');
+  // The image is gzip-compressed panel data and the thumbnail a JPEG.
+  const image = formPart(push.body, 'image');
+  expect(image.subarray(0, 2).toString('hex')).toBe('1f8b');
+  expect(image.length).toBeGreaterThan(1000);
+  const thumb = formPart(push.body, 'thumbnail');
+  expect(thumb.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+});
+
+// The bytes of one part of a multipart/form-data body.
+function formPart(body: Buffer, name: string): Buffer {
+  const header = body.indexOf(`name="${name}"`);
+  expect(header, `no form part "${name}"`).toBeGreaterThanOrEqual(0);
+  const start = body.indexOf('\r\n\r\n', header) + 4;
+  const end = body.indexOf('\r\n--', start);
+  return body.subarray(start, end);
+}
+
+test('an old frame is sent a PNG', async ({ app, frame }) => {
+  const f = await frame({ name: 'Old', version: 'v1.0.0' });
+  await addFrame(app, f.host);
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await app
+    .locator('input[type="file"]')
+    .setInputFiles(join(FIXTURES_DIR, 'photo.jpg'));
+  await app.locator('.photo-card').first().click();
+  await dialog(app).getByRole('button', { name: 'Push', exact: true }).click();
+  await expect(
+    app.getByText('Image pushed to device successfully')
+  ).toBeVisible({
+    timeout: 30_000,
+  });
+  const body = f.displayed()[0].body;
+  expect(body.toString('latin1')).toContain('filename="image.epdgz"');
+  // The payload itself is a PNG, whatever the part is named.
+  const start = body.indexOf('\r\n\r\n') + 4;
+  expect(body.subarray(start, start + 8).toString('latin1')).toBe(
+    '\x89PNG\r\n\x1a\n'
+  );
+});
+
+test('AI generation settings of a frame are stored on the server', async ({
+  app,
+  frame,
+  server,
+}) => {
+  const f = await frame({ name: 'Artsy' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'AI Generation' }).click();
+  await choose(app, d.getByLabel('AI Provider'), 'Google Gemini');
+  await expect(d.getByLabel('Model')).toBeVisible();
+  await expect(
+    d.locator('.v-select').filter({ hasText: 'Nano Banana 2.1' })
+  ).toBeVisible();
+  await choose(app, d.getByLabel('AI Provider'), 'OpenAI');
+  await expect(
+    d.locator('.v-select').filter({ hasText: 'GPT Image 2.6 Flare (fast)' })
+  ).toBeVisible();
+  await choose(app, d.getByLabel('Model'), 'GPT Image 2.6 Sunburst (detail)');
+  await d.getByLabel('Prompt').fill('A lighthouse at dusk, woodcut');
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+
+  const [device] = await server.api('GET', 'devices');
+  expect(device).toMatchObject({
+    ai_provider: 'openai',
+    ai_model: 'gpt-image-2.6-sunburst',
+    ai_prompt: 'A lighthouse at dusk, woodcut',
+  });
+});

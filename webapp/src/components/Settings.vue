@@ -2347,9 +2347,6 @@ import { inUseMessage } from '../utils/inUse';
 import {
   CALENDAR_SOURCE,
   CONNECTION_SOURCES,
-  SOURCE_ICONS,
-  SOURCE_LABELS,
-  connectionSubtitle,
   useConnectionsStore,
   type Connection,
 } from '../stores/connections';
@@ -2387,6 +2384,28 @@ import AlbumPicker from './AlbumPicker.vue';
 import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
+import {
+  albumOptionsForDevice,
+  aiModelOptionsForProvider,
+  batteryIcon,
+  connectionIdOfKey,
+  deviceURL as deviceURLFor,
+  defaultAiModel,
+  deviceNameToHostname,
+  deviceSourceItems as buildDeviceSourceItems,
+  deviceSourceKeyFor as sourceKeyFor,
+  formatReportedAt,
+  getLayoutPreviewSvg,
+  hhmmToMinutes,
+  imageUrlFor,
+  layoutsForOrientation,
+  matchingPreset,
+  minutesToHHMM,
+  orientationOptions as panelOrientationOptions,
+  parseStoredJSON,
+  sourceOfKey,
+  type DeviceSourceItem,
+} from '../utils/deviceSettings';
 import {
   DEFAULT_TZ_RULE,
   TIMEZONE_NAMES,
@@ -2696,101 +2715,21 @@ async function turnOffFramePassword() {
 // ('any:<source>'). The device record stores it as source +
 // image_connection_id (null = any).
 const deviceSourceKey = ref('gallery');
-const BUILT_IN_SOURCES = [
-  { value: 'gallery', title: 'Gallery', icon: 'mdi-image-multiple' },
-  { value: 'url_proxy', title: 'URL Proxy', icon: 'mdi-link-variant' },
-  { value: 'ai_generation', title: 'AI Generation', icon: 'mdi-creation' },
-  {
-    value: 'fractal',
-    title: 'Fractal (Mandelbrot zoom)',
-    icon: 'mdi-infinity',
-  },
-  {
-    value: 'dla',
-    title: 'DLA (diffusion-limited aggregation)',
-    icon: 'mdi-snowflake',
-  },
-];
-type DeviceSourceItem = {
-  value: string;
-  title: string;
-  subtitle?: string;
-  icon?: string;
-  group?: string;
-  notConnected?: boolean;
-  type?: 'subheader' | 'divider';
-};
 const deviceSourceKeyFor = (
   source: string,
   connectionId: number | null | undefined
-) => {
-  if (!CONNECTION_SOURCES.includes(source as any)) return source;
-  // A binding to a connection this dashboard no longer knows (deleted
-  // since the device list loaded) counts as unbound.
-  if (connectionId && connectionsStore.byId(connectionId)) {
-    return `conn:${connectionId}`;
-  }
-  // Unbound on a provider with one connection: that connection, which is
-  // what the frame draws from anyway and what the dropdown can show.
-  const conns = connectionsStore.bySource(source);
-  if (conns.length === 1) return `conn:${conns[0].id}`;
-  return `any:${source}`;
-};
+) => sourceKeyFor(source, connectionId, connectionsStore.connections);
 // The source type the key stands for ('' until a device is loaded).
-const selectedSource = computed(() => {
-  const key = deviceSourceKey.value;
-  if (key.startsWith('conn:')) {
-    return connectionsStore.byId(Number(key.slice(5)))?.source || '';
-  }
-  if (key.startsWith('any:')) return key.slice(4);
-  return key;
-});
+const selectedSource = computed(() =>
+  sourceOfKey(deviceSourceKey.value, connectionsStore.connections)
+);
 // The connection the key names, or null for a built-in or 'any'.
-const selectedConnectionId = computed(() => {
-  const key = deviceSourceKey.value;
-  return key.startsWith('conn:') ? Number(key.slice(5)) || null : null;
-});
-// Built-ins first, then one group per provider that has connections. A
-// provider with several also offers 'Any', which is what a frame bound
-// before connections were plural still has.
-const deviceSourceItems = computed<DeviceSourceItem[]>(() => {
-  const out: DeviceSourceItem[] = [
-    { type: 'subheader', title: 'Built-in', value: '' },
-    ...BUILT_IN_SOURCES,
-  ];
-  for (const source of CONNECTION_SOURCES) {
-    const conns = connectionsStore.bySource(source);
-    const current = deviceSourceKey.value === `any:${source}`;
-    if (conns.length === 0 && !current) continue;
-    const label = SOURCE_LABELS[source];
-    out.push({ type: 'divider', title: '', value: '' });
-    out.push({ type: 'subheader', title: label, value: '' });
-    for (const c of conns) {
-      out.push({
-        value: `conn:${c.id}`,
-        title: c.name,
-        subtitle: connectionSubtitle(c),
-        icon: SOURCE_ICONS[source],
-        group: label,
-        notConnected: !c.connected,
-      });
-    }
-    if (conns.length > 1 || current) {
-      out.push({
-        value: `any:${source}`,
-        title: conns.length
-          ? `Any ${label} connection`
-          : `${label} (no connection yet)`,
-        subtitle: conns.length
-          ? `Photos of all ${conns.length} connections`
-          : 'Add one with + above the photos',
-        icon: SOURCE_ICONS[source],
-        group: label,
-      });
-    }
-  }
-  return out;
-});
+const selectedConnectionId = computed(() =>
+  connectionIdOfKey(deviceSourceKey.value)
+);
+const deviceSourceItems = computed<DeviceSourceItem[]>(() =>
+  buildDeviceSourceItems(connectionsStore.connections, deviceSourceKey.value)
+);
 
 // URL Proxy State
 const urlSources = ref<any[]>([]); // Renamed from urlImages
@@ -3117,24 +3056,11 @@ const presetKeys = [
 ];
 
 const detectProcessingPreset = () => {
-  for (const [name, preset] of Object.entries(processingPresets)) {
-    const matches = presetKeys.every((k) => {
-      if (!(k in preset)) return true; // Skip keys not in this preset
-      const pv = (preset as any)[k];
-      const dv = (deviceProcessing as any)[k];
-      // Tolerant number compare: the device persists floats as 32-bit, so e.g.
-      // 1.4 round-trips as 1.39999998 and exact matching would miss the preset.
-      if (typeof pv === 'number' && typeof dv === 'number') {
-        return Math.abs(pv - dv) < 1e-3;
-      }
-      return pv === dv;
-    });
-    if (matches) {
-      processingPreset.value = name;
-      return;
-    }
-  }
-  processingPreset.value = 'custom';
+  processingPreset.value = matchingPreset(
+    deviceProcessing,
+    processingPresets,
+    presetKeys
+  );
 };
 
 // Re-detect preset when processing params change
@@ -3180,24 +3106,6 @@ const grayscaleCal = reactive<{
 });
 
 // Auto-update mDNS hostname when device name changes
-// Matches firmware's sanitize_hostname: lowercase, non-alnum → hyphen, no leading/trailing/consecutive hyphens
-function deviceNameToHostname(name: string): string {
-  let result = '';
-  let lastWasHyphen = false;
-  for (const c of name) {
-    if (/[a-zA-Z0-9]/.test(c)) {
-      result += c.toLowerCase();
-      lastWasHyphen = false;
-    } else if (!lastWasHyphen && result.length > 0) {
-      result += '-';
-      lastWasHyphen = true;
-    }
-  }
-  // Remove trailing hyphen
-  if (result.endsWith('-')) result = result.slice(0, -1);
-  return result || 'photoframe';
-}
-
 watch(
   () => editingDevice.name,
   (newName) => {
@@ -3229,35 +3137,21 @@ watch(
   }
 );
 
-const orientationOptions = computed(() => {
-  const w = editingDevice.width || 800;
-  const h = editingDevice.height || 480;
-  const wide = Math.max(w, h);
-  const narrow = Math.min(w, h);
-  return [
-    { title: `Landscape (${wide}\u00d7${narrow})`, value: 'landscape' },
-    { title: `Portrait (${narrow}\u00d7${wide})`, value: 'portrait' },
-  ];
-});
+const orientationOptions = computed(() =>
+  panelOrientationOptions(editingDevice.width, editingDevice.height)
+);
 
 // Quiet-hours window (minutes since midnight) for the schedule preview.
-const sleepPreviewWindow = computed(() => {
-  const toMin = (hhmm: string) => {
-    const [h, m] = (hhmm || '0:0').split(':').map(Number);
-    return (h || 0) * 60 + (m || 0);
-  };
-  return {
-    enabled: deviceConfig.sleep_schedule_enabled,
-    start: toMin(deviceConfig.sleep_start_time),
-    end: toMin(deviceConfig.sleep_end_time),
-  };
-});
+const sleepPreviewWindow = computed(() => ({
+  enabled: deviceConfig.sleep_schedule_enabled,
+  start: hhmmToMinutes(deviceConfig.sleep_start_time),
+  end: hhmmToMinutes(deviceConfig.sleep_end_time),
+}));
 
 const loadDeviceConfig = async (deviceId: number) => {
   try {
     const data = await getDeviceConfig(deviceId);
-    const parse = (v: any) =>
-      (typeof v === 'string' && v !== '{}' ? JSON.parse(v) : v) || {};
+    const parse = parseStoredJSON;
 
     // Config
     const cfg = parse(data.config);
@@ -3328,9 +3222,9 @@ const loadDeviceConfig = async (deviceId: number) => {
     deviceSupportsMirror.value = 'display_mirror' in cfg;
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
     const startMin = cfg.sleep_schedule_start ?? 1380;
-    deviceConfig.sleep_start_time = `${String(Math.floor(startMin / 60)).padStart(2, '0')}:${String(startMin % 60).padStart(2, '0')}`;
+    deviceConfig.sleep_start_time = minutesToHHMM(startMin);
     const endMin = cfg.sleep_schedule_end ?? 420;
-    deviceConfig.sleep_end_time = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+    deviceConfig.sleep_end_time = minutesToHHMM(endMin);
 
     // The frame's POSIX TZ rule, verbatim. Whatever it is -- a fixed offset,
     // a DST rule, something typed by hand -- it goes back unchanged on save.
@@ -3433,29 +3327,11 @@ const syncFromDevice = async () => {
   }
 };
 
-const allLayoutOptions = [
-  {
-    title: 'Full Photo + Overlay',
-    value: 'photo_overlay',
-    orientations: ['portrait', 'landscape'],
-  },
-  {
-    title: 'Photo + Info Strip',
-    value: 'photo_info',
-    orientations: ['portrait'],
-  },
-  { title: 'Side Panel', value: 'side_panel', orientations: ['landscape'] },
-];
-
-const filteredLayoutOptions = computed(() => {
-  const orientation =
-    deviceConfig.display_orientation ||
-    editingDevice.orientation ||
-    'landscape';
-  return allLayoutOptions.filter((opt) =>
-    opt.orientations.includes(orientation)
-  );
-});
+const filteredLayoutOptions = computed(() =>
+  layoutsForOrientation(
+    deviceConfig.display_orientation || editingDevice.orientation || 'landscape'
+  )
+);
 
 // Auto-select first layout if current layout is not valid for orientation
 watch(
@@ -3468,49 +3344,6 @@ watch(
   }
 );
 
-const getLayoutPreviewSvg = (layout: string, orientation: string) => {
-  const isPortrait = orientation === 'portrait';
-  const w = isPortrait ? 50 : 80;
-  const h = isPortrait ? 70 : 50;
-  const stroke = '#888';
-  const photoFill = '#4a90d9';
-  const infoFill = '#333';
-  switch (layout) {
-    case 'photo_info': {
-      const photoH = Math.round(h * 0.6);
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${w}" height="${photoH}" fill="${photoFill}" rx="3"/>
-        <rect y="${photoH}" width="${w}" height="${h - photoH}" fill="${infoFill}" rx="3"/>
-        <line x1="4" y1="${photoH + 8}" x2="${w * 0.6}" y2="${photoH + 8}" stroke="#aaa" stroke-width="1.5"/>
-        <line x1="4" y1="${photoH + 14}" x2="${w * 0.4}" y2="${photoH + 14}" stroke="#666" stroke-width="1"/>
-      </svg>`;
-    }
-    case 'photo_overlay':
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${w}" height="${h}" fill="${photoFill}" rx="3"/>
-        <defs><linearGradient id="og" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="transparent"/>
-          <stop offset="100%" stop-color="rgba(0,0,0,0.7)"/>
-        </linearGradient></defs>
-        <rect y="${h * 0.5}" width="${w}" height="${h * 0.5}" fill="url(#og)" rx="3"/>
-        <line x1="6" y1="${h - 12}" x2="${w * 0.55}" y2="${h - 12}" stroke="#fff" stroke-width="1.5" opacity="0.8"/>
-        <line x1="6" y1="${h - 6}" x2="${w * 0.35}" y2="${h - 6}" stroke="#fff" stroke-width="1" opacity="0.5"/>
-      </svg>`;
-    case 'side_panel': {
-      const photoW = Math.round(w * 0.65);
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${photoW}" height="${h}" fill="${photoFill}" rx="3"/>
-        <rect x="${photoW}" width="${w - photoW}" height="${h}" fill="${infoFill}" rx="3"/>
-        <line x1="${photoW + 3}" y1="10" x2="${w - 4}" y2="10" stroke="#aaa" stroke-width="1.5"/>
-        <line x1="${photoW + 3}" y1="18" x2="${w - 6}" y2="18" stroke="#666" stroke-width="1"/>
-        <line x1="${photoW + 3}" y1="24" x2="${w - 8}" y2="24" stroke="#666" stroke-width="1"/>
-      </svg>`;
-    }
-    default:
-      return `<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${stroke}" rx="3"/></svg>`;
-  }
-};
-
 const dateFormatOptions = [
   { label: 'Mon, Jan 02 (Default)', value: '' },
   { label: 'Monday, January 02, 2006', value: 'Monday, January 02, 2006' },
@@ -3521,29 +3354,6 @@ const dateFormatOptions = [
   { label: 'YYYY-MM-DD', value: '2006-01-02' },
   { label: 'YYYY.MM.DD', value: '2006.01.02' },
 ];
-
-const aiModelOptionsForProvider = (provider: string | undefined) => {
-  if (provider === 'openai') {
-    return [
-      { title: 'GPT Image 2.6 Flare (fast)', value: 'gpt-image-2.6-flare' },
-      {
-        title: 'GPT Image 2.6 Sunburst (detail)',
-        value: 'gpt-image-2.6-sunburst',
-      },
-      { title: 'GPT Image 2.5 Flare', value: 'gpt-image-2.5-flare' },
-    ];
-  } else if (provider === 'google') {
-    return [
-      { title: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1' },
-      {
-        title: 'Gemini 3.1 Flash Lite Image (budget)',
-        value: 'gemini-3.1-flash-lite-image',
-      },
-      { title: 'Gemini 3 Pro Image', value: 'gemini-3-pro-image' },
-    ];
-  }
-  return [];
-};
 
 const getDeviceName = (id: number) => {
   const dev = availableDevices.value.find((d) => d.id === id);
@@ -3612,13 +3422,7 @@ watch(
   (newProvider, oldProvider) => {
     if (newProvider !== oldProvider && oldProvider !== undefined) {
       // Set default model for the new provider
-      if (newProvider === 'openai') {
-        editingDevice.ai_model = 'gpt-image-2.6-flare';
-      } else if (newProvider === 'google') {
-        editingDevice.ai_model = 'gemini-nano-banana-2.1';
-      } else {
-        editingDevice.ai_model = '';
-      }
+      editingDevice.ai_model = defaultAiModel(newProvider);
     }
   }
 );
@@ -3679,23 +3483,7 @@ const openAddDeviceDialog = () => {
   showEditDeviceDialog.value = true;
 };
 
-const batteryIcon = (level: number) => {
-  if (level >= 95) return 'mdi-battery';
-  if (level <= 5) return 'mdi-battery-outline';
-  return `mdi-battery-${Math.max(1, Math.round(level / 10)) * 10}`;
-};
-
-const formatReportedAt = (iso?: string) => {
-  if (!iso) return 'unknown';
-  const d = new Date(iso);
-  return isNaN(d.getTime()) ? 'unknown' : d.toLocaleString();
-};
-
-const deviceURL = (device: Device) => {
-  return /^https?:\/\//.test(device.host)
-    ? device.host
-    : `http://${device.host}`;
-};
+const deviceURL = (device: Device) => deviceURLFor(device.host);
 
 const editDevice = async (device: Device) => {
   Object.assign(editingDevice, device);
@@ -4204,16 +3992,7 @@ const connectionAlbumOptions = (
   const bound =
     selectedSource.value === source ? selectedConnectionId.value : null;
   const several = !bound && connectionsStore.hasSeveral(source);
-  return (albums || [])
-    .filter((a: any) => a.sync_enabled || selected.includes(a.id))
-    .filter((a: any) => !bound || a.connection_id === bound)
-    .map((a: any) => ({
-      id: a.id,
-      name:
-        (several && a.connection_name
-          ? `${a.connection_name} · ${a.name}`
-          : a.name) + (a.sync_enabled ? '' : ' (not synced)'),
-    }));
+  return albumOptionsForDevice(albums, selected, bound, several);
 };
 // Every source's selection is saved, shown or not: a frame switched to
 // another source or connection and back finds its albums still ticked. The
@@ -4555,15 +4334,11 @@ const derivedServerBase = computed(() => {
   return `${protocol}//${hostname}:${addonPort}`;
 });
 
-const getImageUrl = (source?: string) => {
-  // Prefer the admin-configured device-facing base URL. The browser's
-  // window.location is unreliable for the URL pushed to frames (Tailscale,
-  // ingress, reverse proxies all change the hostname the browser used).
-  const origin =
-    (form.device_image_base_url || '').trim().replace(/\/+$/, '') ||
-    derivedServerBase.value;
-  return `${origin}/image${source ? '/' + source : ''}`;
-};
+// Prefers the admin-configured device-facing base URL. The browser's
+// window.location is unreliable for the URL pushed to frames (Tailscale,
+// ingress, reverse proxies all change the hostname the browser used).
+const getImageUrl = (source?: string) =>
+  imageUrlFor(form.device_image_base_url, derivedServerBase.value, source);
 </script>
 
 <style scoped>

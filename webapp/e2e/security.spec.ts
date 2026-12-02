@@ -1,0 +1,151 @@
+import type { Page } from '@playwright/test';
+import {
+  choose,
+  confirm,
+  dialog,
+  expect,
+  snackbar,
+  test,
+} from './support/fixtures';
+import { ADMIN } from './support/server';
+
+async function openSystem(page: Page) {
+  await page.getByRole('tab', { name: 'System' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Active Sessions' })
+  ).toBeVisible();
+}
+
+const signedOut = async (page: Page) => {
+  await expect(page.getByLabel('Username')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+};
+
+test('device tokens are generated once, bound to a frame and revoked', async ({
+  app,
+  server,
+  frame,
+}) => {
+  const f = await frame({ name: 'Token Frame' });
+  const device = await server.api('POST', 'devices', {
+    host: f.host,
+    enable_collage: false,
+    show_date: false,
+    show_weather: false,
+    weather_lat: 0,
+    weather_lon: 0,
+  });
+  await app.reload();
+  await openSystem(app);
+  await expect(app.getByText('No active tokens found.')).toBeVisible();
+
+  await app.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(snackbar(app)).toHaveText('Please enter a name for the token.');
+
+  await app.getByLabel('Token Name (e.g. Living Room Frame)').fill('Hallway');
+  await choose(app, app.getByLabel('Bind to Device'), 'Token Frame');
+  await app.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(
+    app.locator('.v-alert').filter({ hasText: 'Token Generated!' })
+  ).toBeVisible();
+  const token = await app.locator('.v-alert input[readonly]').inputValue();
+  expect(token.length).toBeGreaterThan(20);
+
+  const row = app.locator('tbody tr').filter({ hasText: 'Hallway' });
+  await expect(row).toContainText('Token Frame');
+  const [listed] = await server.api('GET', 'auth/tokens');
+  expect(listed).toMatchObject({ name: 'Hallway', device_id: device.id });
+  expect(JSON.stringify(listed)).not.toContain(token);
+
+  // The token works for what a frame does.
+  const sync = await fetch(`${server.url}/api/device-config/sync`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+  });
+  expect(sync.status).not.toBe(401);
+
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await confirm(app);
+  await expect(snackbar(app)).toHaveText('Token revoked.');
+  await expect(app.getByText('No active tokens found.')).toBeVisible();
+  const after = await fetch(`${server.url}/api/device-config/sync`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+  });
+  expect(after.status).toBe(401);
+});
+
+test('the account password changes only with the current one', async ({
+  app,
+  server,
+}) => {
+  await openSystem(app);
+  await app.getByRole('button', { name: 'Edit Account' }).click();
+  await app.getByLabel('New Password', { exact: true }).fill('brand-new-pass');
+  await app.getByLabel('Confirm New Password').fill('brand-new-pass');
+  await app.getByLabel('Current Password (Required)').fill('wrong-current');
+  await app.getByRole('button', { name: 'Update Account' }).click();
+  await expect(snackbar(app)).toContainText('Failed:');
+
+  await app.getByLabel('Current Password (Required)').fill(ADMIN.password);
+  await app.getByRole('button', { name: 'Update Account' }).click();
+  await expect(snackbar(app)).toHaveText('Account updated successfully!');
+
+  const login = (password: string) =>
+    fetch(`${server.url}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: ADMIN.username, password }),
+    });
+  expect((await login(ADMIN.password)).ok).toBe(false);
+  expect((await login('brand-new-pass')).ok).toBe(true);
+});
+
+test('revoking the current session signs this browser out', async ({ app }) => {
+  await openSystem(app);
+  const sessions = app.locator('.v-list').filter({ hasText: 'Expires' });
+  await expect(sessions.locator('.v-list-item')).toHaveCount(1);
+  app.once('dialog', (d) => d.accept());
+  const revoked = app.waitForResponse(
+    (r) =>
+      r.request().method() === 'DELETE' &&
+      /\/api\/auth\/sessions\/\d+$/.test(r.url())
+  );
+  await sessions.getByRole('button').first().click();
+  expect((await revoked).ok()).toBe(true);
+  // The session list is reloaded with the revoked session, which is refused,
+  // and the page sends itself to the login form (no reload here: it would
+  // race that navigation).
+  await app.waitForURL(/\/login$/);
+  await signedOut(app);
+  // And it stays signed out across a reload.
+  await app.reload();
+  await signedOut(app);
+});
+
+test('regenerating the JWT secret signs everyone out', async ({
+  app,
+  server,
+}) => {
+  await openSystem(app);
+  await app.getByRole('button', { name: 'Regenerate' }).click();
+  await expect(dialog(app)).toContainText('invalidates ALL device tokens');
+  await confirm(app, 'Cancel');
+  expect((await server.api('GET', 'settings')) !== undefined).toBe(true);
+
+  await app.getByRole('button', { name: 'Regenerate' }).click();
+  await confirm(app);
+  await expect(snackbar(app)).toHaveText(
+    'JWT secret regenerated. Signing out…'
+  );
+  await signedOut(app);
+  await expect(server.api('GET', 'settings')).rejects.toThrow(/401/);
+});
