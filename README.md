@@ -8,15 +8,20 @@ A image server for the [ESP32 PhotoFrame](https://github.com/aitjcize/esp32-phot
 
 Mix and match photo sources per device:
 
-| Source | Description |
-| --- | --- |
-| Gallery | Photos you upload from the dashboard, or send in via a [Telegram bot](https://core.telegram.org/bots). |
-| [Google Photos](https://photos.google.com/) | Pick albums & photos securely via the Picker API. |
-| [Immich](https://immich.app/) | Self-hosted photo server — sync selected albums or the All / Favorites / Memories views. |
-| [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums, including ones other users shared with your account. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. |
-| [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. |
-| URL Proxy | Display images from any image URL. |
-| AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image, DALL·E) or [Google Gemini](https://ai.google.dev/). |
+| Source | Description | Support |
+| --- | --- | --- |
+| Gallery | Photos you upload from the dashboard, or send in via a [Telegram bot](https://core.telegram.org/bots). | Official |
+| [Google Photos](https://photos.google.com/) | Pick albums & photos securely via the Picker API. | Official |
+| [Immich](https://immich.app/) | Self-hosted photo server — sync selected albums or the All / Favorites / Memories views. | Official |
+| [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums, including ones other users shared with your account. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
+| [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. | Official |
+| URL Proxy | Display images from any image URL. | Official |
+| AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image, DALL·E) or [Google Gemini](https://ai.google.dev/). | Official |
+| Fractal | Generated Mandelbrot zooms. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
+| DLA | Generated diffusion-limited aggregation patterns. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
+
+- **Official**: I use the source myself and test changes against it.
+- **Community**: contributed and maintained by the community. I don't use it, so a release can break it without my noticing; please [open an issue](https://github.com/aitjcize/esp32-photoframe-server/issues) if it does.
 
 ### Other Features
 
