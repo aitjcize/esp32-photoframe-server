@@ -203,6 +203,19 @@ describe('AddConnectionDialog', () => {
     expect(wrapper.emitted('openSystem')).toHaveLength(1);
   });
 
+  it('starts over at the provider list when the parent closes it', async () => {
+    mountDialog({});
+    await chooseProvider('Google Photos');
+    expect(bodyText()).toContain('Add Google Photos');
+    // As Settings does for "Open": it closes the dialog itself.
+    await wrapper.setProps({ modelValue: false });
+    await flushPromises();
+    await wrapper.setProps({ modelValue: true });
+    await flushPromises();
+    expect(bodyText()).toContain('Add a photo source');
+    expect(bodyText()).not.toContain('Add Google Photos');
+  });
+
   it('goes straight to the calendar form and on to Google consent', async () => {
     const before = vi.fn(async () => {});
     mountDialog(

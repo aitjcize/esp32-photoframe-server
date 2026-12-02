@@ -374,11 +374,18 @@ const onToggle = (open: boolean) => {
   else emit('update:modelValue', true);
 };
 
-// One provider only (the Calendar tab): straight to its form.
 watch(
   () => props.modelValue,
   (open) => {
-    if (open && !source.value && props.sources?.length === 1) {
+    // Closed by the parent too (e.g. for the System tab): start over next
+    // time, dropping a connection that never worked.
+    if (!open) {
+      discardCreated();
+      reset();
+      return;
+    }
+    // One provider only (the Calendar tab): straight to its form.
+    if (!source.value && props.sources?.length === 1) {
       choose(props.sources[0]);
     }
   },

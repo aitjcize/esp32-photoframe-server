@@ -226,12 +226,8 @@ test('Google sign-in waits for the OAuth client, then goes to Google consent', a
       body: '<h1>Fake consent</h1>',
     });
   });
-  // The dialog was closed for the System tab, not cancelled: it reopens
-  // where it was, at the Google step.
-  await app.getByRole('button', { name: 'Add a photo source' }).click();
-  await expect(dialog(app).locator('.v-card-title')).toContainText(
-    'Add Google Photos'
-  );
+  // Closed for the System tab, the dialog starts over at the provider list.
+  await openAdd(app, 'Google Photos');
   await dialog(app)
     .getByRole('button', { name: 'Sign in with Google' })
     .click();
