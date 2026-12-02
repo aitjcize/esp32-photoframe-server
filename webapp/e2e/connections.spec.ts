@@ -68,6 +68,10 @@ test.describe('Immich', () => {
     await expect(
       app.locator('.v-chip').filter({ hasText: 'Holidays(2)' })
     ).toBeVisible();
+    // The card's count follows once the sync is done, without a reload.
+    await expect(card(app)).toContainText('2 photos synced', {
+      timeout: 20_000,
+    });
 
     // The secret is never handed back.
     const [conn] = await server.api('GET', 'connections');

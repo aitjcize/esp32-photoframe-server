@@ -628,6 +628,10 @@ const checkSyncStatus = async () => {
     if (running || prevSyncing) {
       await galleryStore.fetchPhotos();
       await fetchAlbumChips();
+      // The connection card's "N photos synced" too.
+      if (galleryStore.connectionId != null) {
+        await connectionsStore.fetchCount(galleryStore.connectionId);
+      }
     }
     syncing.value = running;
     prevSyncing = running;

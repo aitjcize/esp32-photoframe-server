@@ -115,6 +115,44 @@ describe('Gallery', () => {
     expect(bodyText()).not.toContain('Last sync failed');
   });
 
+  it("refreshes the connection's photo count once its sync finishes", async () => {
+    let conns: ReturnType<typeof useConnectionsStore>;
+    await mountGallery(
+      galleryRoutes({
+        'GET connections/3/sync-status': {
+          data: { running: false, last_error: '' },
+        },
+        'GET connections/3/count': { data: { count: 42 } },
+      }),
+      () => {
+        conns = useConnectionsStore();
+        conns.loaded = true;
+        conns.connections = [
+          {
+            id: 3,
+            source: 'immich',
+            name: 'NAS',
+            connected: true,
+            enabled: true,
+            config: {},
+            created_at: '',
+          },
+        ];
+        conns.counts[3] = 0;
+        const g = useGalleryStore();
+        g.source = 'immich';
+        g.connectionId = 3;
+      }
+    );
+    // Nothing was syncing at mount: the count is left alone.
+    expect(backend.calls('GET connections/3/count')).toHaveLength(0);
+    // A sync started from the card, then finished.
+    useGalleryStore().triggerRefresh();
+    await flushPromises();
+    expect(backend.calls('GET connections/3/count')).toHaveLength(1);
+    expect(conns!.counts[3]).toBe(42);
+  });
+
   it('filters by album chip and uploads into the selected album', async () => {
     await mountGallery(galleryRoutes({ 'POST gallery/upload': { data: {} } }));
     const chip = Array.from(document.querySelectorAll('.v-chip')).find((c) =>
