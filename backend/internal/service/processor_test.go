@@ -36,3 +36,21 @@ func TestMapProcessingSettings_CompressDynamicRange(t *testing.T) {
 		}
 	}
 }
+
+// A frame with no stored settings is processed with its own default: the
+// converter's grayscale preset on a grayscale panel, the CLI's default
+// (balanced) on a color one. Stored settings always win.
+func TestMapProcessingSettingsDefaultPresetFollowsThePanel(t *testing.T) {
+	proc := NewProcessorService()
+	for _, levels := range []int{4, 16} {
+		if got := proc.MapProcessingSettings(nil, nil, levels)["processing-preset"]; got != "grayscale" {
+			t.Errorf("gray %d, nil settings: processing-preset = %q, want grayscale", levels, got)
+		}
+	}
+	if _, ok := proc.MapProcessingSettings(nil, nil, 0)["processing-preset"]; ok {
+		t.Error("color, nil settings: should leave the CLI's default preset")
+	}
+	if _, ok := proc.MapProcessingSettings(&photoframe.ProcessingSettings{Exposure: 1}, nil, 16)["processing-preset"]; ok {
+		t.Error("gray with stored settings: should not name a preset")
+	}
+}

@@ -32,6 +32,12 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 	// let the CLI use its sane defaults -- emitting zeros here would, for
 	// example, force exposure/contrast to 0 and render a black image. The
 	// palette below is still emitted so a grayscale panel dithers to gray.
+	if settings == nil && grayLevels > 0 {
+		// The frame's own default on a grayscale panel is the converter's
+		// grayscale preset (processing_settings_get_defaults); the CLI's own
+		// default, balanced, is the color panels' one
+		opts["processing-preset"] = "grayscale"
+	}
 	if settings != nil {
 		opts["exposure"] = fmt.Sprintf("%v", settings.Exposure)
 		opts["saturation"] = fmt.Sprintf("%v", settings.Saturation)
