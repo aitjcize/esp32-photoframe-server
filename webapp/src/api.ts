@@ -16,6 +16,12 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
+      // A refused login is a wrong username or password, not an expired
+      // session: the login form shows it.
+      if (/(^|\/)auth\/login$/.test(error.config?.url || '')) {
+        return Promise.reject(error);
+      }
+
       // The connection endpoints also answer 401 for an expired NAS session,
       // which says nothing about the dashboard login. The dashboard's own
       // token failures are the auth middleware's, and only those log out.

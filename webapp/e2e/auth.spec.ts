@@ -52,16 +52,14 @@ test.describe('login', () => {
     await page.goto(server.url + '/');
     await expect(page.getByRole('button', { name: 'Login' })).toBeVisible();
 
-    // The refusal is a 401, which the API client's session handler answers
-    // by moving to /login; there the same refusal is shown in place.
-    await page.getByLabel('Username').fill(ADMIN.username);
-    await page.getByLabel('Password').fill('not-it');
-    await page.getByRole('button', { name: 'Login' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    // The refusal is a 401, shown in place on the first attempt: not taken
+    // for an expired session, which would reload the page to /login.
     await page.getByLabel('Username').fill(ADMIN.username);
     await page.getByLabel('Password').fill('not-it');
     await page.getByRole('button', { name: 'Login' }).click();
     await expect(page.locator('.v-alert')).toContainText(/invalid/i);
+    await expect(page).not.toHaveURL(/\/login$/);
+    await expect(page.getByLabel('Password')).toHaveValue('not-it');
 
     await page.getByLabel('Password').fill(ADMIN.password);
     await page.getByRole('button', { name: 'Login' }).click();

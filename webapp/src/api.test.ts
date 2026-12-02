@@ -101,6 +101,20 @@ describe('api 401 handling', () => {
     expect(localStorage.getItem('token')).toBe('kept');
   });
 
+  it('leaves a refused login to the login form', async () => {
+    backend = fakeBackend({
+      'POST auth/login': unauthorized('Invalid credentials'),
+    });
+    window.history.replaceState({}, '', '/');
+    localStorage.setItem('token', 'kept');
+    const { api } = await import('./api');
+    await expect(
+      api.post('auth/login', { username: 'admin', password: 'x' })
+    ).rejects.toMatchObject({ response: { status: 401 } });
+    expect(window.location.pathname).toBe('/');
+    expect(localStorage.getItem('token')).toBe('kept');
+  });
+
   it('passes other errors through untouched', async () => {
     backend = fakeBackend({
       'GET devices': { status: 500, data: { error: 'boom' } },
