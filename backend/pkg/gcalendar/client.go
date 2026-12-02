@@ -47,6 +47,9 @@ type calendarListEntry struct {
 	Primary bool   `json:"primary"`
 }
 
+// apiBase is a var so tests can point the client at a fake server.
+var apiBase = "https://www.googleapis.com/calendar/v3"
+
 type Client struct{}
 
 func NewClient() *Client {
@@ -56,7 +59,7 @@ func NewClient() *Client {
 // GetCalendarList fetches the list of calendars for the authenticated user.
 // Returns nil, nil on 401/403 (insufficient scopes).
 func (c *Client) GetCalendarList(httpClient *http.Client) ([]Calendar, error) {
-	resp, err := httpClient.Get("https://www.googleapis.com/calendar/v3/users/me/calendarList")
+	resp, err := httpClient.Get(apiBase + "/users/me/calendarList")
 	if err != nil {
 		return nil, fmt.Errorf("calendar list API request failed: %w", err)
 	}
@@ -116,7 +119,7 @@ func (c *Client) GetTodayEvents(httpClient *http.Client, calendarID string, time
 	params.Set("orderBy", "startTime")
 	params.Set("maxResults", "10")
 
-	apiURL := fmt.Sprintf("https://www.googleapis.com/calendar/v3/calendars/%s/events?%s", url.PathEscape(calendarID), params.Encode())
+	apiURL := fmt.Sprintf("%s/calendars/%s/events?%s", apiBase, url.PathEscape(calendarID), params.Encode())
 
 	resp, err := httpClient.Get(apiURL)
 	if err != nil {

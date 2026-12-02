@@ -26,6 +26,10 @@ type Pusher interface {
 	PushToHost(device *model.Device, imagePath string, extraOpts map[string]string) error
 }
 
+// apiURL is the Bot API server; empty means telebot's default
+// (api.telegram.org). A var so tests can point the bot at a fake server.
+var apiURL string
+
 type Bot struct {
 	b        *tele.Bot
 	db       *gorm.DB
@@ -37,6 +41,7 @@ type Bot struct {
 
 func NewBot(token string, db *gorm.DB, dataDir string, settings SettingsProvider, pusher Pusher) (*Bot, error) {
 	pref := tele.Settings{
+		URL:    apiURL,
 		Token:  token,
 		Poller: &tele.LongPoller{Timeout: 10 * time.Second},
 	}

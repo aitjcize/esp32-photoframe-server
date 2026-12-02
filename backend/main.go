@@ -12,7 +12,6 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/handler"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
-	"github.com/aitjcize/esp32-photoframe-server/backend/internal/middleware"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
@@ -51,6 +50,32 @@ func main() {
 	// Backfill existing API keys with device IDs (matches token Name to Device Name)
 	backfillDeviceTokens(database)
 
+	// Static Files (Frontend)
+	staticDir := os.Getenv("STATIC_DIR")
+	if staticDir == "" {
+		staticDir = "./static"
+	}
+
+	e := newApp(database, dataDir, staticDir)
+
+	// Start server
+	listenPort := os.Getenv("PORT")
+	if listenPort == "" {
+		listenPort = "9607"
+	}
+	// A client must send its request headers within 10 s and the whole request
+	// within 5 minutes (a 100 MB upload on a LAN takes seconds), so slow
+	// clients can't hold connections open forever (slowloris). No write
+	// timeout: images stream to frames on slow links.
+	e.Server.ReadHeaderTimeout = 10 * time.Second
+	e.Server.ReadTimeout = 5 * time.Minute
+	e.Server.IdleTimeout = 2 * time.Minute
+	e.Logger.Fatal(e.Start(":" + listenPort))
+}
+
+// newApp builds the services on an initialized, migrated database and returns
+// the server's router. Split from main so tests can drive the real routes.
+func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	// Initialize Services
 	service.SetThumbnailDir(filepath.Join(dataDir, "thumbnails"))
 	settingsService := service.NewSettingsService(database)
@@ -172,128 +197,17 @@ func main() {
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderAuthorization},
 	}))
 
-	// Auth Middleware: login sessions for the API, and frames' device tokens
-	// only on the routes a frame uses
-	authMiddleware := middleware.JWTMiddleware(authService)
-	deviceMiddleware := middleware.DeviceMiddleware(authService)
-
-	// Public Auth Routes
-	apiAuth := e.Group("/api/auth")
-	apiAuth.POST("/login", ah.Login)
-	apiAuth.POST("/register", ah.Register)
-	apiAuth.GET("/status", ah.GetStatus)
-
-	// Auth Management (Tokens) - Protected
-	// We attach these to protectedApi below, but conceptually they are auth related
-
-	// Public Health Check
-	e.GET("/api/status", h.HealthCheck)
-	// Public Serve Thumbnail/Image (Actually Request says image endpoint SHOULD be protected)
-	// The user requested /image/:source to be protected.
-	// We need to support ?token= or Authorization header.
-
-	// Image Route (Protected)
-	e.GET("/image/:source", ih.ServeImage, deviceMiddleware)
-	// Unified endpoint: source resolved server-side from the device.
-	e.GET("/image", ih.ServeImage, deviceMiddleware)
-
-	// The thumbnail of the image just served, named in its X-Thumbnail-URL.
-	// The frame fetches it with its token (firmware v2.9.0 and later); the
-	// ids are timestamps, so without one anyone could fetch what a frame
-	// shows.
-	e.GET("/served-image-thumbnail/:id", ih.GetServedImageThumbnail, deviceMiddleware)
-
-	// Device Config Sync (Protected - device token or session auth)
-	e.POST("/api/device-config/sync", ih.SyncDeviceConfig, deviceMiddleware)
-
-	// Protected API Routes
-	// 1. Protected API Group
-	protectedApi := e.Group("/api", authMiddleware)
-	protectedApi.GET("/settings", h.GetSettings)
-	protectedApi.POST("/settings", h.UpdateSettings)
-
-	// Device Management (Protected)
-	protectedApi.GET("/devices", deviceHandler.ListDevices)
-	protectedApi.POST("/devices", deviceHandler.AddDevice)
-	protectedApi.PUT("/devices/:id", deviceHandler.UpdateDevice)
-	protectedApi.PUT("/devices/:id/http-password", deviceHandler.SetHTTPPassword)
-	protectedApi.POST("/devices/:id/frame-password", deviceHandler.ChangeFramePassword)
-	protectedApi.DELETE("/devices/:id", deviceHandler.DeleteDevice)
-	protectedApi.POST("/devices/:id/push", deviceHandler.PushToDevice)
-	protectedApi.POST("/devices/:id/refresh", deviceHandler.RefreshDevice)
-	protectedApi.GET("/devices/:id/config", ih.GetDeviceConfig)
-	protectedApi.PUT("/devices/:id/config", ih.UpdateDeviceConfig)
-	protectedApi.GET("/devices/:id/albums", deviceHandler.GetDeviceAlbums)
-	protectedApi.PUT("/devices/:id/albums", deviceHandler.UpdateDeviceAlbums)
-
-	// Source albums (persisted), shared by device picker + gallery
-	protectedApi.GET("/albums", deviceHandler.ListAlbums)
-
-	// Device Tokens (Protected)
-	protectedApi.POST("/auth/tokens", ah.GenerateDeviceToken)
-	protectedApi.GET("/auth/tokens", ah.ListTokens)
-	protectedApi.PUT("/auth/tokens/:id", ah.UpdateTokenDevice)
-	protectedApi.DELETE("/auth/tokens/:id", ah.RevokeToken)
-	protectedApi.GET("/auth/sessions", ah.ListSessions)
-	protectedApi.DELETE("/auth/sessions/:id", ah.RevokeSession)
-	protectedApi.POST("/auth/account", ah.UpdateAccount)
-	protectedApi.POST("/auth/rotate-secret", ah.RotateJWTSecret)
-
-	// Gallery (Protected) - Unified
-	protectedApi.GET("/gallery/photos", gh.ListPhotos)
-	protectedApi.POST("/gallery/upload", gh.UploadPhoto)
-	protectedApi.GET("/gallery/thumbnail/:id", gh.GetThumbnail)
-	protectedApi.DELETE("/gallery/photos/:id", gh.DeletePhoto)
-	protectedApi.DELETE("/gallery/photos", gh.DeletePhotos)
-	// Gallery albums (folders inside the local gallery); listed via /albums?source=gallery
-	protectedApi.POST("/gallery/albums", gh.CreateGalleryAlbum)
-	protectedApi.PUT("/gallery/albums/:id", gh.UpdateGalleryAlbum)
-	protectedApi.DELETE("/gallery/albums/:id", gh.DeleteGalleryAlbum)
-	protectedApi.PUT("/gallery/photos/:id/album", gh.SetPhotoAlbum)
-	// URL Proxy
-	protectedApi.POST("/gallery/urls", gh.CreateURLSource)
-	protectedApi.GET("/gallery/urls", gh.ListURLSources)
-	protectedApi.PUT("/gallery/urls/:id", gh.UpdateURLSource)
-	protectedApi.DELETE("/gallery/urls/:id", gh.DeleteURLSource)
-
-	// Connections (Protected): Immich servers, Synology accounts, Google
-	// accounts. One generic set of routes keyed by connection id replaces the
-	// per-type /synology/*, /immich/* and /google/* families.
-	protectedApi.GET("/connections", connh.List)
-	protectedApi.POST("/connections", connh.Create)
-	protectedApi.GET("/connections/:id", connh.Get)
-	protectedApi.PUT("/connections/:id", connh.Update)
-	protectedApi.DELETE("/connections/:id", connh.Delete)
-	protectedApi.POST("/connections/:id/test", connh.Test)
-	protectedApi.GET("/connections/:id/remote-albums", connh.RemoteAlbums)
-	protectedApi.POST("/connections/:id/sync-albums", connh.SetSyncAlbums)
-	protectedApi.POST("/connections/:id/sync", connh.Sync)
-	protectedApi.GET("/connections/:id/sync-status", connh.SyncStatus)
-	protectedApi.POST("/connections/:id/clear", connh.Clear)
-	protectedApi.GET("/connections/:id/count", connh.Count)
-	protectedApi.POST("/connections/:id/logout", connh.Logout)
-	// Google connections: OAuth consent and the Photos Picker import flow
-	protectedApi.GET("/connections/:id/google/login", connh.GoogleLogin)
-	protectedApi.GET("/connections/:id/google/picker/session", connh.PickerSession)
-	protectedApi.GET("/connections/:id/google/picker/poll/:session", connh.PickerPoll)
-	protectedApi.POST("/connections/:id/google/picker/process/:session", connh.PickerProcess)
-	protectedApi.GET("/connections/:id/google/picker/progress/:session", connh.PickerProgress)
-	// Google Calendar connections: the account's calendars for the per-frame picker
-	protectedApi.GET("/connections/:id/calendars", connh.Calendars)
-	// Unsplash / Pexels connections: the search topics (each one a synced album)
-	protectedApi.GET("/connections/:id/topics", connh.Topics)
-	protectedApi.POST("/connections/:id/topics", connh.SetTopics)
-
-	// Google OAuth callback, shared by every Google Photos and Google Calendar
-	// connection (logins start under /connections/:id/google/login)
-	e.GET("/api/auth/google/callback", googleHandler.Callback)
+	handler.RegisterRoutes(e, authService, handler.Routes{
+		Settings:    h,
+		Auth:        ah,
+		Devices:     deviceHandler,
+		Images:      ih,
+		Gallery:     gh,
+		Connections: connh,
+		Google:      googleHandler,
+	})
 
 	// Static Files (Frontend)
-	staticDir := os.Getenv("STATIC_DIR")
-	if staticDir == "" {
-		staticDir = "./static"
-	}
-
 	// 1. Serve specific assets folder
 	// This handles /assets/index-....js|css correctly with proper MIME
 	// types. The filenames carry content hashes, so they are immutable and
@@ -330,19 +244,7 @@ func main() {
 	// 4. SPA Fallback: Any other route not matched (api is already handled) goes to index.html
 	e.GET("/*", serveIndex)
 
-	// Start server
-	listenPort := os.Getenv("PORT")
-	if listenPort == "" {
-		listenPort = "9607"
-	}
-	// A client must send its request headers within 10 s and the whole request
-	// within 5 minutes (a 100 MB upload on a LAN takes seconds), so slow
-	// clients can't hold connections open forever (slowloris). No write
-	// timeout: images stream to frames on slow links.
-	e.Server.ReadHeaderTimeout = 10 * time.Second
-	e.Server.ReadTimeout = 5 * time.Minute
-	e.Server.IdleTimeout = 2 * time.Minute
-	e.Logger.Fatal(e.Start(":" + listenPort))
+	return e
 }
 
 func cleanupTempThumbnails(dataDir string) {

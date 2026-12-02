@@ -1,0 +1,71 @@
+package db
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// backendDir is the directory the server runs from; Migrate reads
+// db/migrations relative to it.
+func backendDir(t *testing.T) string {
+	t.Helper()
+	_, thisFile, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	return filepath.Join(filepath.Dir(thisFile), "..", "..")
+}
+
+func TestMigrateAppliesChainThenIsIdempotent(t *testing.T) {
+	t.Chdir(backendDir(t))
+	dbPath := filepath.Join(t.TempDir(), "photoframe.db")
+	gdb, err := Init(dbPath)
+	require.NoError(t, err)
+
+	require.NoError(t, Migrate(gdb, dbPath))
+	for _, table := range []string{"settings", "images", "devices", "albums", "connections", "image_album_memberships", "device_album_mappings"} {
+		assert.True(t, gdb.Migrator().HasTable(table), "table %s", table)
+	}
+	var version int
+	require.NoError(t, gdb.Raw("SELECT version FROM schema_migrations").Scan(&version).Error)
+	entries, err := os.ReadDir(filepath.Join(backendDir(t), "db", "migrations"))
+	require.NoError(t, err)
+	assert.Equal(t, len(entries)/2, version, "every up migration ran")
+
+	// A second boot finds nothing to do and still succeeds.
+	require.NoError(t, Migrate(gdb, dbPath))
+}
+
+func TestMigrateFailsWithoutMigrationsDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dbPath := filepath.Join(t.TempDir(), "photoframe.db")
+	gdb, err := Init(dbPath)
+	require.NoError(t, err)
+	assert.Error(t, Migrate(gdb, dbPath))
+}
+
+func TestInitEnablesForeignKeysAndSingleConnection(t *testing.T) {
+	gdb, err := Init(filepath.Join(t.TempDir(), "x.db"))
+	require.NoError(t, err)
+	var fk int
+	require.NoError(t, gdb.Raw("PRAGMA foreign_keys").Scan(&fk).Error)
+	assert.Equal(t, 1, fk)
+	var mode string
+	require.NoError(t, gdb.Raw("PRAGMA journal_mode").Scan(&mode).Error)
+	assert.Equal(t, "wal", mode)
+	sqlDB, err := gdb.DB()
+	require.NoError(t, err)
+	assert.Equal(t, 1, sqlDB.Stats().MaxOpenConnections)
+}
+
+func TestInitFailsForUnwritablePath(t *testing.T) {
+	gdb, err := Init(filepath.Join(t.TempDir(), "missing-dir", "x.db"))
+	if err == nil {
+		// The sqlite driver opens lazily; the first statement surfaces it.
+		err = gdb.Exec("SELECT 1").Error
+	}
+	assert.Error(t, err)
+}

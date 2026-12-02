@@ -8,6 +8,9 @@ import (
 	"net/url"
 )
 
+// apiBase is a var so tests can point the client at a fake server.
+var apiBase = "https://photoslibrary.googleapis.com/v1"
+
 type Album struct {
 	ID                    string `json:"id"`
 	Title                 string `json:"title"`
@@ -41,7 +44,7 @@ func (c *Client) ListAlbums(pageSize int) ([]Album, error) {
 		return nil, err
 	}
 
-	endpoint := "https://photoslibrary.googleapis.com/v1/albums"
+	endpoint := apiBase + "/albums"
 	u, _ := url.Parse(endpoint)
 	q := u.Query()
 	q.Set("pageSize", fmt.Sprintf("%d", pageSize))
@@ -73,7 +76,7 @@ func (c *Client) ListMediaItems(albumID string, pageSize int) ([]MediaItem, erro
 		return nil, err
 	}
 
-	endpoint := "https://photoslibrary.googleapis.com/v1/mediaItems:search"
+	endpoint := apiBase + "/mediaItems:search"
 
 	body := map[string]interface{}{
 		"albumId":  albumID,

@@ -24,6 +24,12 @@ type TokenStore interface {
 	ClearToken() error
 }
 
+// oauthEndpoint is a var so tests can point the OAuth flow at a fake server.
+var oauthEndpoint = oauth2.Endpoint{
+	AuthURL:  "https://accounts.google.com/o/oauth2/auth",
+	TokenURL: "https://oauth2.googleapis.com/token",
+}
+
 type Client struct {
 	configProvider ConfigProvider
 	store          TokenStore
@@ -57,10 +63,7 @@ func (c *Client) getOAuthConfig() (*oauth2.Config, error) {
 		ClientSecret: cfg.ClientSecret,
 		RedirectURL:  redirectURL,
 		Scopes:       cfg.Scopes,
-		Endpoint: oauth2.Endpoint{
-			AuthURL:  "https://accounts.google.com/o/oauth2/auth",
-			TokenURL: "https://oauth2.googleapis.com/token",
-		},
+		Endpoint:     oauthEndpoint,
 	}, nil
 }
 

@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-const apiBase = "https://api.unsplash.com"
+// apiBase is a var so tests can point the client at a fake server.
+var apiBase = "https://api.unsplash.com"
 
 // Client talks to the Unsplash API.
 type Client struct {

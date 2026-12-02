@@ -1,0 +1,209 @@
+package service
+
+import (
+	"bytes"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
+)
+
+// pushFrame accepts image pushes and reports sysInfo.
+type pushFrame struct {
+	srv     *httptest.Server
+	mu      sync.Mutex
+	sysInfo string
+	status  int // for /api/system-info; 0 = 200
+	images  [][]byte
+}
+
+func newPushFrame(t *testing.T, sysInfo string) *pushFrame {
+	t.Helper()
+	f := &pushFrame{sysInfo: sysInfo}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/system-info":
+			if f.status != 0 {
+				w.WriteHeader(f.status)
+				return
+			}
+			w.Write([]byte(f.sysInfo))
+		case "/api/display-image":
+			require.NoError(t, r.ParseMultipartForm(16<<20))
+			file, _, err := r.FormFile("image")
+			require.NoError(t, err)
+			data, _ := io.ReadAll(file)
+			f.mu.Lock()
+			f.images = append(f.images, data)
+			f.mu.Unlock()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *pushFrame) pushed() [][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]byte(nil), f.images...)
+}
+
+func pushService(t *testing.T, renderer *RendererService) (*DeviceService, *gorm.DB) {
+	t.Helper()
+	db := setupGoogleDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Setting{}))
+	return NewDeviceService(DeviceServiceDeps{
+		DB: db, Processor: NewProcessorService(), Renderer: renderer, Weather: weather.NewClient(),
+	}), db
+}
+
+func writePNG(t *testing.T, w, h int) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for x := 0; x < w; x++ {
+		for y := 0; y < h; y++ {
+			img.Pix[(y*w+x)*4], img.Pix[(y*w+x)*4+3] = uint8(x*255/w), 255
+		}
+	}
+	path := filepath.Join(t.TempDir(), "photo.png")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(f, img))
+	require.NoError(t, f.Close())
+	return path
+}
+
+func requireCLI(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
+		t.Skip("epaper-image-convert not on PATH")
+	}
+}
+
+func TestPushToDeviceFormatsForTheFirmware(t *testing.T) {
+	requireCLI(t)
+	cases := []struct {
+		name    string
+		sysInfo string
+		wantPNG bool
+	}{
+		{"new firmware gets epdgz", `{"version":"2.20.0"}`, false},
+		{"old firmware gets PNG", `{"version":"2.5.0"}`, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			frame := newPushFrame(t, tc.sysInfo)
+			svc, db := pushService(t, nil)
+			dev := model.Device{
+				Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 64, Height: 40, Orientation: "portrait",
+				DeviceProcessingSettings: `{"exposure":1.1,"scaleMode":"fit"}`,
+				DeviceColorPalette:       `{"black":{"r":0,"g":0,"b":0}}`,
+			}
+			require.NoError(t, db.Create(&dev).Error)
+
+			require.NoError(t, svc.PushToDevice(dev.ID, writePNG(t, 80, 50)))
+			pushed := frame.pushed()
+			require.Len(t, pushed, 1)
+			_, err := png.Decode(bytes.NewReader(pushed[0]))
+			assert.Equal(t, tc.wantPNG, err == nil)
+		})
+	}
+}
+
+func TestPushToDeviceToleratesBadStoredSettings(t *testing.T) {
+	requireCLI(t)
+	frame := newPushFrame(t, `{"version":"2.0.0"}`)
+	svc, db := pushService(t, nil)
+	dev := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"),
+		DeviceProcessingSettings: `{oops`, DeviceColorPalette: `[`}
+	require.NoError(t, db.Create(&dev).Error)
+	require.NoError(t, svc.PushToDevice(dev.ID, writePNG(t, 40, 24)))
+	require.Len(t, frame.pushed(), 1)
+	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 800, 480), img.Bounds(), "a device without a size gets 800x480")
+}
+
+func TestPushToDeviceErrors(t *testing.T) {
+	svc, db := pushService(t, nil)
+	refusing := newPushFrame(t, "")
+	refusing.status = http.StatusUnauthorized
+	notImage := filepath.Join(t.TempDir(), "x.png")
+	require.NoError(t, os.WriteFile(notImage, []byte("nope"), 0o644))
+
+	devAt := func(host string) uint {
+		d := model.Device{Name: "F", Host: host, Width: 64, Height: 40}
+		require.NoError(t, db.Create(&d).Error)
+		return d.ID
+	}
+	cases := []struct {
+		name string
+		id   uint
+		path string
+		msg  string
+	}{
+		{"unknown device", 999, writePNG(t, 4, 4), "device not found"},
+		{"frame refuses the password", devAt(strings.TrimPrefix(refusing.srv.URL, "http://")), writePNG(t, 4, 4), "failed to push to device"},
+		{"missing file", devAt("127.0.0.1:1"), "/nonexistent.png", "failed to open image"},
+		{"not an image", devAt("127.0.0.1:1"), notImage, "failed to decode image"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.ErrorContains(t, svc.PushToDevice(tc.id, tc.path), tc.msg)
+		})
+	}
+	assert.Empty(t, refusing.pushed(), "nothing is rendered or sent to a frame that refused")
+}
+
+func TestPushToUnreachableDevice(t *testing.T) {
+	requireCLI(t)
+	svc, db := pushService(t, nil)
+	d := model.Device{Name: "F", Host: "127.0.0.1:1", Width: 64, Height: 40}
+	require.NoError(t, db.Create(&d).Error)
+	assert.ErrorContains(t, svc.PushToDevice(d.ID, writePNG(t, 64, 40)), "not reachable")
+}
+
+func TestPushToDeviceRendersTheOverlay(t *testing.T) {
+	requireCLI(t)
+	if _, ok := launcher.LookPath(); !ok {
+		t.Skip("no Chrome/Chromium for the renderer")
+	}
+	weatherAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "25.000000", r.URL.Query().Get("latitude"))
+		w.Write([]byte(`{"timezone":"Asia/Taipei","current_weather":{"temperature":28.5,"weathercode":1,"time":"2025-01-01T10:00"},"hourly":{"time":["2025-01-01T10:00"],"relativehumidity_2m":[70],"weathercode":[1]}}`))
+	}))
+	defer weatherAPI.Close()
+	fakeHosts(t, map[string]*httptest.Server{"api.open-meteo.com": weatherAPI})
+
+	renderer, err := NewRendererService()
+	require.NoError(t, err)
+	defer renderer.Close()
+	frame := newPushFrame(t, `{"version":"2.0.0"}`)
+	svc, db := pushService(t, renderer)
+	d := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 160, Height: 96,
+		ShowDate: true, ShowWeather: true, WeatherLat: 25, WeatherLon: 121, Layout: model.LayoutSidePanel}
+	require.NoError(t, db.Create(&d).Error)
+
+	require.NoError(t, svc.PushToDevice(d.ID, writePNG(t, 80, 48)))
+	require.Len(t, frame.pushed(), 1)
+	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 160, 96), img.Bounds())
+}

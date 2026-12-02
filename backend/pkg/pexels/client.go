@@ -11,7 +11,8 @@ import (
 	"time"
 )
 
-const apiBase = "https://api.pexels.com/v1"
+// apiBase is a var so tests can point the client at a fake server.
+var apiBase = "https://api.pexels.com/v1"
 
 // Client talks to the Pexels API.
 type Client struct {

@@ -1,0 +1,358 @@
+package handler
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+)
+
+func TestUploadPhotoStoresFileAndDimensions(t *testing.T) {
+	a := newTestApp(t)
+	rec := a.admin(http.MethodPost, "/api/gallery/upload", upload(t, "portrait.png", gradientPNG(t, 30, 50), map[string]string{"caption": "kids"}))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	got := decodeJSON[map[string]any](t, rec)
+	assert.Equal(t, "kids", got["caption"])
+	assert.Equal(t, float64(30), got["width"])
+	assert.Equal(t, float64(50), got["height"])
+	assert.Equal(t, "portrait", got["orientation"])
+	assert.Equal(t, model.SourceGallery, got["source"])
+	assert.Nil(t, got["album_id"])
+	assert.Equal(t, fmt.Sprintf("api/gallery/thumbnail/%v", got["id"]), got["thumbnail_url"])
+
+	var img model.Image
+	require.NoError(t, a.db.First(&img, uint(got["id"].(float64))).Error)
+	assert.Equal(t, filepath.Join(a.dataDir, "photos", "gallery"), filepath.Dir(img.FilePath))
+	assert.Equal(t, ".png", filepath.Ext(img.FilePath))
+	_, err := os.Stat(img.FilePath)
+	assert.NoError(t, err)
+}
+
+func TestUploadPhotoRejectsBadInput(t *testing.T) {
+	a := newTestApp(t)
+	cases := []struct {
+		name     string
+		body     multipartBody
+		wantCode int
+		wantMsg  string
+	}{
+		{"no file", upload(t, "", nil, map[string]string{"caption": "x"}), http.StatusBadRequest, "file is required"},
+		{"not an image", upload(t, "notes.txt", []byte("hello"), nil), http.StatusBadRequest, "not a supported image"},
+		{"bad album id", upload(t, "a.png", gradientPNG(t, 4, 4), map[string]string{"album_id": "abc"}), http.StatusBadRequest, "invalid album_id"},
+		{"negative album id", upload(t, "a.png", gradientPNG(t, 4, 4), map[string]string{"album_id": "-3"}), http.StatusBadRequest, "invalid album_id"},
+		{"unknown album", upload(t, "a.png", gradientPNG(t, 4, 4), map[string]string{"album_id": "999"}), http.StatusNotFound, "gallery album not found"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := a.admin(http.MethodPost, "/api/gallery/upload", tc.body)
+			assert.Equal(t, tc.wantCode, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), tc.wantMsg)
+		})
+	}
+	var n int64
+	a.db.Model(&model.Image{}).Count(&n)
+	assert.Zero(t, n, "nothing is stored")
+	entries, _ := os.ReadDir(filepath.Join(a.dataDir, "photos", "gallery"))
+	assert.Empty(t, entries, "rejected files are removed")
+}
+
+func TestGalleryAlbumsLifecycle(t *testing.T) {
+	a := newTestApp(t)
+
+	rec := a.admin(http.MethodPost, "/api/gallery/albums", map[string]string{"name": "Trips"})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	album := decodeJSON[model.Album](t, rec)
+	assert.Equal(t, "Trips", album.Name)
+	assert.Equal(t, model.SourceGallery, album.Source)
+
+	rec = a.admin(http.MethodPost, "/api/gallery/albums", map[string]string{"name": "  "})
+	assert.Equal(t, http.StatusBadRequest, rec.Code, "a blank name is refused")
+
+	// Upload straight into the album, and file another photo afterwards.
+	rec = a.admin(http.MethodPost, "/api/gallery/upload", upload(t, "a.png", gradientPNG(t, 8, 4), map[string]string{"album_id": fmt.Sprint(album.ID)}))
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	assert.Equal(t, float64(album.ID), decodeJSON[map[string]any](t, rec)["album_id"])
+	loose := a.uploadPhoto(8, 4)
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/gallery/photos/%d/album", loose), map[string]any{"album_id": album.ID})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	rec = a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/photos?album=%d", album.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, float64(2), decodeJSON[map[string]any](t, rec)["total"])
+
+	rec = a.admin(http.MethodGet, "/api/albums?source=gallery", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	albums := decodeJSON[[]model.Album](t, rec)
+	require.Len(t, albums, 1)
+	assert.Equal(t, 2, albums[0].AssetCount)
+
+	// Unfile one (album_id 0 means none).
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/gallery/photos/%d/album", loose), map[string]any{"album_id": 0})
+	require.Equal(t, http.StatusOK, rec.Code)
+	rec = a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/photos?album=%d", album.ID), nil)
+	assert.Equal(t, float64(1), decodeJSON[map[string]any](t, rec)["total"])
+
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/gallery/albums/%d", album.ID), map[string]string{"name": "Holidays"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "Holidays", decodeJSON[model.Album](t, rec).Name)
+
+	for _, tc := range []struct {
+		method, path string
+		body         any
+		want         int
+	}{
+		{http.MethodPut, "/api/gallery/albums/abc", map[string]string{"name": "x"}, http.StatusBadRequest},
+		{http.MethodPut, "/api/gallery/albums/999", map[string]string{"name": "x"}, http.StatusNotFound},
+		{http.MethodDelete, "/api/gallery/albums/0", nil, http.StatusBadRequest},
+		{http.MethodDelete, "/api/gallery/albums/999", nil, http.StatusNotFound},
+		{http.MethodPut, "/api/gallery/photos/x/album", map[string]any{"album_id": 1}, http.StatusBadRequest},
+		{http.MethodPut, fmt.Sprintf("/api/gallery/photos/%d/album", loose), map[string]any{"album_id": 999}, http.StatusNotFound},
+	} {
+		assert.Equal(t, tc.want, a.admin(tc.method, tc.path, tc.body).Code, "%s %s", tc.method, tc.path)
+	}
+
+	// Deleting with ?photos=true takes the album's photos and files along.
+	var member model.Image
+	require.NoError(t, a.db.Where("id <> ?", loose).First(&member).Error)
+	rec = a.admin(http.MethodDelete, fmt.Sprintf("/api/gallery/albums/%d?photos=true", album.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, float64(1), decodeJSON[map[string]any](t, rec)["photos_deleted"])
+	_, err := os.Stat(member.FilePath)
+	assert.True(t, os.IsNotExist(err), "the album photo's file is removed")
+	var n int64
+	a.db.Model(&model.Image{}).Count(&n)
+	assert.EqualValues(t, 1, n, "the unfiled photo stays")
+}
+
+func TestListPhotosFiltersAndPaginates(t *testing.T) {
+	a := newTestApp(t)
+	conn := model.Connection{Source: model.SourceImmich, Name: "Home", Enabled: true}
+	require.NoError(t, a.db.Create(&conn).Error)
+	for i := 0; i < 3; i++ {
+		a.uploadPhoto(8, 6)
+	}
+	require.NoError(t, a.db.Create(&model.Image{Source: model.SourceImmich, ExternalID: "x1", ConnectionID: &conn.ID}).Error)
+
+	list := func(q string) map[string]any {
+		rec := a.admin(http.MethodGet, "/api/gallery/photos"+q, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decodeJSON[map[string]any](t, rec)
+	}
+	all := list("")
+	assert.Equal(t, float64(4), all["total"])
+	assert.Equal(t, float64(50), all["limit"])
+
+	page := list("?source=gallery&limit=2&offset=1")
+	assert.Equal(t, float64(3), page["total"])
+	assert.Len(t, page["photos"], 2)
+	assert.Equal(t, float64(1), page["offset"])
+
+	byConn := list(fmt.Sprintf("?connection_id=%d", conn.ID))
+	assert.Equal(t, float64(1), byConn["total"])
+	photo := byConn["photos"].([]any)[0].(map[string]any)
+	assert.Equal(t, model.SourceImmich, photo["source"])
+
+	// Nonsense paging falls back to the defaults.
+	bad := list("?limit=-1&offset=-5")
+	assert.Equal(t, float64(50), bad["limit"])
+	assert.Equal(t, float64(0), bad["offset"])
+
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/gallery/photos?connection_id=x", nil).Code)
+}
+
+func TestGalleryThumbnailIsGeneratedAndCached(t *testing.T) {
+	a := newTestApp(t)
+	id := a.uploadPhoto(800, 400)
+
+	rec := a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", id), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "public, max-age=86400", rec.Header().Get("Cache-Control"))
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
+	require.NoError(t, err)
+	// Fits 400x240 keeping the 2:1 aspect.
+	assert.Equal(t, 400, cfg.Width)
+	assert.Equal(t, 200, cfg.Height)
+
+	thumb := filepath.Join(a.dataDir, "thumbnails", fmt.Sprintf("%d.jpg", id))
+	_, err = os.Stat(thumb)
+	require.NoError(t, err, "the thumbnail is cached on disk")
+
+	// The cache is served even after the original is gone.
+	var img model.Image
+	require.NoError(t, a.db.First(&img, id).Error)
+	require.NoError(t, os.Remove(img.FilePath))
+	assert.Equal(t, http.StatusOK, a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", id), nil).Code)
+
+	require.NoError(t, os.Remove(thumb))
+	rec = a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", id), nil)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Contains(t, rec.Body.String(), "source file missing")
+}
+
+func TestGalleryThumbnailErrors(t *testing.T) {
+	a := newTestApp(t)
+	noPath := model.Image{Source: model.SourceGallery}
+	require.NoError(t, a.db.Create(&noPath).Error)
+	corrupt := filepath.Join(a.dataDir, "corrupt.jpg")
+	require.NoError(t, os.MkdirAll(a.dataDir, 0o755))
+	require.NoError(t, os.WriteFile(corrupt, []byte("not a jpeg"), 0o644))
+	bad := model.Image{Source: model.SourceGallery, FilePath: corrupt}
+	require.NoError(t, a.db.Create(&bad).Error)
+
+	cases := []struct {
+		path string
+		want int
+	}{
+		{"/api/gallery/thumbnail/abc", http.StatusBadRequest},
+		{"/api/gallery/thumbnail/999", http.StatusNotFound},
+		{fmt.Sprintf("/api/gallery/thumbnail/%d", noPath.ID), http.StatusNotFound},
+		{fmt.Sprintf("/api/gallery/thumbnail/%d", bad.ID), http.StatusInternalServerError},
+	}
+	for _, tc := range cases {
+		assert.Equal(t, tc.want, a.admin(http.MethodGet, tc.path, nil).Code, tc.path)
+	}
+}
+
+func TestRemotePhotoThumbnailIsFetchedOnceThenCached(t *testing.T) {
+	a := newTestApp(t)
+	hits := 0
+	var jpg bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 300, 600)), nil))
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if r.URL.Path == "/gone.jpg" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(jpg.Bytes())
+	}))
+	defer remote.Close()
+
+	img := model.Image{Source: model.SourceUnsplash, FilePath: remote.URL + "/photo.jpg"}
+	require.NoError(t, a.db.Create(&img).Error)
+	for i := 0; i < 2; i++ {
+		rec := a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", img.ID), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
+		require.NoError(t, err)
+		assert.Equal(t, 120, cfg.Width)
+		assert.Equal(t, 240, cfg.Height)
+	}
+	assert.Equal(t, 1, hits, "the second request is served from the cache")
+
+	gone := model.Image{Source: model.SourcePexels, FilePath: remote.URL + "/gone.jpg"}
+	require.NoError(t, a.db.Create(&gone).Error)
+	assert.Equal(t, http.StatusBadGateway, a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", gone.ID), nil).Code)
+}
+
+func TestDeletePhotoRemovesRowFileAndThumbnail(t *testing.T) {
+	a := newTestApp(t)
+	id := a.uploadPhoto(40, 20)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", id), nil).Code)
+	var img model.Image
+	require.NoError(t, a.db.First(&img, id).Error)
+
+	rec := a.admin(http.MethodDelete, fmt.Sprintf("/api/gallery/photos/%d", id), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	var n int64
+	a.db.Unscoped().Model(&model.Image{}).Where("id = ?", id).Count(&n)
+	assert.Zero(t, n, "hard deleted")
+	_, err := os.Stat(img.FilePath)
+	assert.True(t, os.IsNotExist(err))
+	_, err = os.Stat(filepath.Join(a.dataDir, "thumbnails", fmt.Sprintf("%d.jpg", id)))
+	assert.True(t, os.IsNotExist(err))
+
+	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodDelete, fmt.Sprintf("/api/gallery/photos/%d", id), nil).Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodDelete, "/api/gallery/photos/1=1", nil).Code)
+}
+
+func TestDeletePhotosByFilter(t *testing.T) {
+	a := newTestApp(t)
+	conn := model.Connection{Source: model.SourceImmich, Name: "Home", Enabled: true}
+	require.NoError(t, a.db.Create(&conn).Error)
+	album := model.Album{Source: model.SourceImmich, ExternalID: "al", ConnectionID: &conn.ID, Name: "A", SyncEnabled: true}
+	require.NoError(t, a.db.Create(&album).Error)
+	require.NoError(t, a.db.Create(&model.Image{Source: model.SourceImmich, ExternalID: "1", ConnectionID: &conn.ID}).Error)
+	require.NoError(t, a.db.Create(&model.Image{Source: model.SourceImmich, ExternalID: "2", ConnectionID: &conn.ID}).Error)
+	galleryID := a.uploadPhoto(10, 10)
+
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodDelete, "/api/gallery/photos?connection_id=0", nil).Code)
+
+	rec := a.admin(http.MethodDelete, fmt.Sprintf("/api/gallery/photos?connection_id=%d", conn.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := decodeJSON[map[string]any](t, rec)
+	assert.Equal(t, float64(2), got["count"])
+	assert.Equal(t, "Deleted 2 photos", got["message"])
+
+	require.NoError(t, a.db.First(&album, album.ID).Error)
+	assert.False(t, album.SyncEnabled, "the connection's albums stop syncing so they are not re-imported")
+	var left []model.Image
+	require.NoError(t, a.db.Find(&left).Error)
+	require.Len(t, left, 1)
+	assert.Equal(t, galleryID, left[0].ID)
+
+	rec = a.admin(http.MethodDelete, "/api/gallery/photos?source=gallery", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	_, err := os.Stat(left[0].FilePath)
+	assert.True(t, os.IsNotExist(err))
+}
+
+func TestURLSourcesCRUD(t *testing.T) {
+	a := newTestApp(t)
+	d1, _ := a.device(model.Device{Name: "One"})
+	d2, _ := a.device(model.Device{Name: "Two"})
+
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/gallery/urls", map[string]any{"url": ""}).Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/gallery/urls", "{").Code)
+
+	rec := a.admin(http.MethodPost, "/api/gallery/urls", map[string]any{"url": "http://cam/snap.jpg", "device_ids": []uint{d1.ID}})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	src := decodeJSON[model.URLSource](t, rec)
+
+	type listed struct {
+		ID        uint   `json:"id"`
+		URL       string `json:"url"`
+		DeviceIDs []uint `json:"device_ids"`
+	}
+	list := func() []listed {
+		rec := a.admin(http.MethodGet, "/api/gallery/urls", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return decodeJSON[[]listed](t, rec)
+	}
+	assert.Equal(t, []listed{{ID: src.ID, URL: "http://cam/snap.jpg", DeviceIDs: []uint{d1.ID}}}, list())
+
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/gallery/urls/%d", src.ID), map[string]any{"url": "http://cam/2.jpg", "device_ids": []uint{d2.ID}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []listed{{ID: src.ID, URL: "http://cam/2.jpg", DeviceIDs: []uint{d2.ID}}}, list())
+
+	for _, tc := range []struct {
+		method, path string
+		body         any
+		want         int
+	}{
+		{http.MethodPut, "/api/gallery/urls/x", map[string]any{"url": "u"}, http.StatusBadRequest},
+		{http.MethodPut, fmt.Sprintf("/api/gallery/urls/%d", src.ID), map[string]any{"url": ""}, http.StatusBadRequest},
+		{http.MethodPut, fmt.Sprintf("/api/gallery/urls/%d", src.ID), "{", http.StatusBadRequest},
+		{http.MethodPut, "/api/gallery/urls/999", map[string]any{"url": "u"}, http.StatusNotFound},
+		{http.MethodDelete, "/api/gallery/urls/1=1", nil, http.StatusBadRequest},
+	} {
+		assert.Equal(t, tc.want, a.admin(tc.method, tc.path, tc.body).Code, "%s %s", tc.method, tc.path)
+	}
+
+	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/gallery/urls/%d", src.ID), nil).Code)
+	assert.Empty(t, list())
+	var mappings int64
+	a.db.Model(&model.DeviceURLMapping{}).Count(&mappings)
+	assert.Zero(t, mappings, "bindings drop with the source")
+}

@@ -1,0 +1,423 @@
+package handler
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+)
+
+// fakeFrame is a frame's HTTP API: system info, its settings, and the image
+// upload endpoint, which records what it was sent.
+type fakeFrame struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	pushes   [][]byte
+	thumbs   [][]byte
+	sysInfo  string
+	password string
+}
+
+func newFakeFrame(t *testing.T, sysInfo string) *fakeFrame {
+	t.Helper()
+	f := &fakeFrame{sysInfo: sysInfo}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.password != "" {
+			if _, pass, _ := r.BasicAuth(); pass != f.password {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		}
+		switch r.URL.Path {
+		case "/api/system-info":
+			w.Write([]byte(f.sysInfo))
+		case "/api/config":
+			w.Write([]byte(`{"display_orientation":"portrait","rotate_interval":1800}`))
+		case "/api/settings/processing":
+			w.Write([]byte(`{"exposure":1.1}`))
+		case "/api/settings/palette":
+			w.Write([]byte(`{"white":"#fefefe"}`))
+		case "/api/display-image":
+			require.NoError(t, r.ParseMultipartForm(32<<20))
+			read := func(field string) []byte {
+				file, _, err := r.FormFile(field)
+				if err != nil {
+					return nil
+				}
+				defer file.Close()
+				data, _ := io.ReadAll(file)
+				return data
+			}
+			f.mu.Lock()
+			f.pushes = append(f.pushes, read("image"))
+			f.thumbs = append(f.thumbs, read("thumbnail"))
+			f.mu.Unlock()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeFrame) pushed() [][]byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][]byte(nil), f.pushes...)
+}
+
+const kitchenInfo = `{"device_name":"Kitchen","width":1200,"height":1600,"board_name":"waveshare_photopainter_73","version":"2.20.0","display_type":"gc16"}`
+
+func TestAddDeviceReadsTheFramesSettings(t *testing.T) {
+	a := newTestApp(t)
+	frame := newFakeFrame(t, kitchenInfo)
+	cal := model.Connection{Source: model.SourceGoogleCalendar, Name: "Cal", Enabled: true}
+	require.NoError(t, a.db.Create(&cal).Error)
+
+	rec := a.admin(http.MethodPost, "/api/devices", map[string]any{
+		"host": hostOf(frame.srv), "show_date": true, "calendar_connection_id": cal.ID,
+	})
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	d := decodeJSON[model.Device](t, rec)
+	assert.Equal(t, "Kitchen", d.Name)
+	assert.Equal(t, 1200, d.Width)
+	assert.Equal(t, 1600, d.Height)
+	assert.Equal(t, "portrait", d.Orientation)
+	assert.Equal(t, "waveshare_photopainter_73", d.BoardName)
+	assert.Equal(t, "gc16", d.DisplayType)
+	assert.Equal(t, model.LayoutPhotoOverlay, d.Layout, "the layout defaults to the overlay")
+	assert.Equal(t, "cover", d.DisplayMode)
+	assert.True(t, d.ShowDate)
+	require.NotNil(t, d.CalendarConnectionID)
+	assert.Equal(t, cal.ID, *d.CalendarConnectionID)
+
+	stored := a.reload(d)
+	assert.JSONEq(t, `{"display_orientation":"portrait","rotate_interval":1800}`, stored.DeviceConfig)
+	assert.JSONEq(t, `{"exposure":1.1}`, stored.DeviceProcessingSettings)
+	assert.JSONEq(t, `{"white":"#fefefe"}`, stored.DeviceColorPalette)
+}
+
+func TestAddDeviceFallsBackWhenTheFrameCannotBeRead(t *testing.T) {
+	a := newTestApp(t)
+	locked := newFakeFrame(t, kitchenInfo)
+	locked.password = "frame-pw"
+
+	cases := []struct {
+		name         string
+		host         string
+		password     string
+		wantAuthReq  bool
+		wantPassword bool
+	}{
+		{"unreachable", "127.0.0.1:1", "", false, false},
+		{"refuses the password", hostOf(locked.srv), "wrong", true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := a.admin(http.MethodPost, "/api/devices", map[string]any{"host": tc.host, "http_password": tc.password})
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			d := decodeJSON[model.Device](t, rec)
+			assert.Equal(t, tc.host, d.Name, "named after its host")
+			assert.Equal(t, 800, d.Width)
+			assert.Equal(t, 480, d.Height)
+			assert.Equal(t, "landscape", d.Orientation)
+			assert.Equal(t, tc.wantAuthReq, d.AuthRequired)
+			assert.Equal(t, tc.wantPassword, d.HTTPPasswordSet)
+			assert.NotContains(t, rec.Body.String(), `"wrong"`, "the password is never echoed")
+		})
+	}
+
+	// With the right password the frame's own settings are read.
+	rec := a.admin(http.MethodPost, "/api/devices", map[string]any{"host": hostOf(locked.srv), "http_password": "frame-pw"})
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.Equal(t, "Kitchen", decodeJSON[model.Device](t, rec).Name)
+}
+
+func TestAddDeviceValidatesInput(t *testing.T) {
+	a := newTestApp(t)
+	cases := []struct {
+		name string
+		body any
+		msg  string
+	}{
+		{"no host", map[string]any{"host": ""}, "host required"},
+		{"long password", map[string]any{"host": "h", "http_password": strings.Repeat("p", 200)}, "frame password must be at most"},
+		{"malformed", "{", "invalid request"},
+	}
+	for _, tc := range cases {
+		rec := a.admin(http.MethodPost, "/api/devices", tc.body)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, tc.name)
+		assert.Contains(t, rec.Body.String(), tc.msg, tc.name)
+	}
+	rec := a.admin(http.MethodGet, "/api/devices", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "[]", strings.TrimSpace(rec.Body.String()))
+}
+
+func TestUpdateDeviceStoresServerSideFields(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Old", Host: "old.local"})
+	immich := model.Connection{Source: model.SourceImmich, Name: "NAS", Enabled: true}
+	syno := model.Connection{Source: model.SourceSynologyPhotos, Name: "DS", Enabled: true}
+	require.NoError(t, a.db.Create(&immich).Error)
+	require.NoError(t, a.db.Create(&syno).Error)
+
+	rec := a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), map[string]any{
+		"name": "Hall", "host": "hall.local", "orientation": "portrait",
+		"source": model.SourceImmich, "image_connection_id": immich.ID,
+		"background_color": "#112233", "calendar_connection_id": 0, "display_mode": "fit",
+		"show_weather": true, "weather_lat": 25.03, "weather_lon": 121.56,
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := a.reload(d)
+	assert.Equal(t, "Hall", got.Name)
+	assert.Equal(t, "hall.local", got.Host)
+	assert.Equal(t, "portrait", got.Orientation)
+	assert.Equal(t, model.SourceImmich, got.Source)
+	require.NotNil(t, got.ImageConnectionID)
+	assert.Equal(t, immich.ID, *got.ImageConnectionID)
+	assert.Equal(t, "#112233", got.BackgroundColor)
+	assert.Nil(t, got.CalendarConnectionID, "0 means the first connected account")
+	assert.Equal(t, "fit", got.DisplayMode)
+	assert.Equal(t, model.LayoutPhotoOverlay, got.Layout)
+	assert.True(t, got.ShowWeather)
+	assert.InDelta(t, 25.03, got.WeatherLat, 1e-9)
+
+	// A connection of another source cannot back the frame's image source.
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), map[string]any{
+		"source": model.SourceImmich, "image_connection_id": syno.ID,
+	})
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "image_connection_id")
+
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), "{").Code)
+}
+
+func TestDeleteDeviceUnbindsItsTokens(t *testing.T) {
+	a := newTestApp(t)
+	d, tok := a.device(model.Device{Name: "Gone"})
+	rec := a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var n int64
+	a.db.Model(&model.Device{}).Count(&n)
+	assert.Zero(t, n)
+	var key model.APIKey
+	require.NoError(t, a.db.First(&key).Error)
+	assert.Nil(t, key.DeviceID, "the token survives, unbound")
+	// The unbound token names no frame any more.
+	assert.Equal(t, http.StatusNotFound, a.request(http.MethodPost, "/api/device-config/sync", map[string]any{}, tok).Code)
+}
+
+func TestRefreshDevicePullsFromTheFrame(t *testing.T) {
+	a := newTestApp(t)
+	frame := newFakeFrame(t, kitchenInfo)
+	d, _ := a.device(model.Device{Name: "Placeholder", Host: hostOf(frame.srv), ConfigUndelivered: true})
+
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/refresh", d.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := a.reload(d)
+	assert.Equal(t, "Kitchen", got.Name)
+	assert.Equal(t, 1200, got.Width)
+	assert.Equal(t, "portrait", got.Orientation)
+	assert.Equal(t, "gc16", got.DisplayType)
+	assert.False(t, got.ConfigUndelivered)
+
+	off, _ := a.device(model.Device{Name: "Off", Host: "127.0.0.1:1"})
+	rec = a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/refresh", off.ID), nil)
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+
+	rec = a.admin(http.MethodPost, "/api/devices/999/refresh", nil)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), "device not found")
+}
+
+func TestPushToDeviceSendsAGalleryPhoto(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)
+	d, _ := a.device(model.Device{Host: hostOf(frame.srv), Width: 64, Height: 40})
+	photo := a.uploadPhoto(128, 80)
+
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, frame.pushed(), 1)
+	assert.NotEmpty(t, frame.pushed()[0])
+	_, err := png.DecodeConfig(bytes.NewReader(frame.pushed()[0]))
+	assert.Error(t, err, "firmware 2.6.1 and later is sent the compressed panel format, not PNG")
+	_, err = jpeg.DecodeConfig(bytes.NewReader(frame.thumbs[0]))
+	assert.NoError(t, err, "a JPEG thumbnail goes along")
+}
+
+func TestPushToDeviceFetchesRemotePhotos(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.0.0"}`)
+	d, _ := a.device(model.Device{Host: hostOf(frame.srv), Width: 64, Height: 40})
+	var jpg bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 100, 60)), nil))
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/missing.jpg" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write(jpg.Bytes())
+	}))
+	defer remote.Close()
+
+	img := model.Image{Source: model.SourcePexels, FilePath: remote.URL + "/p.jpg"}
+	require.NoError(t, a.db.Create(&img).Error)
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": img.ID})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	pushed := frame.pushed()
+	require.Len(t, pushed, 1)
+	cfg, err := png.DecodeConfig(bytes.NewReader(pushed[0]))
+	require.NoError(t, err, "firmware before 2.6.1 is sent a PNG")
+	assert.Equal(t, [2]int{64, 40}, [2]int{cfg.Width, cfg.Height}, "sized to the panel")
+
+	missing := model.Image{Source: model.SourcePexels, FilePath: remote.URL + "/missing.jpg"}
+	require.NoError(t, a.db.Create(&missing).Error)
+	rec = a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": missing.ID})
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), "status 404")
+}
+
+func TestPushToDeviceErrors(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Host: "127.0.0.1:1"})
+	gone := model.Image{Source: model.SourceGallery, FilePath: "/nonexistent/photo.jpg"}
+	empty := model.Image{Source: model.SourceGallery}
+	badSyno := model.Image{Source: model.SourceSynologyPhotos, ExternalID: "not-a-number"}
+	require.NoError(t, a.db.Create(&gone).Error)
+	require.NoError(t, a.db.Create(&empty).Error)
+	require.NoError(t, a.db.Create(&badSyno).Error)
+
+	cases := []struct {
+		name string
+		path string
+		body any
+		want int
+		msg  string
+	}{
+		{"bad device id", "/api/devices/x/push", map[string]any{"image_id": 1}, http.StatusBadRequest, "invalid device id"},
+		{"no image id", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{}, http.StatusBadRequest, "image_id required"},
+		{"malformed", fmt.Sprintf("/api/devices/%d/push", d.ID), "{", http.StatusBadRequest, "invalid request"},
+		{"unknown image", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": 999}, http.StatusNotFound, "image not found"},
+		{"file gone", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": gone.ID}, http.StatusNotFound, "not found on server"},
+		{"no path", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": empty.ID}, http.StatusBadRequest, "image path or id required"},
+		{"bad synology id", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": badSyno.ID}, http.StatusInternalServerError, "invalid synology photo id"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := a.admin(http.MethodPost, tc.path, tc.body)
+			assert.Equal(t, tc.want, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), tc.msg)
+		})
+	}
+}
+
+func TestPushToUnreachableDeviceIs503(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Host: "127.0.0.1:1", Width: 64, Height: 40})
+	photo := a.uploadPhoto(64, 40)
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "Device is not reachable")
+}
+
+func TestDeviceAlbumBindings(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{})
+	conn := model.Connection{Source: model.SourceImmich, Name: "NAS", Enabled: true}
+	require.NoError(t, a.db.Create(&conn).Error)
+	trip := model.Album{Source: model.SourceImmich, ConnectionID: &conn.ID, ExternalID: "t", Name: "Trip", SyncEnabled: true}
+	pets := model.Album{Source: model.SourceImmich, ConnectionID: &conn.ID, ExternalID: "p", Name: "Pets"}
+	family := model.Album{Source: model.SourceGallery, Name: "Family"}
+	for _, al := range []*model.Album{&trip, &pets, &family} {
+		require.NoError(t, a.db.Create(al).Error)
+	}
+
+	put := func(body any) *httptest.ResponseRecorder {
+		return a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d/albums", d.ID), body)
+	}
+	get := func(q string) []uint {
+		rec := a.admin(http.MethodGet, fmt.Sprintf("/api/devices/%d/albums%s", d.ID, q), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decodeJSON[struct {
+			AlbumIDs []uint `json:"album_ids"`
+		}](t, rec).AlbumIDs
+	}
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceImmich, "album_ids": []uint{trip.ID, pets.ID}}).Code)
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceGallery, "album_ids": []uint{family.ID}}).Code)
+	assert.ElementsMatch(t, []uint{trip.ID, pets.ID}, get("?source=immich"))
+	assert.ElementsMatch(t, []uint{trip.ID, pets.ID, family.ID}, get(""))
+
+	// Replacing one source's binding leaves the other source's alone.
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceImmich, "album_ids": []uint{pets.ID}}).Code)
+	assert.ElementsMatch(t, []uint{pets.ID, family.ID}, get(""))
+
+	rec := put(map[string]any{"source": model.SourceGallery, "album_ids": []uint{trip.ID}})
+	assert.Equal(t, http.StatusBadRequest, rec.Code, "an album of another source is refused")
+	assert.ElementsMatch(t, []uint{family.ID}, get("?source=gallery"), "a refused update changes nothing")
+	assert.Equal(t, http.StatusBadRequest, put(map[string]any{"album_ids": []uint{}}).Code)
+	assert.Equal(t, http.StatusBadRequest, put("{").Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/devices/x/albums", nil).Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPut, "/api/devices/x/albums", map[string]any{"source": "gallery"}).Code)
+}
+
+func TestListAlbumsFiltersAndNamesConnections(t *testing.T) {
+	a := newTestApp(t)
+	conn := model.Connection{Source: model.SourceImmich, Name: "NAS", Enabled: true}
+	require.NoError(t, a.db.Create(&conn).Error)
+	synced := model.Album{Source: model.SourceImmich, ConnectionID: &conn.ID, ExternalID: "s", Name: "B synced", SyncEnabled: true}
+	idle := model.Album{Source: model.SourceImmich, ConnectionID: &conn.ID, ExternalID: "i", Name: "A idle"}
+	require.NoError(t, a.db.Create(&synced).Error)
+	require.NoError(t, a.db.Create(&idle).Error)
+	img := model.Image{Source: model.SourceImmich, ExternalID: "x", ConnectionID: &conn.ID}
+	require.NoError(t, a.db.Create(&img).Error)
+	require.NoError(t, a.db.Create(&model.ImageAlbumMembership{ImageID: img.ID, AlbumID: synced.ID}).Error)
+
+	list := func(q string) []model.Album {
+		rec := a.admin(http.MethodGet, "/api/albums"+q, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decodeJSON[[]model.Album](t, rec)
+	}
+	all := list(fmt.Sprintf("?source=immich&connection_id=%d", conn.ID))
+	require.Len(t, all, 2)
+	assert.Equal(t, "A idle", all[0].Name, "ordered by name")
+	assert.Equal(t, "NAS", all[0].ConnectionName)
+	assert.Equal(t, 0, all[0].AssetCount)
+	assert.Equal(t, 1, all[1].AssetCount)
+
+	onlySynced := list("?synced=true")
+	require.Len(t, onlySynced, 1)
+	assert.Equal(t, synced.ID, onlySynced[0].ID)
+
+	assert.Empty(t, list("?source=gallery"))
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/albums?connection_id=x", nil).Code)
+}
+
+func TestListDevicesHidesPasswords(t *testing.T) {
+	a := newTestApp(t)
+	a.device(model.Device{Name: "Locked", HTTPPassword: "hunter2"})
+	rec := a.admin(http.MethodGet, "/api/devices", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "hunter2")
+	devs := decodeJSON[[]model.Device](t, rec)
+	require.Len(t, devs, 1)
+	assert.True(t, devs[0].HTTPPasswordSet)
+}
