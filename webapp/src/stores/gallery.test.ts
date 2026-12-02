@@ -392,6 +392,59 @@ describe('gallery store: Google picker', () => {
     expect(polls).toBe(2);
   });
 
+  it('stops waiting for an import whose session the server lost', async () => {
+    vi.useFakeTimers();
+    backend = fakeBackend({
+      'POST connections/2/google/picker/process/s': { status: 202, data: {} },
+      'GET connections/2/google/picker/progress/s': { status: 404, data: {} },
+      'GET gallery/photos': { data: { photos: [{ id: 1 }], total: 1 } },
+    });
+    const g = setup([google(2)]);
+    g.connectionId = 2;
+    await g.processPicker(2, 's');
+    expect(g.loading).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(g.importMessage).toMatch(/Lost track of the import/);
+    expect(g.loading).toBe(false);
+    expect(g.photos).toHaveLength(1);
+    // no more polling
+    const polls = backend.calls(
+      'GET connections/2/google/picker/progress/s'
+    ).length;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(
+      backend.calls('GET connections/2/google/picker/progress/s')
+    ).toHaveLength(polls);
+  });
+
+  it('lets another source load while a Google import runs', async () => {
+    vi.useFakeTimers();
+    backend = fakeBackend({
+      'POST connections/2/google/picker/process/s': { status: 202, data: {} },
+      'GET connections/2/google/picker/progress/s': {
+        data: { status: 'running', processed: 1 },
+      },
+      'GET gallery/photos': {
+        data: { photos: [{ id: 1 }], total: 1 },
+      },
+    });
+    const g = setup([google(2)]);
+    g.connectionId = 2;
+    await g.processPicker(2, 's');
+    expect(g.loading).toBe(true);
+    // The user moves to the local gallery while the import keeps running
+    g.source = 'gallery';
+    g.connectionId = null;
+    await g.fetchPhotos();
+    expect(g.photos).toHaveLength(1);
+    expect(g.loading).toBe(false);
+    // ...and back: the import's connection loads until the import is done
+    g.source = 'google_photos';
+    g.connectionId = 2;
+    await g.fetchPhotos();
+    expect(g.loading).toBe(true);
+  });
+
   it('follows a long import through its progress until it errors', async () => {
     vi.useFakeTimers();
     const progress = [
@@ -406,11 +459,14 @@ describe('gallery store: Google picker', () => {
       'GET gallery/photos': { data: { photos: [], total: 0 } },
     });
     const g = setup([google(2)]);
+    g.connectionId = 2;
     g.loading = true;
     await g.processPicker(2, 's');
     await vi.advanceTimersByTimeAsync(2000);
     expect(g.importMessage).toBe('');
     expect(backend.calls('GET gallery/photos')).toHaveLength(1);
+    // The photos fetched midway do not end the import's loading state.
+    expect(g.loading).toBe(true);
     await vi.advanceTimersByTimeAsync(2000);
     expect(g.importMessage).toBe('Error: quota exceeded');
     expect(g.loading).toBe(false);

@@ -8,6 +8,10 @@ export const useGalleryStore = defineStore('gallery', {
     photos: [] as any[],
     totalPhotos: 0,
     loading: false,
+    // The connection a Google import is still running for: while that
+    // connection is viewed, loading stays set until the import is done,
+    // whatever photo fetches finish in between. Other sources load as usual.
+    importingConnection: null as number | null,
     page: 1,
     limit: 48,
     importMessage: '',
@@ -97,7 +101,7 @@ export const useGalleryStore = defineStore('gallery', {
       } catch (e) {
         console.error('Failed to fetch photos', e);
       } finally {
-        if (isCurrent()) this.loading = false;
+        if (isCurrent()) this.loading = this.isViewingImport();
       }
     },
 
@@ -346,7 +350,24 @@ export const useGalleryStore = defineStore('gallery', {
       }
     },
 
+    // The viewed source is the connection a Google import is running for
+    isViewingImport() {
+      return (
+        this.importingConnection != null &&
+        this.source === 'google_photos' &&
+        this.connectionId === this.importingConnection
+      );
+    },
+
     pollProgress(connectionId: number, sessionId: string) {
+      this.importingConnection = connectionId;
+      if (this.isViewingImport()) this.loading = true;
+      const finish = (message: string) => {
+        clearInterval(progressInterval);
+        this.importMessage = message;
+        if (this.isViewingImport()) this.loading = false;
+        this.importingConnection = null;
+      };
       const progressInterval = setInterval(async () => {
         try {
           const pRes = await api.get(
@@ -356,16 +377,22 @@ export const useGalleryStore = defineStore('gallery', {
           this.fetchPhotos();
 
           if (pData.status === 'done') {
-            clearInterval(progressInterval);
-            this.importMessage = `Successfully added ${pData.processed} photos!`;
+            finish(`Successfully added ${pData.processed} photos!`);
             setTimeout(() => (this.importMessage = ''), 5000);
-            this.loading = false;
           } else if (pData.status === 'error') {
-            clearInterval(progressInterval);
-            this.importMessage = `Error: ${pData.error}`;
-            this.loading = false;
+            finish(`Error: ${pData.error}`);
           }
-        } catch (e) {
+        } catch (e: any) {
+          // The server keeps import sessions in memory: after a restart the
+          // session is gone for good. Stop waiting for it and show what did
+          // get imported; other errors are retried on the next poll.
+          if (e?.response?.status === 404) {
+            finish(
+              'Lost track of the import (the server restarted?); showing what was imported.'
+            );
+            this.fetchPhotos();
+            return;
+          }
           console.error('Progress poll error', e);
         }
       }, 2000);
