@@ -8,6 +8,7 @@ backend/photoframe-server
 *.exe
 *.test
 *.out
+backend/coverage.html
 
 # Node / Frontend
 webapp/node_modules/

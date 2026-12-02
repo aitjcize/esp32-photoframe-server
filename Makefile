@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev
+.PHONY: format format-check install-hooks build run dev test coverage
 
 format:
 	@echo "Formatting Go code..."
@@ -24,6 +24,20 @@ install-hooks:
 	@git config core.hooksPath .githooks
 	@echo "Git hooks enabled (core.hooksPath = .githooks)."
 	@echo "Commits now run 'make format-check' first."
+
+# Backend tests. Tests that run photos through epaper-image-convert (>= the
+# CONVERTER_MIN_VERSION below) skip when it is not on PATH; renderer tests skip
+# without a local Chrome/Chromium.
+test:
+	cd backend && go test ./...
+
+# Backend tests with a coverage report: per-function totals in the terminal,
+# backend/coverage.html to browse.
+coverage:
+	cd backend && go test ./... -coverprofile=coverage.out
+	cd backend && go tool cover -func=coverage.out | tail -1
+	cd backend && go tool cover -html=coverage.out -o coverage.html
+	@echo "Open backend/coverage.html for the line-by-line report."
 
 build:
 	docker build -t photoframe-server .
