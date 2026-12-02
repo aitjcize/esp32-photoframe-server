@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Displays that dither on their own.** A frame that reports the display
+  type `skip-dithering` gets full-color PNG images, tone-mapped but not
+  quantized or dithered, from both scheduled fetches and "Push to frame", so
+  a panel that always dithers in its own firmware (a Samsung EMDX, for
+  example) doesn't dither the server's dithering a second time. The device
+  settings hide the palette and dithering controls for it. Contributed by
+  @knyghtryda (#67). The README describes what a non-ESP32 frame implements
+  to use the server.
+
+### Changed
+
+- **A frame's display type is kept current.** It is read again on each
+  push, and from an optional `X-Display-Type` header on each image fetch,
+  instead of only when the device is added or refreshed. Only known types
+  (`spectra6`, `gc16`, `gc4`, `skip-dithering`) are stored.
+
 ## v1.20.0
 
 ### Changed

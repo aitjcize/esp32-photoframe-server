@@ -23,7 +23,7 @@ Mix and match photo sources per device:
 - **Smart Image Processing**:
     - Automatic cropping to each device's aspect ratio and resolution.
     - **Smart Collage**: Automatically combines two landscape photos in portrait mode (or vice versa) to maximize screen usage.
-    - **Dithering**: Floyd-Steinberg dithering for both Spectra 6 color and GC16 grayscale e-paper panels, with per-device palette/gamma calibration.
+    - **Dithering**: Floyd-Steinberg dithering for both Spectra 6 color and GC16 grayscale e-paper panels, with per-device palette/gamma calibration — or full-color images for a display that dithers on its own (see [Other Frames and Displays](#other-frames-and-displays)).
 - **Overlays**:
     - Customizable Date/Time display.
     - Real-time Weather status (Temperature + Condition) based on location.
@@ -252,6 +252,24 @@ When a frame starts refusing the server's password — it was turned on or chang
 ### Time Zone
 
 The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving time stays right all year, and the rotation schedule runs in that zone. In **Edit Device** → **General**, pick the zone by name from the **Time zone** list (IANA names such as `Europe/Berlin`; the POSIX rule the frame will get is shown beneath), or click **Use this browser's time zone**. For a rule the list can't name, tick **Advanced: POSIX TZ rule** and type any rule the frame's `tzset()` accepts, e.g. `EST5EDT,M3.2.0,M11.1.0` (fixed offsets count hours west: `UTC-8` is UTC+8).
+
+## Other Frames and Displays
+
+The server isn't tied to the ESP32 PhotoFrame firmware: any display that speaks the frame's HTTP API can use it as its image server, and get the photo sources, overlays and image processing without implementing any of them. For example, [@knyghtryda](https://github.com/knyghtryda) runs a 32" Samsung EMDX e-paper display (EM32DX, Spectra 6) from this server through a bridge that presents it as an ESP32 PhotoFrame ([#67](https://github.com/aitjcize/esp32-photoframe-server/pull/67)).
+
+What such a frame (or bridge) implements:
+
+- **`GET /api/system-info`** on the frame, answering JSON with at least `width`, `height` and `display_type` (and `device_name`, `board_name`, `version` if it has them). The server reads it when the device is added, refreshed, or pushed to.
+- **Fetching images**: `GET /image` on the server with `Authorization: Bearer <token>` (the device's token from **Settings → Devices**). Optional request headers: `X-Display-Width`, `X-Display-Height` and `X-Display-Orientation` (`landscape`/`portrait`) to size the image, `X-Display-Type` to report the display type with each fetch, and `X-Firmware-Version`. The response is PNG unless the frame reports firmware 2.6.1 or newer, which gets the frame's compressed panel format; `X-Thumbnail-URL` points at a JPEG preview.
+- **"Push to frame"** (optional): the server POSTs a multipart upload to `/api/display-image` on the frame, with the image in the `image` field and a JPEG thumbnail.
+
+`display_type` picks what the server sends:
+
+| `display_type` | Served |
+| --- | --- |
+| `spectra6` (or none) | Dithered to the 6 Spectra inks |
+| `gc16` / `gc4` | Dithered to 16 / 4 gray levels |
+| `skip-dithering` | Full-color PNG, tone-mapped (exposure, saturation, contrast) but not dithered, for a display that quantizes and dithers on its own and would otherwise do it a second time |
 
 ## API Endpoints (For ESP32)
 
