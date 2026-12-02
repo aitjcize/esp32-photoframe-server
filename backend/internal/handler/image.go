@@ -124,7 +124,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 		// The display type is otherwise only read when the device is added or
 		// refreshed from hardware, and stays unknown if it was unreachable then
-		if dt := c.Request().Header.Get("X-Display-Type"); dt != "" && len(dt) <= 32 && dt != device.DisplayType {
+		if dt := model.KnownDisplayType(c.Request().Header.Get("X-Display-Type")); dt != "" && dt != device.DisplayType {
 			updates["display_type"] = dt
 			device.DisplayType = dt
 		}

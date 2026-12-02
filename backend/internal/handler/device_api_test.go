@@ -261,6 +261,36 @@ func TestPushToDeviceSendsAGalleryPhoto(t *testing.T) {
 	assert.NoError(t, err, "a JPEG thumbnail goes along")
 }
 
+// A frame whose panel dithers on its own reports it in system info on the
+// push, and is sent full-color PNG even on firmware that takes epdgz.
+func TestPushToDeviceSendsFullColorToAPanelThatDithers(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0","display_type":"skip-dithering"}`)
+	d, _ := a.device(model.Device{Host: hostOf(frame.srv), Width: 64, Height: 40, DisplayType: "spectra6"})
+	photo := a.uploadPhoto(128, 80)
+
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, frame.pushed(), 1)
+	img := decodePNG(t, frame.pushed()[0])
+	assert.Equal(t, image.Rect(0, 0, 64, 40), img.Bounds())
+	assert.Equal(t, "skip-dithering", a.reload(d).DisplayType, "picked up from system info")
+}
+
+// An unknown display type in system info leaves the stored one alone.
+func TestPushToDeviceIgnoresAnUnknownDisplayType(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0","display_type":"rgb"}`)
+	d, _ := a.device(model.Device{Host: hostOf(frame.srv), Width: 64, Height: 40, DisplayType: "gc16"})
+	photo := a.uploadPhoto(128, 80)
+
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "gc16", a.reload(d).DisplayType)
+}
+
 func TestPushToDeviceFetchesRemotePhotos(t *testing.T) {
 	requireConverter(t)
 	a := newTestApp(t)

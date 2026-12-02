@@ -175,7 +175,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 		width = sysInfo.Width
 		height = sysInfo.Height
 		boardName = sysInfo.BoardName
-		displayType = sysInfo.DisplayType
+		displayType = model.KnownDisplayType(sysInfo.DisplayType)
 
 		configRaw, cfgErr := pfClient.FetchConfig()
 		if cfgErr == nil {
@@ -380,8 +380,8 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	if sysInfo.BoardName != "" {
 		device.BoardName = sysInfo.BoardName
 	}
-	if sysInfo.DisplayType != "" {
-		device.DisplayType = sysInfo.DisplayType
+	if dt := model.KnownDisplayType(sysInfo.DisplayType); dt != "" {
+		device.DisplayType = dt
 	}
 
 	configRaw, err := pfClient.FetchConfig()
@@ -501,10 +501,12 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 
 	// Pick up a display type that was unknown when the device was added
 	// (unreachable then) or has changed since
-	if sysInfoErr == nil && sysInfo.DisplayType != "" && sysInfo.DisplayType != device.DisplayType {
-		device.DisplayType = sysInfo.DisplayType
-		if err := s.db.Model(&model.Device{}).Where("id = ?", device.ID).Update("display_type", sysInfo.DisplayType).Error; err != nil {
-			log.Printf("Failed to store display type for %s: %v", device.Name, err)
+	if sysInfoErr == nil {
+		if dt := model.KnownDisplayType(sysInfo.DisplayType); dt != "" && dt != device.DisplayType {
+			device.DisplayType = dt
+			if err := s.db.Model(&model.Device{}).Where("id = ?", device.ID).Update("display_type", dt).Error; err != nil {
+				log.Printf("Failed to store display type for %s: %v", device.Name, err)
+			}
 		}
 	}
 

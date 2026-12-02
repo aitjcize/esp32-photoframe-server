@@ -425,3 +425,20 @@ func TestServeImageSendsFullColorToOnDevicePanels(t *testing.T) {
 	assert.Greater(t, len(colors), 6, "not quantized to the 6 inks")
 	assert.Equal(t, "skip-dithering", a.reload(d).DisplayType)
 }
+
+// Only display types the server knows how to serve are stored: anything
+// starting with "gc" would otherwise count as a 16-level gray panel.
+func TestServeImageIgnoresAnUnknownDisplayType(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	a.uploadPhoto(128, 80)
+	d, tok := a.device(model.Device{Source: model.SourceGallery, Width: 64, Height: 40, DisplayType: "spectra6"})
+
+	for _, dt := range []string{"rgb", "gcx"} {
+		rec := a.request(http.MethodGet, "/image", nil, tok,
+			"X-Firmware-Version", "2.20.0", "X-Display-Type", dt)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"), dt)
+		assert.Equal(t, "spectra6", a.reload(d).DisplayType, dt)
+	}
+}

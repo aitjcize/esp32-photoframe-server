@@ -23,12 +23,23 @@ func TestDeviceGrayscaleAndGrayLevels(t *testing.T) {
 		{"E1003 board is gray without display type", Device{BoardName: "seeedstudio_reterminal_e1003"}, true, 16},
 		{"E1003 board with gc4 reports 4", Device{BoardName: "seeedstudio_reterminal_e1003", DisplayType: "gc4"}, true, 4},
 		{"prefix must be at start", Device{DisplayType: "xgc4"}, false, 0},
+		{"a panel that dithers itself gets color", Device{DisplayType: DisplayTypeSkipDithering}, false, 0},
+		{"even on a grayscale board", Device{BoardName: "seeedstudio_reterminal_e1003", DisplayType: DisplayTypeSkipDithering}, false, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.wantGray, tc.dev.IsGrayscale())
 			assert.Equal(t, tc.wantLevels, tc.dev.GrayLevels())
 		})
+	}
+}
+
+func TestKnownDisplayType(t *testing.T) {
+	for _, dt := range []string{"spectra6", "gc16", "gc4", "skip-dithering"} {
+		assert.Equal(t, dt, KnownDisplayType(dt))
+	}
+	for _, dt := range []string{"", "rgb", "gcx", "GC16", "spectra6 ", "skip_dithering"} {
+		assert.Empty(t, KnownDisplayType(dt), dt)
 	}
 }
 

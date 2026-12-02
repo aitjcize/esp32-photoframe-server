@@ -167,6 +167,17 @@ func (d *Device) GrayLevels() int {
 // a Samsung EMDX e-paper display behind a bridge).
 const DisplayTypeSkipDithering = "skip-dithering"
 
+// KnownDisplayType returns t if it is a display type the server knows how to
+// serve, and "" otherwise, so a typo or a newer type isn't stored and then
+// half-matched (anything starting with "gc" counts as grayscale).
+func KnownDisplayType(t string) string {
+	switch t {
+	case "spectra6", "gc16", "gc4", DisplayTypeSkipDithering:
+		return t
+	}
+	return ""
+}
+
 // DithersOnDevice reports whether the panel does its own quantization and
 // dithering, so the server must send it tone-mapped full-color pixels.
 func (d *Device) DithersOnDevice() bool {
