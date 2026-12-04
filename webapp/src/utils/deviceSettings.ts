@@ -8,6 +8,13 @@ import {
   type Connection,
 } from '../stores/connections';
 
+// Whether a frame's reported display_type is a grayscale panel: "gc16", "gc4"
+// (the firmware names gray panels "gc" + their level count) or "bw" (black
+// and white, two levels). Such a frame hides the color-only controls and
+// defaults to the grayscale preset.
+export const isGrayscaleDisplay = (displayType?: string | null) =>
+  !!displayType && (displayType.startsWith('gc') || displayType === 'bw');
+
 // The device's mDNS hostname for a device name. Matches the firmware's
 // sanitize_hostname: lowercase, non-alnum → hyphen, no
 // leading/trailing/consecutive hyphens.

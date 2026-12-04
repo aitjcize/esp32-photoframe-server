@@ -122,10 +122,13 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 		// perceived ramp) lives in epaper-image-convert -- we never hardcode a
 		// gray ramp here. If the device reported its measured luminance endpoints
 		// (Y of full black/white), pass them so the CLI derives the panel's
-		// perceived ramp; otherwise fall back to the built-in preset for its
-		// number of levels. 16 levels is the CLI's default, and --gray-levels
-		// (new in 0.1.22) is passed only for other counts so an older converter
-		// keeps working for GC16 devices.
+		// perceived ramp; otherwise fall back to the built-in ramp for its
+		// number of levels: the grayscale16 / grayscale4 preset, or for any
+		// other count (2 on a black and white panel, which has no preset)
+		// --gray-levels alone with the CLI's default endpoints. 16 levels is
+		// the CLI's default, and --gray-levels (new in 0.1.22) is passed only
+		// for other counts so an older converter keeps working for GC16
+		// devices.
 		if grayLevels != 16 {
 			opts["gray-levels"] = fmt.Sprintf("%d", grayLevels)
 		}
@@ -135,7 +138,7 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 			if palette.Gamma != nil {
 				opts["gray-gamma"] = fmt.Sprintf("%v", *palette.Gamma)
 			}
-		} else {
+		} else if grayLevels == 16 || grayLevels == 4 {
 			opts["palette-preset"] = fmt.Sprintf("grayscale%d", grayLevels)
 		}
 	case palette != nil:

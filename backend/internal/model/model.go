@@ -64,7 +64,8 @@ type Device struct {
 	BoardName   string `json:"board_name"`
 	// Display color model reported by the device: "spectra6" (6-color ACeP),
 	// "gc16" (16-level grayscale / IT8951), "gc4" (4-level grayscale, UC8179 on
-	// the reTerminal E1001), "skip-dithering" (the panel dithers
+	// the reTerminal E1001), "bw" (black and white, a UC8179 panel driven in
+	// two levels), "skip-dithering" (the panel dithers
 	// on its own; see DisplayTypeSkipDithering), or
 	// "" (legacy, treated as spectra6).
 	DisplayType   string  `json:"display_type" gorm:"default:''"`
@@ -146,17 +147,21 @@ func (d *Device) IsGrayscale() bool {
 	if d.DithersOnDevice() {
 		return false
 	}
-	return strings.HasPrefix(d.DisplayType, "gc") || d.BoardName == "seeedstudio_reterminal_e1003"
+	return strings.HasPrefix(d.DisplayType, "gc") || d.DisplayType == DisplayTypeBW ||
+		d.BoardName == "seeedstudio_reterminal_e1003"
 }
 
 // GrayLevels is the number of gray levels the device's panel shows: 0 for a
-// color panel, 4 for a "gc4" panel, 16 for any other grayscale one.
+// color panel, 4 for a "gc4" panel, 2 for a black and white ("bw") one, 16
+// for any other grayscale one.
 func (d *Device) GrayLevels() int {
 	switch {
 	case !d.IsGrayscale():
 		return 0
 	case d.DisplayType == "gc4":
 		return 4
+	case d.DisplayType == DisplayTypeBW:
+		return 2
 	default:
 		return 16
 	}
@@ -167,12 +172,17 @@ func (d *Device) GrayLevels() int {
 // a Samsung EMDX e-paper display behind a bridge).
 const DisplayTypeSkipDithering = "skip-dithering"
 
+// DisplayTypeBW is reported by a panel driven in plain black and white (a
+// 7.5" UC8179 panel on a XIAO EE03/EE04 board): a grayscale panel of two
+// levels.
+const DisplayTypeBW = "bw"
+
 // KnownDisplayType returns t if it is a display type the server knows how to
 // serve, and "" otherwise, so a typo or a newer type isn't stored and then
 // half-matched (anything starting with "gc" counts as grayscale).
 func KnownDisplayType(t string) string {
 	switch t {
-	case "spectra6", "gc16", "gc4", DisplayTypeSkipDithering:
+	case "spectra6", "gc16", "gc4", DisplayTypeBW, DisplayTypeSkipDithering:
 		return t
 	}
 	return ""

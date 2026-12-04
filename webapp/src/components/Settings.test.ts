@@ -124,6 +124,18 @@ describe('Settings device list', () => {
     expect(rows[1]).toContain('Grayscale');
   });
 
+  it('badges a black and white frame as grayscale', async () => {
+    await mountSettings({
+      'GET devices': {
+        data: [colorFrame, { ...grayFrame, id: 3, display_type: 'bw' }],
+      },
+    });
+    const rows = Array.from(document.querySelectorAll('tbody tr')).map(
+      (r) => r.textContent || ''
+    );
+    expect(rows[1]).toContain('Grayscale');
+  });
+
   it('needs a host before adding a frame', async () => {
     await mountSettings();
     await click(findButton('Add Device'));
@@ -204,6 +216,43 @@ describe('Settings device dialog', () => {
     expect(snackbar.message).toBe(
       'Device saved. Device is offline — config will sync on next image fetch.'
     );
+  });
+
+  it('a black and white frame gets the grayscale tab, not the palette', async () => {
+    await mountSettings({
+      'GET devices': {
+        data: [colorFrame, { ...grayFrame, display_type: 'bw' }],
+      },
+    });
+    await click(editButton(1));
+    expect(tab('Grayscale')).toBeTruthy();
+    expect(tab('Palette')).toBeUndefined();
+  });
+
+  it('neither shows nor sends the mirror setting older firmware reports', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({
+          rotate_cron: ['0 */6 *'],
+          display_mirror: true,
+          auto_update: false,
+        }),
+      },
+    });
+    await click(editButton(0));
+    const advanced = Array.from(
+      document.querySelectorAll('.v-expansion-panel-title')
+    ).find((t) => (t.textContent || '').includes('Advanced')) as HTMLElement;
+    await click(advanced);
+    // The panel is open: the auto update switch the firmware reports renders.
+    expect(document.body.textContent).toContain(
+      'Update firmware automatically'
+    );
+    expect(document.body.textContent).not.toContain('Mirror');
+    await click(findButton('Save', '.v-dialog'));
+    const config = backend.calls('PUT devices/1/config')[0].body.config;
+    expect(config).not.toHaveProperty('display_mirror');
+    expect(config).toHaveProperty('auto_update', false);
   });
 
   it('sends a legacy interval to firmware without cron support', async () => {

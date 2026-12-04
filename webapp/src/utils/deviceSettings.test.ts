@@ -14,6 +14,7 @@ import {
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
+  isGrayscaleDisplay,
   layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
@@ -412,5 +413,21 @@ describe('albumOptionsForDevice', () => {
 
   it('is empty without albums', () => {
     expect(albumOptionsForDevice(null as any, [], null, false)).toEqual([]);
+  });
+});
+
+describe('isGrayscaleDisplay', () => {
+  it('counts the gray panels, black and white included', () => {
+    for (const t of ['gc16', 'gc4', 'bw']) {
+      expect(isGrayscaleDisplay(t)).toBe(true);
+    }
+  });
+
+  it('leaves out color, on-device dithering and legacy frames', () => {
+    for (const t of ['spectra6', 'skip-dithering', '', undefined, null]) {
+      expect(isGrayscaleDisplay(t)).toBe(false);
+    }
+    expect(isGrayscaleDisplay('bwr')).toBe(false);
+    expect(isGrayscaleDisplay('xgc4')).toBe(false);
   });
 });

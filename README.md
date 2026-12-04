@@ -28,7 +28,7 @@ Mix and match photo sources per device:
 - **Smart Image Processing**:
     - Automatic cropping to each device's aspect ratio and resolution.
     - **Smart Collage**: Automatically combines two landscape photos in portrait mode (or vice versa) to maximize screen usage.
-    - **Dithering**: Floyd-Steinberg dithering for both Spectra 6 color and GC16 grayscale e-paper panels, with per-device palette/gamma calibration — or full-color images for a display that dithers on its own (see [Other Frames and Displays](#other-frames-and-displays)).
+    - **Dithering**: Floyd-Steinberg dithering for Spectra 6 color, grayscale (16 or 4 gray levels) and black and white e-paper panels, with per-device palette/gamma calibration — or full-color images for a display that dithers on its own (see [Other Frames and Displays](#other-frames-and-displays)).
 - **Overlays**:
     - Customizable Date/Time display.
     - Real-time Weather status (Temperature + Condition) based on location.
@@ -274,6 +274,7 @@ What such a frame (or bridge) implements:
 | --- | --- |
 | `spectra6` (or none) | Dithered to the 6 Spectra inks |
 | `gc16` / `gc4` | Dithered to 16 / 4 gray levels |
+| `bw` | Dithered to black and white |
 | `skip-dithering` | Full-color PNG, tone-mapped (exposure, saturation, contrast) but not dithered, for a display that quantizes and dithers on its own and would otherwise do it a second time |
 
 ## API Endpoints (For ESP32)

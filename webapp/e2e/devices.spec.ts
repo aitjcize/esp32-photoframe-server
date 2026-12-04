@@ -90,7 +90,7 @@ test('palette calibration of a color frame is stored for the frame', async ({
   expect(stored.color_palette).not.toHaveProperty('black_y');
 });
 
-for (const displayType of ['gc16', 'gc4']) {
+for (const displayType of ['gc16', 'gc4', 'bw']) {
   test(`a ${displayType} frame is calibrated by luminance, not by palette`, async ({
     app,
     frame,
@@ -238,6 +238,35 @@ test('changing the password on the frame changes it there and on the server', as
   await expect(
     d.getByLabel('Frame password (set — blank keeps it)')
   ).toBeVisible();
+});
+
+// Older firmware reports a display_mirror setting (#161); the panel choice
+// replaced it, and the server neither shows it nor sends it back.
+test('the mirror setting older firmware reports is neither shown nor sent', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({
+    name: 'Hall',
+    config: { display_mirror: true, auto_update: false },
+  });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Advanced' }).click();
+  const autoUpdate = d.getByLabel('Update firmware automatically');
+  await expect(autoUpdate).toBeVisible();
+  await expect(d.getByText('Mirror', { exact: false })).toHaveCount(0);
+
+  await autoUpdate.check();
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+  const pushes = f
+    .requests('/api/config')
+    .filter((r) => r.method !== 'GET')
+    .map((r) => JSON.parse(r.body.toString()));
+  expect(pushes.length).toBeGreaterThan(0);
+  for (const body of pushes) expect(body).not.toHaveProperty('display_mirror');
+  expect(f.state.config.auto_update).toBe(true);
 });
 
 test('syncing from the frame picks up what was changed on it', async ({

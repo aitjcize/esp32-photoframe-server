@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Black and white panels.** A frame that reports the display type `bw` (a
+  7.5" UC8179 panel on a XIAO EE03/EE04 board driven in plain black and
+  white) is dithered to black and white, with the grayscale preset and
+  calibration of the other gray panels. Needs epaper-image-convert 0.1.22 or
+  newer.
+
+### Removed
+
+- **The "Mirror the picture left to right" switch.** The firmware dropped
+  its mirror setting: choosing the panel now handles one that scans the
+  other way (firmware #161). The server no longer shows the switch or sends
+  the setting, even to a frame whose older firmware still reports it.
+
 ## v1.21.0
 
 ### Added

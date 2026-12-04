@@ -225,14 +225,15 @@ func distinctGrays(t *testing.T, img image.Image) map[uint32]bool {
 func TestServeImageDithersGrayscalePanelsToTheirLevels(t *testing.T) {
 	requireConverterAtLeast(t, 1, 22)
 	cases := []struct {
-		name       string
-		dev        model.Device
-		maxLevels  int
-		fourLevels bool
+		name      string
+		dev       model.Device
+		maxLevels int
+		step      uint32 // every level is a multiple of it (0: any)
 	}{
-		{"gc4 panel", model.Device{DisplayType: "gc4"}, 4, true},
-		{"gc16 panel", model.Device{DisplayType: "gc16"}, 16, false},
-		{"E1003 board", model.Device{BoardName: "seeedstudio_reterminal_e1003"}, 16, false},
+		{"gc4 panel", model.Device{DisplayType: "gc4"}, 4, 85},
+		{"bw panel", model.Device{DisplayType: "bw"}, 2, 255},
+		{"gc16 panel", model.Device{DisplayType: "gc16"}, 16, 0},
+		{"E1003 board", model.Device{BoardName: "seeedstudio_reterminal_e1003"}, 16, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -246,13 +247,28 @@ func TestServeImageDithersGrayscalePanelsToTheirLevels(t *testing.T) {
 			levels := distinctGrays(t, decodePNG(t, rec.Body.Bytes()))
 			assert.LessOrEqual(t, len(levels), tc.maxLevels)
 			assert.Greater(t, len(levels), 1, "a gradient dithers to more than one level")
-			if tc.fourLevels {
+			if tc.step > 0 {
 				for v := range levels {
-					assert.Zero(t, v%85, "level %d is not one of 0/85/170/255", v)
+					assert.Zero(t, v%tc.step, "level %d is not a multiple of %d", v, tc.step)
 				}
 			}
 		})
 	}
+}
+
+// A frame that reports a black and white panel in X-Display-Type has it
+// stored, and its picture comes back in black and white only.
+func TestServeImageStoresABlackAndWhitePanel(t *testing.T) {
+	requireConverterAtLeast(t, 1, 22)
+	a := newTestApp(t)
+	a.uploadPhoto(128, 80)
+	d, tok := a.device(model.Device{Source: model.SourceGallery, Width: 64, Height: 40, DisplayType: "spectra6"})
+
+	rec := a.request(http.MethodGet, "/image", nil, tok, "X-Display-Type", "bw")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "bw", a.reload(d).DisplayType)
+	levels := distinctGrays(t, decodePNG(t, rec.Body.Bytes()))
+	assert.Equal(t, map[uint32]bool{0: true, 255: true}, levels)
 }
 
 func TestServeImageKeepsColorForColorPanels(t *testing.T) {

@@ -176,6 +176,22 @@ func TestGrayscale_FourLevelOpts(t *testing.T) {
 			opts["gray-levels"], opts["gray-black-y"])
 	}
 
+	// A black and white ("bw") panel: two levels, and no palette preset (the
+	// converter has none for two levels; --gray-levels builds the ramp)
+	opts = proc.MapProcessingSettings(nil, nil, 2)
+	if opts["gray-levels"] != "2" || opts["processing-preset"] != "grayscale" {
+		t.Errorf("no-palette bw: gray-levels=%q processing-preset=%q, want 2/grayscale",
+			opts["gray-levels"], opts["processing-preset"])
+	}
+	if p, ok := opts["palette-preset"]; ok {
+		t.Errorf("no-palette bw: palette-preset=%q, want none", p)
+	}
+	opts = proc.MapProcessingSettings(nil, &photoframe.Palette{BlackY: &black, WhiteY: &white}, 2)
+	if opts["gray-levels"] != "2" || opts["gray-white-y"] != "0.9" {
+		t.Errorf("calibrated bw: gray-levels=%q gray-white-y=%q, want 2/0.9",
+			opts["gray-levels"], opts["gray-white-y"])
+	}
+
 	// GC16 and color panels get no --gray-levels: converters before 0.1.22
 	// don't know the flag
 	if _, ok := proc.MapProcessingSettings(nil, nil, 16)["gray-levels"]; ok {
@@ -190,8 +206,9 @@ func TestGrayscale_FourLevelOpts(t *testing.T) {
 }
 
 // The converter dithers a gc4 device's picture to the four levels 0, 85, 170
-// and 255 (needs epaper-image-convert 0.1.22 or later).
-func TestGrayscale_FourLevelOutput(t *testing.T) {
+// and 255, and a bw device's to 0 and 255 (needs epaper-image-convert 0.1.22
+// or later).
+func TestGrayscale_FewLevelOutput(t *testing.T) {
 	haveCLI(t)
 	out, err := exec.Command("epaper-image-convert", "--version").Output()
 	if err != nil {
@@ -206,25 +223,28 @@ func TestGrayscale_FourLevelOutput(t *testing.T) {
 	}
 	proc := NewProcessorService()
 	black, white := 0.03, 0.85
-	for _, pal := range []*photoframe.Palette{nil, {BlackY: &black, WhiteY: &white}} {
-		opts := map[string]string{"dimension": "64x48", "format": "png"}
-		for k, v := range proc.MapProcessingSettings(nil, pal, 4) {
-			opts[k] = v
-		}
-		out, _, err := proc.ProcessImage(grayImg(), opts)
-		if err != nil {
-			t.Fatalf("ProcessImage failed: %v", err)
-		}
-		img, err := png.Decode(bytes.NewReader(out))
-		if err != nil {
-			t.Fatalf("decode output: %v", err)
-		}
-		b := img.Bounds()
-		for y := b.Min.Y; y < b.Max.Y; y++ {
-			for x := b.Min.X; x < b.Max.X; x++ {
-				r, _, _, _ := img.At(x, y).RGBA()
-				if v := r >> 8; v%85 != 0 {
-					t.Fatalf("pixel (%d,%d) = %d, not one of the four levels", x, y, v)
+	for _, levels := range []int{4, 2} {
+		step := uint32(255 / (levels - 1))
+		for _, pal := range []*photoframe.Palette{nil, {BlackY: &black, WhiteY: &white}} {
+			opts := map[string]string{"dimension": "64x48", "format": "png"}
+			for k, v := range proc.MapProcessingSettings(nil, pal, ColorModel(levels)) {
+				opts[k] = v
+			}
+			out, _, err := proc.ProcessImage(grayImg(), opts)
+			if err != nil {
+				t.Fatalf("ProcessImage failed: %v", err)
+			}
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				t.Fatalf("decode output: %v", err)
+			}
+			b := img.Bounds()
+			for y := b.Min.Y; y < b.Max.Y; y++ {
+				for x := b.Min.X; x < b.Max.X; x++ {
+					r, _, _, _ := img.At(x, y).RGBA()
+					if v := r >> 8; v%step != 0 {
+						t.Fatalf("%d levels: pixel (%d,%d) = %d, not one of the levels", levels, x, y, v)
+					}
 				}
 			}
 		}

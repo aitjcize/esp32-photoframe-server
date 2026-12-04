@@ -92,7 +92,7 @@ export interface FrameOptions {
   height?: number;
   board?: string;
   version?: string;
-  // "spectra6" (color), "gc16" / "gc4" (grayscale)
+  // "spectra6" (color), "gc16" / "gc4" / "bw" (grayscale)
   displayType?: string;
   // When set, every request needs HTTP Basic auth with this password, as a
   // frame with its own password does (esp32-photoframe #130).

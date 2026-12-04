@@ -43,7 +43,7 @@ func TestMapProcessingSettings_CompressDynamicRange(t *testing.T) {
 // (balanced) on a color one. Stored settings always win.
 func TestMapProcessingSettingsDefaultPresetFollowsThePanel(t *testing.T) {
 	proc := NewProcessorService()
-	for _, levels := range []ColorModel{4, 16} {
+	for _, levels := range []ColorModel{2, 4, 16} {
 		if got := proc.MapProcessingSettings(nil, nil, levels)["processing-preset"]; got != "grayscale" {
 			t.Errorf("gray %d, nil settings: processing-preset = %q, want grayscale", levels, got)
 		}
@@ -121,6 +121,7 @@ func TestColorModelFor(t *testing.T) {
 		{model.Device{DisplayType: "spectra6"}, ColorPalette},
 		{model.Device{DisplayType: "gc16"}, 16},
 		{model.Device{DisplayType: "gc4"}, 4},
+		{model.Device{DisplayType: "bw"}, 2},
 		{model.Device{BoardName: "seeedstudio_reterminal_e1003"}, 16},
 		{model.Device{DisplayType: model.DisplayTypeSkipDithering}, ColorOnDevice},
 		{model.Device{DisplayType: model.DisplayTypeSkipDithering, BoardName: "seeedstudio_reterminal_e1003"}, ColorOnDevice},

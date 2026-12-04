@@ -19,6 +19,9 @@ func TestDeviceGrayscaleAndGrayLevels(t *testing.T) {
 		{"empty display type", Device{}, false, 0},
 		{"16-level gray panel", Device{DisplayType: "gc16"}, true, 16},
 		{"4-level gray panel", Device{DisplayType: "gc4"}, true, 4},
+		{"black and white panel", Device{DisplayType: "bw"}, true, 2},
+		{"black and white on a grayscale board", Device{BoardName: "seeedstudio_reterminal_e1003", DisplayType: DisplayTypeBW}, true, 2},
+		{"bw must match exactly", Device{DisplayType: "bwr"}, false, 0},
 		{"unknown gc variant defaults to 16", Device{DisplayType: "gcx"}, true, 16},
 		{"E1003 board is gray without display type", Device{BoardName: "seeedstudio_reterminal_e1003"}, true, 16},
 		{"E1003 board with gc4 reports 4", Device{BoardName: "seeedstudio_reterminal_e1003", DisplayType: "gc4"}, true, 4},
@@ -35,10 +38,10 @@ func TestDeviceGrayscaleAndGrayLevels(t *testing.T) {
 }
 
 func TestKnownDisplayType(t *testing.T) {
-	for _, dt := range []string{"spectra6", "gc16", "gc4", "skip-dithering"} {
+	for _, dt := range []string{"spectra6", "gc16", "gc4", "bw", "skip-dithering"} {
 		assert.Equal(t, dt, KnownDisplayType(dt))
 	}
-	for _, dt := range []string{"", "rgb", "gcx", "GC16", "spectra6 ", "skip_dithering"} {
+	for _, dt := range []string{"", "rgb", "gcx", "GC16", "spectra6 ", "skip_dithering", "BW", "bwr"} {
 		assert.Empty(t, KnownDisplayType(dt), dt)
 	}
 }

@@ -55,4 +55,4 @@ Nothing reaches a real third-party service:
   answered by a `page.route` stub.
 
 Tests that need a frame without a password, a frame with one, or a
-grayscale (`gc16` / `gc4`) panel pass `FrameOptions` to `frame()`.
+grayscale (`gc16` / `gc4` / `bw`) panel pass `FrameOptions` to `frame()`.

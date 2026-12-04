@@ -717,7 +717,7 @@
                           `${device.width}x${device.height}`
                         }}
                         <v-chip
-                          v-if="device.display_type?.startsWith('gc')"
+                          v-if="isGrayscaleDisplay(device.display_type)"
                           size="x-small"
                           class="ml-2"
                         >
@@ -814,7 +814,7 @@
                           `${device.width}x${device.height}`
                         }}
                         <v-chip
-                          v-if="device.display_type?.startsWith('gc')"
+                          v-if="isGrayscaleDisplay(device.display_type)"
                           size="x-small"
                           class="ml-2"
                         >
@@ -1123,13 +1123,11 @@
                             ></v-text-field>
                           </v-col>
                         </v-row>
-                        <!-- Advanced (firmware #161), collapsed by default.
-                             The mirror switch renders only when the firmware
-                             reports display_mirror, and the auto update
-                             switch only when it reports auto_update. Network
-                             settings (NTP, static IP, DNS) and the Home
-                             Assistant URL are set on the frame itself: it
-                             ignores them in a server push. -->
+                        <!-- Advanced, collapsed by default. The auto update
+                             switch renders only when the firmware reports
+                             auto_update. Network settings (NTP, static IP,
+                             DNS) and the Home Assistant URL are set on the
+                             frame itself: it ignores them in a server push. -->
                         <v-expansion-panels class="mt-2" variant="accordion">
                           <v-expansion-panel title="Advanced" elevation="0">
                             <v-expansion-panel-text>
@@ -1295,16 +1293,6 @@
                                   </v-card>
                                 </v-col>
                               </v-row>
-                              <v-switch
-                                v-if="deviceSupportsMirror"
-                                v-model="deviceConfig.display_mirror"
-                                label="Mirror the picture left to right"
-                                color="primary"
-                                density="compact"
-                                class="mt-4"
-                                hint="Turn on if text on the frame reads backwards, e.g. with a replacement panel that scans the other way from the one the board was built for."
-                                persistent-hint
-                              ></v-switch>
                               <v-switch
                                 v-if="deviceSupportsAutoUpdate"
                                 v-model="deviceConfig.auto_update"
@@ -2418,6 +2406,7 @@ import {
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
+  isGrayscaleDisplay,
   layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
@@ -2889,10 +2878,11 @@ const deviceHostMoved = computed(
 );
 const deviceDialogTab = ref('general');
 
-// Grayscale devices ("gc16", or "gc4" for a 4-gray panel) hide the color-only
-// controls — the 6-color palette calibration and saturation don't apply.
+// Grayscale devices ("gc16", "gc4" for a 4-gray panel, or "bw" for black and
+// white) hide the color-only controls — the 6-color palette calibration and
+// saturation don't apply.
 const isGrayscale = computed(() =>
-  (editingDevice.display_type ?? '').startsWith('gc')
+  isGrayscaleDisplay(editingDevice.display_type)
 );
 // Panels that dither on-device ("skip-dithering", e.g. a Samsung EMDX) get
 // full-color images: dithering, color matching, dynamic-range compression and
@@ -2924,7 +2914,6 @@ const deviceConfig = reactive<Record<string, any>>({
   sleep_end_time: '07:00',
   display_orientation: 'landscape',
   display_rotation_deg: 180,
-  display_mirror: false,
   auto_update: false,
   // The POSIX TZ rule the frame stores, kept verbatim (#128). It is never
   // reduced to an offset: a DST rule used to load as 0 and save as "UTC0".
@@ -3015,8 +3004,6 @@ const selectTzSearch = (e: FocusEvent) => {
 // derived from the loaded config, which is the server's stored copy.
 const deviceSupportsCron = ref(true);
 
-// Mirroring the panel exists only on firmware reporting display_mirror (#161)
-const deviceSupportsMirror = ref(false);
 // Installing firmware releases unattended exists only on firmware reporting
 // auto_update
 const deviceSupportsAutoUpdate = ref(false);
@@ -3253,7 +3240,6 @@ const loadDeviceConfig = async (deviceId: number) => {
       display_orientation:
         cfg.display_orientation ?? deviceConfig.display_orientation,
       display_rotation_deg: cfg.display_rotation_deg ?? 180,
-      display_mirror: cfg.display_mirror === true,
       auto_update: cfg.auto_update === true,
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,
       low_battery_indicator: cfg.low_battery_indicator ?? true,
@@ -3261,7 +3247,6 @@ const loadDeviceConfig = async (deviceId: number) => {
       openai_api_key: cfg.openai_api_key ?? '',
       google_api_key: cfg.google_api_key ?? '',
     });
-    deviceSupportsMirror.value = 'display_mirror' in cfg;
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
     const startMin = cfg.sleep_schedule_start ?? 1380;
     deviceConfig.sleep_start_time = minutesToHHMM(startMin);
@@ -3794,10 +3779,6 @@ const saveDevice = async () => {
           ...sleepFields,
           display_orientation: deviceConfig.display_orientation,
           display_rotation_deg: deviceConfig.display_rotation_deg,
-          // Older firmware has no mirror setting; don't send it there (#161)
-          ...(deviceSupportsMirror.value
-            ? { display_mirror: deviceConfig.display_mirror }
-            : {}),
           // Older firmware has no auto update setting; don't send it there
           ...(deviceSupportsAutoUpdate.value
             ? { auto_update: deviceConfig.auto_update }
