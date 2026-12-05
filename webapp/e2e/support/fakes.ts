@@ -278,6 +278,89 @@ export async function startFakeImmich(
 }
 
 // ---------------------------------------------------------------------------
+// A Nextcloud with the Memories app (backend/pkg/nextcloud): Login Flow v2,
+// granted once the browser opens the login page, then one album of two
+// photos.
+
+export async function startFakeNextcloud() {
+  let granted = false;
+  const valid = new Set<string>();
+  const revoked: string[] = [];
+  let issued = 0;
+  const api = '/index.php/apps/memories/api';
+  const fake = await startHttp((req, res) => {
+    if (req.path === '/index.php/login/v2') {
+      return json(res, 200, {
+        poll: { token: 'tok', endpoint: 'http://unreachable/poll' },
+        login: `${fake.url}/login/v2/flow/abc`,
+      });
+    }
+    if (req.path === '/login/v2/flow/abc') {
+      granted = true;
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<p>Access granted</p>');
+    }
+    if (req.path === '/index.php/login/v2/poll') {
+      if (!granted) return json(res, 404, []);
+      granted = false;
+      const pw = `app-pw-${++issued}`;
+      valid.add(pw);
+      return json(res, 200, { loginName: 'alice', appPassword: pw });
+    }
+    const auth = Buffer.from(
+      String(req.headers.authorization || '').replace(/^Basic /, ''),
+      'base64'
+    ).toString();
+    const [user, pw] = auth.split(':');
+    if (user !== 'alice' || !valid.has(pw)) return json(res, 401, {});
+    if (req.path === '/ocs/v2.php/core/apppassword') {
+      valid.delete(pw);
+      revoked.push(pw);
+      return json(res, 200, {});
+    }
+    if (req.path === '/ocs/v2.php/cloud/user') {
+      return json(res, 200, { ocs: { data: { id: 'alice' } } });
+    }
+    if (req.path === `${api}/clusters/albums`) {
+      return json(res, 200, [
+        {
+          album_id: 1,
+          cluster_id: 'alice/Trip',
+          name: 'Trip',
+          user: 'alice',
+          count: 2,
+        },
+      ]);
+    }
+    if (req.path === `${api}/days`) {
+      return json(res, 200, [{ dayid: 20000, count: 2 }]);
+    }
+    if (req.path.startsWith(`${api}/days/`)) {
+      return json(
+        res,
+        200,
+        [11, 12].map((fileid) => ({
+          fileid,
+          basename: `${fileid}.jpg`,
+          mimetype: 'image/jpeg',
+          dayid: 20000,
+          w: 320,
+          h: 320,
+        }))
+      );
+    }
+    if (
+      /^\/index\.php\/apps\/memories\/api\/image\/(preview|decodable)\/\d+$/.test(
+        req.path
+      )
+    ) {
+      return jpeg(res);
+    }
+  });
+  return { ...fake, revoked };
+}
+
+// ---------------------------------------------------------------------------
 // A Synology DSM with Synology Photos (backend/pkg/synology): login (with
 // an optional one-time code), owned and shared-with-me albums.
 

@@ -7,8 +7,8 @@ Two suites cover the dashboard:
   (`src/test/helpers.ts` swaps the axios adapter, so the real interceptors
   and request building run).
 - **End-to-end tests** (`e2e/*.spec.ts`, Playwright). The built webapp is
-  served by the real Go backend; frames, Immich and Synology are fake HTTP
-  servers the tests start (`e2e/support/fakes.ts`).
+  served by the real Go backend; frames, Immich, Synology and Nextcloud are
+  fake HTTP servers the tests start (`e2e/support/fakes.ts`).
 
 ## Running
 

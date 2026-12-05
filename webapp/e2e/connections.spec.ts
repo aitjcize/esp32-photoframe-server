@@ -10,6 +10,7 @@ import {
 } from './support/fixtures';
 import {
   startFakeImmich,
+  startFakeNextcloud,
   startFakeSynology,
   startImageHost,
 } from './support/fakes';
@@ -131,6 +132,40 @@ test.describe('Immich', () => {
     await expect(app.locator('.source-picker')).toContainText('Gallery');
     expect(await server.api('GET', 'connections')).toEqual([]);
   });
+});
+
+test('Nextcloud signs in through the login flow, syncs and signs out', async ({
+  app,
+  track,
+  server,
+}) => {
+  const nc = await track(startFakeNextcloud());
+  await openAdd(app, 'Nextcloud Memories');
+  const d = dialog(app);
+  await d.getByLabel('Nextcloud URL').fill(nc.url);
+  // The sign-in page opens in a new tab; visiting it grants access.
+  const tab = app.context().waitForEvent('page');
+  await d.getByRole('button', { name: 'Sign in with Nextcloud' }).click();
+  await expect((await tab).getByText('Access granted')).toBeVisible();
+  await expect(card(app)).toContainText(`alice @ ${nc.url}`, {
+    timeout: 20_000,
+  });
+
+  const saved = app.waitForResponse((r) => r.url().includes('/sync-albums'));
+  await card(app).getByLabel('Trip').check();
+  await saved;
+  await card(app).getByRole('button', { name: 'Sync Now' }).click();
+  await expect(app.locator('.photo-card')).toHaveCount(2, { timeout: 20_000 });
+
+  // The app password is never handed back.
+  const [conn] = await server.api('GET', 'connections');
+  expect(conn.config.username).toBe('alice');
+  expect(JSON.stringify(conn)).not.toContain('app-pw');
+
+  await card(app).getByRole('button', { name: 'Sign out' }).click();
+  await confirm(app);
+  await expect(snackbar(app)).toHaveText('Signed out.');
+  expect(nc.revoked).toEqual(['app-pw-1']);
 });
 
 test('Synology asks for the one-time code and lists shared albums', async ({
