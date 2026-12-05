@@ -290,6 +290,43 @@ describe('Settings device dialog', () => {
     expect(backend.calls('PUT devices/1')).toHaveLength(0);
   });
 
+  it('asks how many calendar events to show only while the calendar is on', async () => {
+    const calendarAccount = {
+      id: 5,
+      source: 'google_calendar',
+      name: 'Home',
+      enabled: true,
+      connected: true,
+      config: {},
+      created_at: '',
+    };
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, max_calendar_events: 7 }] },
+      'GET connections': { data: [calendarAccount] },
+      'GET connections/5/calendars': { data: [] },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    const label = 'Calendar events to show';
+    expect(() => inputByLabel(label)).toThrow();
+    await click(inputByLabel('Show Google Calendar Events'));
+    const shown = () =>
+      inputByLabel(label)
+        .closest('.v-field')!
+        .querySelector('.v-select__selection-text')?.textContent;
+    expect(shown()).toBe('7');
+
+    const vm = wrapper.vm as any;
+    vm.$.setupState.editingDevice.max_calendar_events = 0;
+    await flushPromises();
+    expect(shown()).toBe('Automatic');
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
+      show_calendar: true,
+      max_calendar_events: 0,
+    });
+  });
+
   it('renaming a .local frame renames its host', async () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },

@@ -201,7 +201,8 @@ describe('api endpoint wrappers', () => {
       'immich',
       'black',
       11,
-      12
+      12,
+      6
     );
     expect(backend.seen[0].body).toMatchObject({
       ai_provider: 'openai',
@@ -216,6 +217,7 @@ describe('api endpoint wrappers', () => {
       background_color: 'black',
       calendar_connection_id: 11,
       image_connection_id: 12,
+      max_calendar_events: 6,
     });
   });
 

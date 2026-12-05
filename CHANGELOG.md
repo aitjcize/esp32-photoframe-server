@@ -4,6 +4,14 @@
 
 ### Added
 
+- **How many calendar events a frame shows.** The frame's calendar settings
+  have "Calendar events to show": Automatic (the layout's own number, as
+  before) or 1 to 10. The photo + overlay layout showed at most one event on
+  an 800x480 frame and three on larger ones; it now shows as many as are
+  set (#65). Events that don't fit the layout are left out rather than cut
+  off, and the server reads up to 50 of the day's events so events that
+  already ended don't crowd out the rest.
+
 - **Black and white panels.** A frame that reports the display type `bw` (a
   7.5" UC8179 panel on a XIAO EE03/EE04 board driven in plain black and
   white) is dithered to black and white, with the grayscale preset and

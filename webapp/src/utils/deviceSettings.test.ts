@@ -4,6 +4,7 @@ import {
   aiModelOptionsForProvider,
   albumOptionsForDevice,
   batteryIcon,
+  calendarEventCountOptions,
   connectionIdOfKey,
   defaultAiModel,
   deviceNameToHostname,
@@ -429,5 +430,17 @@ describe('isGrayscaleDisplay', () => {
     }
     expect(isGrayscaleDisplay('bwr')).toBe(false);
     expect(isGrayscaleDisplay('xgc4')).toBe(false);
+  });
+});
+
+describe('calendarEventCountOptions', () => {
+  it('offers Automatic, then 1 to 10', () => {
+    expect(calendarEventCountOptions[0]).toEqual({
+      title: 'Automatic',
+      value: 0,
+    });
+    expect(calendarEventCountOptions.slice(1).map((o) => o.value)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
   });
 });

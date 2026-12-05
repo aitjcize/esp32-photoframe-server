@@ -1716,6 +1716,18 @@
                               :hint="deviceCalendarsHint"
                               :persistent-hint="!!deviceCalendarsHint"
                             ></v-select>
+                            <v-select
+                              v-model="editingDevice.max_calendar_events"
+                              :items="calendarEventCountOptions"
+                              item-title="title"
+                              item-value="value"
+                              label="Calendar events to show"
+                              variant="outlined"
+                              density="compact"
+                              class="mt-2"
+                              hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
+                              persistent-hint
+                            ></v-select>
                           </template>
                         </div>
 
@@ -2396,6 +2408,7 @@ import {
   albumOptionsForDevice,
   aiModelOptionsForProvider,
   batteryIcon,
+  calendarEventCountOptions,
   connectionIdOfKey,
   deviceURL as deviceURLFor,
   defaultAiModel,
@@ -3480,6 +3493,7 @@ const openAddDeviceDialog = () => {
     calendar_id: '',
     calendar_connection_id: null,
     date_format: '',
+    max_calendar_events: 0,
     source: '',
   });
   Object.assign(deviceConfig, {
@@ -3621,6 +3635,7 @@ const saveDevice = async () => {
         calendar_id: editingDevice.calendar_id || '',
         calendar_connection_id: editingDevice.calendar_connection_id || null,
         date_format: editingDevice.date_format || '',
+        max_calendar_events: editingDevice.max_calendar_events || 0,
         http_password: deviceHttpPassword.value || undefined,
       });
       deviceHttpPassword.value = '';
@@ -3730,7 +3745,8 @@ const saveDevice = async () => {
         deviceSource,
         deviceProcessing.backgroundColor || '',
         editingDevice.calendar_connection_id || null,
-        deviceSource ? selectedConnectionId.value : null
+        deviceSource ? selectedConnectionId.value : null,
+        editingDevice.max_calendar_events || 0
       );
 
       // Write-only: only send when the field was filled in. Blank leaves any

@@ -105,6 +105,8 @@ export interface Device {
   // first connected account.
   calendar_connection_id?: number | null;
   date_format?: string;
+  // Calendar events the layout shows; 0 means the layout's own default.
+  max_calendar_events?: number;
   source?: string;
   // The connection of `source` the frame draws from; null means every
   // connection of that source.
@@ -139,6 +141,7 @@ export const addDevice = async (params: {
   calendar_id?: string;
   calendar_connection_id?: number | null;
   date_format?: string;
+  max_calendar_events?: number;
   // Only needed when the frame requires a password on its own HTTP API.
   http_password?: string;
 }) => {
@@ -224,7 +227,8 @@ export const updateDevice = async (
   source?: string,
   backgroundColor?: string,
   calendarConnectionId?: number | null,
-  imageConnectionId?: number | null
+  imageConnectionId?: number | null,
+  maxCalendarEvents?: number
 ) => {
   const response = await api.put(`/devices/${id}`, {
     name,
@@ -248,6 +252,10 @@ export const updateDevice = async (
     image_connection_id: imageConnectionId ?? null,
     background_color: backgroundColor || '',
     calendar_connection_id: calendarConnectionId ?? null,
+    // Left out when not given, so the server keeps the stored count.
+    ...(maxCalendarEvents !== undefined && {
+      max_calendar_events: maxCalendarEvents,
+    }),
   });
   return response.data;
 };

@@ -336,3 +336,16 @@ export const albumOptionsForDevice = (
           ? `${a.connection_name} · ${a.name}`
           : a.name) + (a.sync_enabled ? '' : ' (not synced)'),
     }));
+
+// The server's cap on a frame's calendar event count.
+export const MAX_CALENDAR_EVENTS = 10;
+
+// Choices for how many calendar events a frame shows; 0 is the layout's own
+// default for the panel.
+export const calendarEventCountOptions = [
+  { title: 'Automatic', value: 0 },
+  ...Array.from({ length: MAX_CALENDAR_EVENTS }, (_, i) => ({
+    title: String(i + 1),
+    value: i + 1,
+  })),
+];
