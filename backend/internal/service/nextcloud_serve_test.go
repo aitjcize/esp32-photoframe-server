@@ -1,0 +1,211 @@
+package service
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
+	"image"
+	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
+)
+
+func ncJPEG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	require.NoError(t, jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), nil))
+	return b.Bytes()
+}
+
+// pngBomb is a PNG header declaring 30000x30000 pixels with no pixel data.
+func pngBomb() []byte {
+	var b bytes.Buffer
+	b.WriteString("\x89PNG\r\n\x1a\n")
+	ihdr := make([]byte, 13)
+	binary.BigEndian.PutUint32(ihdr[0:], 30000)
+	binary.BigEndian.PutUint32(ihdr[4:], 30000)
+	ihdr[8], ihdr[9] = 8, 2 // 8-bit RGB
+	chunk := append([]byte("IHDR"), ihdr...)
+	_ = binary.Write(&b, binary.BigEndian, uint32(len(ihdr)))
+	b.Write(chunk)
+	_ = binary.Write(&b, binary.BigEndian, crc32.ChecksumIEEE(chunk))
+	return b.Bytes()
+}
+
+// fakeNextcloud is a Memories server with one album "alice/Trip" holding
+// file 11, whose full image and preview the test controls.
+type fakeNextcloud struct {
+	srv       *httptest.Server
+	decodable atomic.Value // []byte; nil answers 500
+	preview   atomic.Value // []byte; nil answers 500
+	revoked   atomic.Int32 // DELETE apppassword calls
+	revokedPw atomic.Value // string: the last revoked app password
+}
+
+func newFakeNextcloud(t *testing.T) *fakeNextcloud {
+	t.Helper()
+	f := &fakeNextcloud{}
+	const api = "/index.php/apps/memories/api"
+	serve := func(w http.ResponseWriter, v atomic.Value) {
+		b, _ := v.Load().([]byte)
+		if b == nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write(b)
+	}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, _ := r.BasicAuth()
+		switch {
+		case r.URL.Path == "/ocs/v2.php/core/apppassword" && r.Method == http.MethodDelete:
+			f.revokedPw.Store(pass)
+			f.revoked.Add(1)
+		case user != "alice" || pass != "secret":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == api+"/clusters/albums":
+			_, _ = w.Write([]byte(`[{"album_id":1,"cluster_id":"alice/Trip","name":"Trip","user":"alice","count":1}]`))
+		case r.URL.Path == api+"/days":
+			_, _ = w.Write([]byte(`[{"dayid":20000,"count":1}]`))
+		case strings.HasPrefix(r.URL.Path, api+"/days/"):
+			_, _ = w.Write([]byte(`[{"fileid":11,"basename":"a.jpg","mimetype":"image/jpeg","dayid":20000,"w":120,"h":80}]`))
+		case strings.HasPrefix(r.URL.Path, api+"/image/decodable/"):
+			serve(w, f.decodable)
+		case strings.HasPrefix(r.URL.Path, api+"/image/preview/"):
+			serve(w, f.preview)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+// nextcloudManaged is a Nextcloud connection signed in as alice, served
+// through a ConnectionManager.
+func nextcloudManaged(t *testing.T, url string) (*NextcloudService, *gorm.DB, model.Connection, *ConnectionManager) {
+	t.Helper()
+	db := setupGoogleDB(t)
+	m := NewConnectionManager(db, nil, nil, nil)
+	conn := mkConnection(t, db, model.SourceNextcloudMemories, "Cloud", model.NextcloudConfig{
+		URL: url, Username: "alice", AppPassword: "secret",
+	})
+	svc, err := m.Nextcloud(conn.ID)
+	require.NoError(t, err)
+	t.Cleanup(svc.Stop)
+	return svc, db, conn, m
+}
+
+// stubConverter replaces ImageMagick for the test: identity, or a failure.
+func stubConverter(t *testing.T, fail bool) {
+	t.Helper()
+	orig := nextcloudToJPEG
+	nextcloudToJPEG = func(b []byte) ([]byte, error) {
+		if fail {
+			return nil, errors.New("magick failed")
+		}
+		return b, nil
+	}
+	t.Cleanup(func() { nextcloudToJPEG = orig })
+}
+
+func TestNextcloudDownloadPhotoAndThumbnail(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, _, _ := nextcloudManaged(t, f.srv.URL)
+	full, prev := ncJPEG(t, 120, 80), ncJPEG(t, 12, 8)
+	f.decodable.Store(full)
+	f.preview.Store(prev)
+
+	stubConverter(t, false)
+	data, err := svc.DownloadPhoto("11")
+	require.NoError(t, err)
+	assert.Equal(t, full, data)
+
+	thumb, err := svc.GetThumbnail("11")
+	require.NoError(t, err)
+	assert.Equal(t, prev, thumb)
+
+	// A failed download falls back to the preview.
+	f.decodable.Store([]byte(nil))
+	data, err = svc.DownloadPhoto("11")
+	require.NoError(t, err)
+	assert.Equal(t, prev, data)
+
+	// So does a failed conversion; an unconvertible preview is served as is.
+	f.decodable.Store(full)
+	stubConverter(t, true)
+	data, err = svc.DownloadPhoto("11")
+	require.NoError(t, err)
+	assert.Equal(t, prev, data)
+
+	f.preview.Store([]byte(nil))
+	_, err = svc.DownloadPhoto("11")
+	assert.ErrorContains(t, err, "preview fallback also failed")
+	_, err = svc.GetThumbnail("11")
+	assert.Error(t, err)
+
+	_, err = svc.DownloadPhoto("not-a-number")
+	assert.ErrorContains(t, err, "invalid nextcloud file id")
+	_, err = svc.GetThumbnail("x")
+	assert.Error(t, err)
+}
+
+func TestNextcloudServiceNeedsCredentials(t *testing.T) {
+	db := setupGoogleDB(t)
+	conn := mkConnection(t, db, model.SourceNextcloudMemories, "Cloud", model.NextcloudConfig{URL: "http://nc"})
+	svc := NewNextcloudService(db, NewConnectionStore(db), conn.ID)
+	_, err := svc.DownloadPhoto("1")
+	assert.ErrorContains(t, err, "not configured")
+	_, err = svc.GetThumbnail("1")
+	assert.Error(t, err)
+	assert.Error(t, svc.TestConnection())
+	assert.Error(t, svc.ImportPhotos())
+}
+
+func TestNextcloudSourceServesASyncedPhoto(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, db, conn, m := nextcloudManaged(t, f.srv.URL)
+	stubConverter(t, false)
+	f.decodable.Store(ncJPEG(t, 120, 80))
+	require.NoError(t, svc.SetSyncAlbums([]string{"alice/Trip"}, false, false, false))
+	require.NoError(t, svc.ImportPhotos())
+
+	src := NewNextcloudSource(db, m)
+	assert.Equal(t, model.SourceNextcloudMemories, src.Name())
+	dev := model.Device{Name: "F", Width: 64, Height: 40, Source: model.SourceNextcloudMemories, ImageConnectionID: &conn.ID, ShowPhotoDate: true}
+	require.NoError(t, db.Create(&dev).Error)
+	req := &imagesource.Request{Device: &dev, Source: model.SourceNextcloudMemories, Width: 64, Height: 40, NativeWidth: 64, NativeHeight: 40}
+	resp, err := src.Fetch(req)
+	require.NoError(t, err)
+	require.Len(t, resp.ImageIDs, 1)
+	assert.Equal(t, image.Rect(0, 0, 120, 80), resp.Image.Bounds())
+	require.NotNil(t, resp.PhotoTakenAt)
+
+	// A decompression bomb is refused rather than decoded.
+	f.decodable.Store(pngBomb())
+	f.preview.Store(pngBomb())
+	_, err = src.Fetch(req)
+	assert.ErrorIs(t, err, imageops.ErrImageTooLarge)
+
+	// Without its connection a photo cannot be loaded.
+	var img model.Image
+	require.NoError(t, db.First(&img, resp.ImageIDs[0]).Error)
+	img.ConnectionID = nil
+	_, err = m.NextcloudForImage(img)
+	assert.Error(t, err)
+	other := uint(9999)
+	img.ConnectionID = &other
+	_, err = m.NextcloudForImage(img)
+	assert.Error(t, err)
+}

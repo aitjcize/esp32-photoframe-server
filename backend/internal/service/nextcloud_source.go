@@ -8,6 +8,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
 // nextcloudSource is the registry plugin for photos synced from Nextcloud
@@ -38,7 +39,7 @@ func (s *nextcloudSource) Fetch(req *imagesource.Request) (*imagesource.Response
 		if err != nil {
 			return nil, err
 		}
-		img, _, err := image.Decode(bytes.NewReader(data))
+		img, _, err := imageops.Decode(bytes.NewReader(data))
 		return img, err
 	}
 	return RunDBPhotoFlow(req, s.db, pick, load)

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/mdns"
 )
 
@@ -27,6 +28,10 @@ const memoriesAPI = "/index.php/apps/memories/api"
 
 // dayBatch is how many day ids one GET /api/days/{ids} request carries.
 const dayBatch = 50
+
+// maxJSONBytes caps an API response body; a large library's day listing
+// stays far below it.
+const maxJSONBytes = 32 << 20
 
 // ErrUnauthorized is returned when Nextcloud rejects the credentials.
 var ErrUnauthorized = errors.New("invalid username or app password")
@@ -89,7 +94,14 @@ func (c *Client) getJSON(path string, out any) error {
 	if err := statusError(resp, "request"); err != nil {
 		return err
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(body) > maxJSONBytes {
+		return fmt.Errorf("response over %d MB", maxJSONBytes>>20)
+	}
+	return json.Unmarshal(body, out)
 }
 
 // statusError maps a non-200 response to an error.
@@ -309,7 +321,7 @@ func (c *Client) fetchBytes(hc *http.Client, path, what string) ([]byte, error) 
 	if err := statusError(resp, what); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(resp.Body)
+	return imageops.ReadLimited(resp.Body)
 }
 
 // GetPreview returns a preview of the file fitting within size×size,

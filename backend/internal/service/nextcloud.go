@@ -443,6 +443,9 @@ func (s *NextcloudService) ClearPhotos() error { return clearSourcePhotos(s.db, 
 // GetPhotoCount returns the number of this connection's photos.
 func (s *NextcloudService) GetPhotoCount() (int64, error) { return sourcePhotoCount(s.db, s.scope()) }
 
+// nextcloudToJPEG converts a download for serving; tests swap it.
+var nextcloudToJPEG = convertToJPEG
+
 func parseFileID(externalID string) (int64, error) {
 	id, err := strconv.ParseInt(externalID, 10, 64)
 	if err != nil {
@@ -479,7 +482,7 @@ func (s *NextcloudService) DownloadPhoto(externalID string) ([]byte, error) {
 	}
 	data, err := client.DownloadDecodable(id)
 	if err == nil {
-		out, cerr := convertToJPEG(data)
+		out, cerr := nextcloudToJPEG(data)
 		if cerr == nil {
 			return out, nil
 		}
@@ -491,7 +494,7 @@ func (s *NextcloudService) DownloadPhoto(externalID string) ([]byte, error) {
 		return nil, fmt.Errorf("download failed: %w; preview fallback also failed: %v", err, perr)
 	}
 	// Previews may be WebP, which Go cannot decode; convert when possible.
-	if out, cerr := convertToJPEG(preview); cerr == nil {
+	if out, cerr := nextcloudToJPEG(preview); cerr == nil {
 		return out, nil
 	}
 	return preview, nil
