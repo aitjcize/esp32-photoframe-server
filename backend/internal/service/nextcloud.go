@@ -443,7 +443,7 @@ func (s *NextcloudService) ListAlbums() ([]NextcloudRemoteAlbum, error) {
 	out := make([]NextcloudRemoteAlbum, 0, len(list))
 	for _, a := range list {
 		out = append(out, NextcloudRemoteAlbum{
-			ID: nextcloudAlbumID(a), Name: a.Name, Owner: a.User, Count: a.Count,
+			ID: nextcloudAlbumID(a), Name: a.Name, Owner: a.User, Count: int(a.Count),
 			SharedWithMe: a.User != "" && a.User != me,
 		})
 	}
@@ -454,7 +454,7 @@ func (s *NextcloudService) ListAlbums() ([]NextcloudRemoteAlbum, error) {
 // rename keeps, unlike the cluster id ("owner/name").
 func nextcloudAlbumID(a nextcloud.Album) string {
 	if a.AlbumID > 0 {
-		return strconv.FormatInt(a.AlbumID, 10)
+		return strconv.FormatInt(int64(a.AlbumID), 10)
 	}
 	return string(a.ClusterID)
 }

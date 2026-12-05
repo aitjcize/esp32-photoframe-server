@@ -32,18 +32,18 @@ func (c *ClusterID) UnmarshalJSON(b []byte) error {
 // Album is one entry of GET /api/clusters/albums: an album the user owns or
 // one shared with them.
 type Album struct {
-	AlbumID   int64     `json:"album_id"`
+	AlbumID   FlexInt   `json:"album_id"`
 	ClusterID ClusterID `json:"cluster_id"`
 	Name      string    `json:"name"`
 	User      string    `json:"user"` // owner
-	Count     int       `json:"count"`
+	Count     FlexInt   `json:"count"`
 }
 
 // Day is one entry of GET /api/days: a day id (days since the Unix epoch, of
 // the photo's local date) and how many photos fall on it.
 type Day struct {
-	DayID int64 `json:"dayid"`
-	Count int   `json:"count"`
+	DayID int64   `json:"dayid"`
+	Count FlexInt `json:"count"`
 }
 
 // Photo is one file of GET /api/days/{ids}. Only the fields used are
@@ -91,4 +91,23 @@ func (f *flexBool) UnmarshalJSON(b []byte) error {
 type Filter struct {
 	Album     string
 	Favorites bool
+}
+
+// FlexInt decodes a JSON number or a numeric string: database drivers can
+// hand Memories its aggregates as strings.
+type FlexInt int64
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (f *FlexInt) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		*f = 0
+		return nil
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return err
+	}
+	*f = FlexInt(n)
+	return nil
 }

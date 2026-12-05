@@ -219,3 +219,18 @@ func TestUserID(t *testing.T) {
 		t.Error("unreachable: no error")
 	}
 }
+
+// Counts and ids may come as numeric strings.
+func TestAlbumsDecodeStringCounts(t *testing.T) {
+	var albums []Album
+	if err := json.Unmarshal([]byte(`[{"album_id":"7","cluster_id":"a/b","count":"12"},{"album_id":3,"count":null}]`), &albums); err != nil {
+		t.Fatal(err)
+	}
+	if albums[0].AlbumID != 7 || albums[0].Count != 12 || albums[1].AlbumID != 3 || albums[1].Count != 0 {
+		t.Fatalf("albums = %+v", albums)
+	}
+	var d Day
+	if err := json.Unmarshal([]byte(`{"dayid":1,"count":"x"}`), &d); err == nil {
+		t.Error("a non-numeric count decoded")
+	}
+}
