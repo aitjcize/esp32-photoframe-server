@@ -11,6 +11,10 @@
   set (#65). Events that don't fit the layout are left out rather than cut
   off, and the server reads up to 50 of the day's events so events that
   already ended don't crowd out the rest.
+- **An id for each library photo served.** `GET /image` answers with an
+  `X-Image-Id` header that stays the same each time a photo comes back, so a
+  frame that saves the pictures it shows keeps one copy per photo instead of
+  one per showing (#4). Generated pictures and URL sources have none.
 
 - **Black and white panels.** A frame that reports the display type `bw` (a
   7.5" UC8179 panel on a XIAO EE03/EE04 board driven in plain black and

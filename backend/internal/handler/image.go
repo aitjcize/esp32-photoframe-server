@@ -518,6 +518,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 	}
 
+	// Lets a frame that saves what it shows replace a repeat instead of adding a copy
+	if imageID := lookupServedImageID(h.db, servedImageIDs); imageID != "" {
+		c.Response().Header().Set("X-Image-Id", imageID)
+	}
+
 	// 5. Config Sync: push config payload if server has newer config
 	h.applyConfigSync(c, &device, deviceFound)
 
