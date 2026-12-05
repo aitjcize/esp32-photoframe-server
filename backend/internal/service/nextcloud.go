@@ -33,6 +33,8 @@ type NextcloudService struct {
 	// Held while a flow is cancelled or stores its credentials, so none are
 	// stored after a cancel returns. Taken before mu.
 	credMu sync.Mutex
+	// Bumped by every cancel (guarded by mu): a flow started before it is void.
+	loginGen uint64
 	// For tests: the login flow's HTTP client and poll cadence.
 	loginHTTP     *http.Client
 	loginPoll     time.Duration
@@ -85,12 +87,19 @@ func (s *NextcloudService) StartAutoSync() { s.autoSync.Start() }
 func (s *NextcloudService) Stop() {
 	s.credMu.Lock()
 	s.mu.Lock()
-	if s.login != nil && s.login.cancel != nil {
-		s.login.cancel()
-	}
+	s.cancelLoginLocked()
 	s.mu.Unlock()
 	s.credMu.Unlock()
 	s.autoSync.Stop()
+}
+
+// cancelLoginLocked ends the flow in progress and voids any still starting;
+// the caller holds credMu and mu.
+func (s *NextcloudService) cancelLoginLocked() {
+	if s.login != nil && s.login.cancel != nil {
+		s.login.cancel()
+	}
+	s.loginGen++
 }
 
 // BeginLogin starts Nextcloud's Login Flow v2 against the connection's URL
@@ -109,6 +118,9 @@ func (s *NextcloudService) BeginLogin(ctx context.Context) (string, error) {
 	if hc == nil {
 		hc = nextcloud.NewLoginHTTPClient()
 	}
+	s.mu.Lock()
+	gen := s.loginGen
+	s.mu.Unlock()
 	flow, err := nextcloud.StartLogin(ctx, hc, cfg.URL)
 	if err != nil {
 		return "", err
@@ -118,9 +130,14 @@ func (s *NextcloudService) BeginLogin(ctx context.Context) (string, error) {
 	l := &nextcloudLogin{state: NextcloudLoginPending, loginURL: flow.LoginURL, cancel: cancel}
 	s.credMu.Lock()
 	s.mu.Lock()
-	if s.login != nil && s.login.cancel != nil {
-		s.login.cancel()
+	if s.loginGen != gen {
+		// Signed out, stopped or restarted while this flow was starting
+		s.mu.Unlock()
+		s.credMu.Unlock()
+		cancel()
+		return "", errors.New("the sign-in was cancelled")
 	}
+	s.cancelLoginLocked()
 	s.login = l
 	s.mu.Unlock()
 	s.credMu.Unlock()
@@ -249,6 +266,11 @@ func (s *NextcloudService) LoginStatus() NextcloudLoginStatus {
 // may be gone) and forgets the credentials. The URL, album selection and
 // synced photos stay; signing in again resumes syncing.
 func (s *NextcloudService) Logout() error {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	s.mu.Lock()
+	s.cancelLoginLocked() // a flow still waiting must not sign back in
+	s.mu.Unlock()
 	c, cfg, err := s.config()
 	if err != nil {
 		return err
@@ -269,6 +291,30 @@ func (s *NextcloudService) Logout() error {
 	}
 	s.Reconfigure()
 	return nil
+}
+
+// Edit applies a user edit to the connection row, serialized with the login
+// flow storing credentials so neither overwrites the other. Credentials the
+// edit drops are revoked.
+func (s *NextcloudService) Edit(edit func(*model.Connection) error) (model.Connection, error) {
+	s.credMu.Lock()
+	defer s.credMu.Unlock()
+	c, err := s.conns.Get(s.id)
+	if err != nil {
+		return c, err
+	}
+	before := c.NextcloudConfig()
+	if err := edit(&c); err != nil {
+		return c, err
+	}
+	if err := s.conns.Update(&c); err != nil {
+		return c, err
+	}
+	if before.AppPassword != c.NextcloudConfig().AppPassword {
+		RevokeNextcloudAppPassword(before)
+	}
+	s.Reconfigure()
+	return c, nil
 }
 
 // Reconfigure is called after the connection row changed: drop the cached

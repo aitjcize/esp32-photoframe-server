@@ -43,15 +43,22 @@ export function useNextcloudLogin() {
 
   // Resolves with the verified connection once access is granted, with null
   // when cancel() was called, and rejects when the sign-in failed.
+  // prepare (saving the URL, say) runs first, as part of the attempt.
   const signIn = async (
     id: number,
-    tab: Window | null
+    tab: Window | null,
+    prepare?: () => Promise<unknown>
   ): Promise<Connection | null> => {
     const mine = ++generation;
     waiting.value = true;
     try {
       let url: string;
       try {
+        if (prepare) await prepare();
+        if (mine !== generation) {
+          tab?.close();
+          return null;
+        }
         url = await store.nextcloudLoginStart(id);
       } catch (e) {
         tab?.close();
@@ -74,7 +81,10 @@ export function useNextcloudLogin() {
         if (mine !== generation) return null;
         const status = await store.nextcloudLoginStatus(id);
         if (mine !== generation) return null;
-        if (status.state === 'done') return await store.test(id);
+        if (status.state === 'done') {
+          const conn = await store.test(id);
+          return mine === generation ? conn : null;
+        }
         if (status.state === 'failed') {
           throw new Error(status.error || 'The sign-in failed.');
         }

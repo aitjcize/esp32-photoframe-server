@@ -44,6 +44,36 @@ describe('useNextcloudLogin', () => {
     expect(nc.loginUrl.value).toBe('');
   });
 
+  it('resolves null when cancelled while the connection is verified', async () => {
+    mocks.nextcloudLoginStatus.mockResolvedValue({ state: 'done' });
+    let verified!: (c: any) => void;
+    mocks.test.mockReturnValue(new Promise((r) => (verified = r)));
+    const nc = useNextcloudLogin();
+    const p = nc.signIn(1, null);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(mocks.test).toHaveBeenCalled();
+    nc.cancel();
+    verified({ id: 1, connected: true });
+    await expect(p).resolves.toBeNull();
+  });
+
+  it('starts no flow when cancelled while preparing', async () => {
+    let prepared!: () => void;
+    const tab = { closed: false, location: { href: '' }, close: vi.fn() };
+    const nc = useNextcloudLogin();
+    const p = nc.signIn(
+      1,
+      tab as any,
+      () => new Promise<void>((r) => (prepared = r))
+    );
+    expect(nc.waiting.value).toBe(true);
+    nc.cancel();
+    prepared();
+    await expect(p).resolves.toBeNull();
+    expect(mocks.nextcloudLoginStart).not.toHaveBeenCalled();
+    expect(tab.close).toHaveBeenCalled();
+  });
+
   it('rejects with the server reason when the sign-in failed', async () => {
     mocks.nextcloudLoginStatus.mockResolvedValue({
       state: 'failed',

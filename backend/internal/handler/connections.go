@@ -405,35 +405,46 @@ func (h *ConnectionsHandler) Update(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if name := strings.TrimSpace(req.Name); name != "" {
-		conn.Name = name
-	}
-	if req.Enabled != nil {
-		conn.Enabled = *req.Enabled
-	}
-	before := conn
-	if req.Config != nil {
-		if err := applyConfig(&conn, req.Config); err != nil {
-			return respondError(c, http.StatusBadRequest, err.Error())
+	edit := func(conn *model.Connection) error {
+		if name := strings.TrimSpace(req.Name); name != "" {
+			conn.Name = name
 		}
-	}
-	if err := h.conns.Store().Update(&conn); err != nil {
-		return respondError(c, http.StatusInternalServerError, err.Error())
-	}
-	// A Synology session belongs to the account it was opened for: new
-	// credentials (another NAS, another account, a new password) must log
-	// in afresh rather than resume the old session. A rename or a sync
-	// option keeps it.
-	if conn.Source == model.SourceSynologyPhotos && synologyCredentialsChanged(before, conn) {
-		if err := h.conns.Store().SetState(conn.ID, "{}"); err != nil {
-			return respondError(c, http.StatusInternalServerError, err.Error())
+		if req.Enabled != nil {
+			conn.Enabled = *req.Enabled
 		}
+		if req.Config != nil {
+			if err := applyConfig(conn, req.Config); err != nil {
+				return &badRequest{err}
+			}
+		}
+		return nil
 	}
-	// Nextcloud credentials a URL change dropped are revoked on the old server.
+	var err error
 	if conn.Source == model.SourceNextcloudMemories {
-		if old := before.NextcloudConfig(); old.AppPassword != conn.NextcloudConfig().AppPassword {
-			service.RevokeNextcloudAppPassword(old)
+		// Serialized with the login flow, which writes the same row.
+		var svc *service.NextcloudService
+		if svc, err = h.conns.Nextcloud(conn.ID); err == nil {
+			conn, err = svc.Edit(edit)
 		}
+	} else {
+		before := conn
+		if err = edit(&conn); err == nil {
+			err = h.conns.Store().Update(&conn)
+		}
+		// A Synology session belongs to the account it was opened for: new
+		// credentials (another NAS, another account, a new password) must log
+		// in afresh rather than resume the old session. A rename or a sync
+		// option keeps it.
+		if err == nil && conn.Source == model.SourceSynologyPhotos && synologyCredentialsChanged(before, conn) {
+			err = h.conns.Store().SetState(conn.ID, "{}")
+		}
+	}
+	if err != nil {
+		var bad *badRequest
+		if errors.As(err, &bad) {
+			return respondError(c, http.StatusBadRequest, bad.Error())
+		}
+		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
 	h.conns.Updated(conn.ID)
 	fresh, err := h.conns.Store().Get(conn.ID)
@@ -442,6 +453,9 @@ func (h *ConnectionsHandler) Update(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, h.view(fresh))
 }
+
+// badRequest marks an edit the request itself got wrong.
+type badRequest struct{ error }
 
 // Delete removes a connection with its albums and photos.
 // DELETE /api/connections/:id

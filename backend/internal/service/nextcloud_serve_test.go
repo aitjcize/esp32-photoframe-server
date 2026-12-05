@@ -327,3 +327,29 @@ func TestNextcloudAlbumSurvivesARename(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "bob/Party", albums[0].ID)
 }
+
+// Edit writes the row and revokes credentials it drops.
+func TestNextcloudEdit(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, _, _ := nextcloudManaged(t, f.srv.URL)
+	c, err := svc.Edit(func(c *model.Connection) error { c.Name = "Family"; return nil })
+	require.NoError(t, err)
+	assert.Equal(t, "Family", c.Name)
+	assert.Zero(t, f.revoked.Load())
+
+	_, err = svc.Edit(func(c *model.Connection) error { return errors.New("bad edit") })
+	assert.ErrorContains(t, err, "bad edit")
+
+	_, err = svc.Edit(func(c *model.Connection) error {
+		cfg := c.NextcloudConfig()
+		cfg.URL, cfg.Username, cfg.AppPassword = "http://elsewhere", "", ""
+		return c.EncodeConfig(cfg)
+	})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return f.revoked.Load() == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "secret", f.revokedPw.Load())
+
+	gone := NewNextcloudService(svc.db, svc.conns, 4242)
+	_, err = gone.Edit(func(*model.Connection) error { return nil })
+	assert.Error(t, err)
+}

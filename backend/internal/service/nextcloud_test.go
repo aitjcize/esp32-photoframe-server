@@ -457,3 +457,37 @@ func TestNextcloudBeginLoginErrors(t *testing.T) {
 	assert.Error(t, err)
 	assert.Equal(t, NextcloudLoginIdle, svc.LoginStatus().State)
 }
+
+// Signing out cancels a sign-in still waiting, which would sign back in.
+func TestNextcloudLogoutCancelsAPendingFlow(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	srv := loginFake(t, nil, block, nil)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = &http.Client{Timeout: time.Minute}
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	require.NoError(t, svc.Logout())
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
+		2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, svc.LoginStatus().Error, "cancelled")
+}
+
+// Signing out while a sign-in is still starting voids it.
+func TestNextcloudLogoutDuringStartVoidsTheFlow(t *testing.T) {
+	var svc *NextcloudService
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/index.php/login/v2" {
+			require.NoError(t, svc.Logout())
+			_, _ = w.Write([]byte(`{"poll":{"token":"tok"},"login":"https://nc/flow"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	svc = loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+	_, err := svc.BeginLogin(context.Background())
+	assert.ErrorContains(t, err, "cancelled")
+	assert.Equal(t, NextcloudLoginIdle, svc.LoginStatus().State)
+}

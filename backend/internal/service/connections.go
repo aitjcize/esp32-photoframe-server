@@ -320,6 +320,12 @@ func (m *ConnectionManager) Delete(id uint) error {
 			return err
 		}
 	}
+	// Stopped, the service stores no more credentials: revoke what is there now.
+	if row.Source == model.SourceNextcloudMemories {
+		if cur, err := m.store.Get(id); err == nil {
+			row = cur
+		}
+	}
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}

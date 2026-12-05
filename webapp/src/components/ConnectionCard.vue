@@ -455,11 +455,12 @@ const signInNextcloud = async () => {
   // Opened before anything is awaited, or the browser blocks it.
   const tab = nc.openTab();
   try {
-    await store.update(props.connection.id, {
-      config: { url: form.url },
-      enabled: true,
-    });
-    const conn = await nc.signIn(props.connection.id, tab);
+    const conn = await nc.signIn(props.connection.id, tab, () =>
+      store.update(props.connection.id, {
+        config: { url: form.url },
+        enabled: true,
+      })
+    );
     if (!conn) return; // cancelled
     editingCredentials.value = false;
     resetForm();
