@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/jpeg"
@@ -353,4 +354,33 @@ func TestNextcloudEdit(t *testing.T) {
 	gone := NewNextcloudService(svc.db, svc.conns, 4242)
 	_, err = gone.Edit(func(*model.Connection) error { return nil })
 	assert.Error(t, err)
+}
+
+// A frame on "any connection" is served only from signed-in connections.
+func TestNextcloudSourceSkipsSignedOutConnections(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, db, conn, m := nextcloudManaged(t, f.srv.URL)
+	stubConverter(t, false)
+	f.decodable.Store(ncJPEG(t, 120, 80))
+	require.NoError(t, svc.SetSyncAlbums([]string{"1"}, false, false, false))
+	require.NoError(t, svc.ImportPhotos())
+
+	out := mkConnection(t, db, model.SourceNextcloudMemories, "Old", model.NextcloudConfig{URL: "http://127.0.0.1:1"})
+	for i := 0; i < 20; i++ {
+		require.NoError(t, db.Create(&model.Image{Source: model.SourceNextcloudMemories, ConnectionID: &out.ID,
+			ExternalID: fmt.Sprint(100 + i), Orientation: "landscape"}).Error)
+	}
+	dev := model.Device{Name: "F", Width: 64, Height: 40, Source: model.SourceNextcloudMemories}
+	require.NoError(t, db.Create(&dev).Error)
+	src := NewNextcloudSource(db, m)
+	for i := 0; i < 5; i++ {
+		resp, err := src.Fetch(&imagesource.Request{Device: &dev, Source: model.SourceNextcloudMemories, Width: 64, Height: 40, NativeWidth: 64, NativeHeight: 40})
+		require.NoError(t, err)
+		var img model.Image
+		require.NoError(t, db.First(&img, resp.ImageIDs[0]).Error)
+		assert.Equal(t, conn.ID, *img.ConnectionID)
+	}
+	resp, err := src.Fetch(&imagesource.Request{Source: model.SourceNextcloudMemories, Width: 64, Height: 40, NativeWidth: 64, NativeHeight: 40})
+	require.NoError(t, err, "without a device too")
+	require.Len(t, resp.ImageIDs, 1)
 }

@@ -28,7 +28,17 @@ func (s *nextcloudSource) Name() string { return model.SourceNextcloudMemories }
 
 func (s *nextcloudSource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
 	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(s.db, model.SourceNextcloudMemories, req.Device, orientation, exclude)
+		dev := req.Device
+		if dev != nil && dev.ImageConnectionID != nil {
+			return PickRandomDBPhotoForDevice(s.db, model.SourceNextcloudMemories, dev, orientation, exclude)
+		}
+		// From any connection: only signed-in ones, whose photos can be downloaded.
+		var albumIDs []uint
+		if dev != nil {
+			albumIDs = DeviceAlbumIDs(s.db, dev.ID, model.SourceNextcloudMemories)
+		}
+		pool := s.db.Where("images.connection_id IN ?", signedInNextcloud(s.db))
+		return pickRandomDBPhoto(pool, model.SourceNextcloudMemories, orientation, albumIDs, exclude)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		svc, err := s.conns.NextcloudForImage(item)
@@ -43,4 +53,17 @@ func (s *nextcloudSource) Fetch(req *imagesource.Request) (*imagesource.Response
 		return img, err
 	}
 	return RunDBPhotoFlow(req, s.db, pick, load)
+}
+
+// signedInNextcloud lists the Nextcloud connections that have credentials.
+func signedInNextcloud(db *gorm.DB) []uint {
+	var rows []model.Connection
+	db.Where("source = ?", model.SourceNextcloudMemories).Find(&rows)
+	ids := []uint{}
+	for _, c := range rows {
+		if cfg := c.NextcloudConfig(); cfg.Username != "" && cfg.AppPassword != "" {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
 }
