@@ -1,6 +1,8 @@
 package nextcloud
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +44,7 @@ func TestStartAndPollLogin(t *testing.T) {
 	defer srv.Close()
 	hc := &http.Client{Timeout: 5 * time.Second}
 
-	flow, err := StartLogin(hc, srv.URL+"/")
+	flow, err := StartLogin(context.Background(), hc, srv.URL+"/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +52,12 @@ func TestStartAndPollLogin(t *testing.T) {
 		t.Fatalf("flow = %+v", flow)
 	}
 
-	creds, err := PollLogin(hc, srv.URL, flow.Token)
+	creds, err := PollLogin(context.Background(), hc, srv.URL, flow.Token)
 	if err != nil || creds != nil {
 		t.Fatalf("pending poll: creds=%v err=%v", creds, err)
 	}
 	granted = true
-	creds, err = PollLogin(hc, srv.URL, flow.Token)
+	creds, err = PollLogin(context.Background(), hc, srv.URL, flow.Token)
 	if err != nil || creds == nil || creds.LoginName != "alice" || creds.AppPassword != "generated" {
 		t.Fatalf("granted poll: creds=%+v err=%v", creds, err)
 	}
@@ -66,7 +68,7 @@ func TestStartLoginRejectsNonNextcloud(t *testing.T) {
 		_, _ = w.Write([]byte("<html>not nextcloud</html>"))
 	}))
 	defer srv.Close()
-	if _, err := StartLogin(&http.Client{}, srv.URL); err == nil {
+	if _, err := StartLogin(context.Background(), &http.Client{}, srv.URL); err == nil {
 		t.Fatal("expected an error for a non-Nextcloud response")
 	}
 }
@@ -92,7 +94,7 @@ func TestStartLoginRejectsANonHTTPLoginURL(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, `{"poll":{"token":"t"},"login":%q}`, login)
 		}))
-		if _, err := StartLogin(&http.Client{}, srv.URL); err == nil {
+		if _, err := StartLogin(context.Background(), &http.Client{}, srv.URL); err == nil {
 			t.Errorf("%q accepted", login)
 		}
 		srv.Close()
@@ -104,13 +106,57 @@ func TestStartLoginErrors(t *testing.T) {
 		http.Error(w, "maintenance", http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	if _, err := StartLogin(&http.Client{}, srv.URL); err == nil || !strings.Contains(err.Error(), "maintenance") {
+	if _, err := StartLogin(context.Background(), &http.Client{}, srv.URL); err == nil || !strings.Contains(err.Error(), "maintenance") {
 		t.Errorf("503: %v", err)
 	}
-	if _, err := StartLogin(&http.Client{}, "http://127.0.0.1:1"); err == nil {
+	if _, err := StartLogin(context.Background(), &http.Client{}, "http://127.0.0.1:1"); err == nil {
 		t.Error("unreachable: no error")
 	}
-	if _, err := StartLogin(&http.Client{}, "://bad"); err == nil {
+	if _, err := StartLogin(context.Background(), &http.Client{}, "://bad"); err == nil {
 		t.Error("bad URL: no error")
+	}
+}
+
+// A cancelled poll returns at once instead of waiting for the server.
+func TestPollLoginHonorsCancellation(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := PollLogin(ctx, &http.Client{Timeout: time.Minute}, srv.URL, "tok")
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the poll ignored cancellation")
+	}
+}
+
+func TestPollLoginErrors(t *testing.T) {
+	body := ""
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{{http.StatusInternalServerError, "oops"}, {http.StatusOK, "not json"}, {http.StatusOK, `{"loginName":"alice"}`}} {
+		status, body = tc.status, tc.body
+		if creds, err := PollLogin(context.Background(), srv.Client(), srv.URL, "t"); err == nil {
+			t.Errorf("%d %q: creds %+v, no error", tc.status, tc.body, creds)
+		}
 	}
 }

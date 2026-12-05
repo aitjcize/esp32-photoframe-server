@@ -1,7 +1,10 @@
 package service
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -154,7 +157,7 @@ func TestNextcloudLoginFlowStoresCredentials(t *testing.T) {
 	svc.loginPoll = 5 * time.Millisecond
 
 	assert.Equal(t, NextcloudLoginIdle, svc.LoginStatus().State)
-	url, err := svc.BeginLogin()
+	url, err := svc.BeginLogin(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "https://nc/login/v2/flow/1", url)
 
@@ -191,7 +194,7 @@ func TestNextcloudLoginFlowExpires(t *testing.T) {
 	svc.loginPoll = 5 * time.Millisecond
 	svc.loginDeadline = 50 * time.Millisecond
 
-	_, err := svc.BeginLogin()
+	_, err := svc.BeginLogin(context.Background())
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
 		2*time.Second, 5*time.Millisecond)
@@ -206,4 +209,135 @@ func TestNextcloudAutoSyncGate(t *testing.T) {
 	assert.False(t, svc.isAutoSyncConfigured(), "nothing picked yet")
 	mkConnAlbum(t, svc.db, c, model.VirtualMemories, model.AlbumKindVirtual, true)
 	assert.True(t, svc.isAutoSyncConfigured())
+}
+
+// loginFake answers the login flow: grant decides whether a poll hands
+// over credentials, and block holds polls until the test ends.
+func loginFake(t *testing.T, grant func() bool, block chan struct{}) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php/login/v2":
+			_, _ = w.Write([]byte(`{"poll":{"token":"tok"},"login":"https://nc/flow"}`))
+		case "/index.php/login/v2/poll":
+			if block != nil {
+				select {
+				case <-block:
+				case <-r.Context().Done():
+				}
+			}
+			if grant == nil || !grant() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(`{"loginName":"alice","appPassword":"late"}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func loginService(t *testing.T, url string) *NextcloudService {
+	t.Helper()
+	db := setupAlbumDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Connection{}))
+	c := mkConnection(t, db, model.SourceNextcloudMemories, "Nextcloud", model.NextcloudConfig{URL: url})
+	svc := NewNextcloudService(db, NewConnectionStore(db), c.ID)
+	svc.loginPoll = 5 * time.Millisecond
+	return svc
+}
+
+func storedAppPassword(t *testing.T, svc *NextcloudService) string {
+	t.Helper()
+	_, cfg, err := svc.config()
+	require.NoError(t, err)
+	return cfg.AppPassword
+}
+
+// Stop aborts a poll in flight rather than waiting for its HTTP timeout.
+func TestNextcloudStopAbortsAPollInFlight(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	srv := loginFake(t, nil, block)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = &http.Client{Timeout: time.Minute}
+
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	time.Sleep(30 * time.Millisecond) // a poll is now waiting on the server
+	svc.Stop()
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
+		2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, svc.LoginStatus().Error, "cancelled")
+}
+
+// cancelAfterPoll fetches a poll's answer in full, then runs cancel before
+// handing it over: the credentials arrive after the flow was cancelled.
+type cancelAfterPoll struct {
+	base   http.RoundTripper
+	cancel func()
+}
+
+func (c *cancelAfterPoll) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.base.RoundTrip(r)
+	if err != nil || r.URL.Path != "/index.php/login/v2/poll" || resp.StatusCode != http.StatusOK {
+		return resp, err
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	c.cancel()
+	return resp, nil
+}
+
+// Credentials that arrive after the flow was cancelled are not stored.
+func TestNextcloudCancelledFlowStoresNothing(t *testing.T) {
+	srv := loginFake(t, func() bool { return true }, nil)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = &http.Client{Transport: &cancelAfterPoll{base: http.DefaultTransport, cancel: svc.Stop}}
+
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
+		2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, svc.LoginStatus().Error, "cancelled")
+	assert.Empty(t, storedAppPassword(t, svc))
+}
+
+// A new sign-in replaces the earlier one.
+func TestNextcloudBeginLoginAgainReplacesTheFirstFlow(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	srv := loginFake(t, nil, block)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = &http.Client{Timeout: time.Minute}
+
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	svc.mu.Lock()
+	first := svc.login
+	svc.mu.Unlock()
+	_, err = svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	svc.mu.Lock()
+	assert.NotSame(t, first, svc.login)
+	svc.mu.Unlock()
+	assert.Equal(t, NextcloudLoginPending, svc.LoginStatus().State, "the new flow waits")
+	svc.Stop()
+}
+
+func TestNextcloudBeginLoginErrors(t *testing.T) {
+	svc := loginService(t, "")
+	_, err := svc.BeginLogin(context.Background())
+	assert.ErrorContains(t, err, "enter the Nextcloud URL")
+
+	svc = loginService(t, "http://127.0.0.1:1")
+	_, err = svc.BeginLogin(context.Background())
+	assert.Error(t, err)
+	assert.Equal(t, NextcloudLoginIdle, svc.LoginStatus().State)
 }

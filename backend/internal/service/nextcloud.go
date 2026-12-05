@@ -30,6 +30,9 @@ type NextcloudService struct {
 
 	// The Login Flow v2 sign-in in progress or last finished (guarded by mu).
 	login *nextcloudLogin
+	// Held while a flow is cancelled or stores its credentials, so none are
+	// stored after a cancel returns. Taken before mu.
+	credMu sync.Mutex
 	// For tests: the login flow's HTTP client and poll cadence.
 	loginHTTP     *http.Client
 	loginPoll     time.Duration
@@ -80,11 +83,13 @@ func (s *NextcloudService) StartAutoSync() { s.autoSync.Start() }
 // Stop ends the auto-sync loop and any sign-in in progress; used when the
 // connection is deleted.
 func (s *NextcloudService) Stop() {
+	s.credMu.Lock()
 	s.mu.Lock()
 	if s.login != nil && s.login.cancel != nil {
 		s.login.cancel()
 	}
 	s.mu.Unlock()
+	s.credMu.Unlock()
 	s.autoSync.Stop()
 }
 
@@ -92,7 +97,7 @@ func (s *NextcloudService) Stop() {
 // and returns the page the user signs in on. A background poll stores the
 // user name and the app password Nextcloud creates once access is granted.
 // Starting again abandons an earlier flow.
-func (s *NextcloudService) BeginLogin() (string, error) {
+func (s *NextcloudService) BeginLogin(ctx context.Context) (string, error) {
 	_, cfg, err := s.config()
 	if err != nil {
 		return "", err
@@ -104,21 +109,23 @@ func (s *NextcloudService) BeginLogin() (string, error) {
 	if hc == nil {
 		hc = nextcloud.NewLoginHTTPClient()
 	}
-	flow, err := nextcloud.StartLogin(hc, cfg.URL)
+	flow, err := nextcloud.StartLogin(ctx, hc, cfg.URL)
 	if err != nil {
 		return "", err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.loginDeadline)
+	pollCtx, cancel := context.WithTimeout(context.Background(), s.loginDeadline)
 	l := &nextcloudLogin{state: NextcloudLoginPending, loginURL: flow.LoginURL, cancel: cancel}
+	s.credMu.Lock()
 	s.mu.Lock()
 	if s.login != nil && s.login.cancel != nil {
 		s.login.cancel()
 	}
 	s.login = l
 	s.mu.Unlock()
+	s.credMu.Unlock()
 
-	go s.pollLogin(ctx, hc, cfg.URL, flow.Token, l)
+	go s.pollLogin(pollCtx, hc, cfg.URL, flow.Token, l)
 	return flow.LoginURL, nil
 }
 
@@ -147,18 +154,33 @@ func (s *NextcloudService) pollLogin(ctx context.Context, hc *http.Client, baseU
 			return
 		case <-ticker.C:
 		}
-		creds, err := nextcloud.PollLogin(hc, baseURL, token)
+		creds, err := nextcloud.PollLogin(ctx, hc, baseURL, token)
 		if err != nil {
 			// Transient (network, proxy): keep polling until the deadline.
-			lastErr = err
+			if ctx.Err() == nil {
+				lastErr = err
+			}
 			continue
 		}
 		if creds == nil {
 			continue
 		}
-		if err := s.storeCredentials(baseURL, creds); err != nil {
-			finish(NextcloudLoginFailed, "could not save the credentials: "+err.Error())
+		s.credMu.Lock()
+		if ctx.Err() != nil {
+			// Cancelled (a new sign-in, or the connection is going) meanwhile
+			err = ctx.Err()
 		} else {
+			err = s.storeCredentials(baseURL, creds)
+		}
+		s.credMu.Unlock()
+		switch {
+		case errors.Is(err, context.Canceled):
+			finish(NextcloudLoginFailed, "the sign-in was cancelled")
+		case errors.Is(err, context.DeadlineExceeded):
+			finish(NextcloudLoginFailed, "the sign-in expired; start it again")
+		case err != nil:
+			finish(NextcloudLoginFailed, "could not save the credentials: "+err.Error())
+		default:
 			finish(NextcloudLoginDone, "")
 		}
 		l.cancel()

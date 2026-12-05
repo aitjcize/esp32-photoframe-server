@@ -680,7 +680,7 @@ func (h *ConnectionsHandler) NextcloudLogin(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	url, err := svc.BeginLogin()
+	url, err := svc.BeginLogin(c.Request().Context())
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, err.Error())
 	}

@@ -1,6 +1,7 @@
 package nextcloud
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,8 +39,8 @@ func NewLoginHTTPClient() *http.Client {
 	return &http.Client{Timeout: 30 * time.Second, Transport: mdns.NewTransport()}
 }
 
-func postForm(hc *http.Client, target string, form url.Values) (*http.Response, error) {
-	req, err := http.NewRequest("POST", target, strings.NewReader(form.Encode()))
+func postForm(ctx context.Context, hc *http.Client, target string, form url.Values) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "POST", target, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -50,9 +51,9 @@ func postForm(hc *http.Client, target string, form url.Values) (*http.Response, 
 }
 
 // StartLogin begins Login Flow v2 on the Nextcloud at baseURL.
-func StartLogin(hc *http.Client, baseURL string) (*LoginFlow, error) {
+func StartLogin(ctx context.Context, hc *http.Client, baseURL string) (*LoginFlow, error) {
 	base := strings.TrimSuffix(baseURL, "/")
-	resp, err := postForm(hc, base+"/index.php/login/v2", nil)
+	resp, err := postForm(ctx, hc, base+"/index.php/login/v2", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -85,9 +86,9 @@ func StartLogin(hc *http.Client, baseURL string) (*LoginFlow, error) {
 // (and no error) while the flow is still pending. The poll goes to baseURL
 // rather than the endpoint Nextcloud names, which a reverse proxy can leave
 // pointing at an address this server cannot reach.
-func PollLogin(hc *http.Client, baseURL, token string) (*Credentials, error) {
+func PollLogin(ctx context.Context, hc *http.Client, baseURL, token string) (*Credentials, error) {
 	base := strings.TrimSuffix(baseURL, "/")
-	resp, err := postForm(hc, base+"/index.php/login/v2/poll", url.Values{"token": {token}})
+	resp, err := postForm(ctx, hc, base+"/index.php/login/v2/poll", url.Values{"token": {token}})
 	if err != nil {
 		return nil, err
 	}
