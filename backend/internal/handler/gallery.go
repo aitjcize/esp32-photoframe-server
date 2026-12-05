@@ -356,6 +356,11 @@ func decodeImageDimensions(path string) (int, int, string) {
 	return cfg.Width, cfg.Height, orientation
 }
 
+// thumbnailImageTypes are the sniffed types a proxied thumbnail may have.
+var thumbnailImageTypes = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true,
+}
+
 // GetThumbnail serves the thumbnail for a photo.
 // If it's a local/google photo, it serves/generates from disk.
 // If it's a Synology photo, it proxies from Synology API.
@@ -421,8 +426,14 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 			fmt.Printf("Failed to fetch nextcloud thumbnail (file=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch nextcloud thumbnail")
 		}
-		// Nextcloud previews may be JPEG or WebP; let the browser sniff.
-		c.Response().Header().Set("Content-Type", http.DetectContentType(thumbBytes))
+		// Served from the dashboard's origin: only an image, never what a
+		// server (or a proxy's error page) answered instead.
+		ctype := http.DetectContentType(thumbBytes)
+		if !thumbnailImageTypes[ctype] {
+			return respondError(c, http.StatusBadGateway, "nextcloud returned a non-image thumbnail")
+		}
+		c.Response().Header().Set("Content-Type", ctype)
+		c.Response().Header().Set("X-Content-Type-Options", "nosniff")
 		c.Response().Header().Set("Cache-Control", "public, max-age=86400")
 		_, err = c.Response().Write(thumbBytes)
 		return err

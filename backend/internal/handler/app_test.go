@@ -85,6 +85,7 @@ func newTestApp(t *testing.T) *testApp {
 	sources := imagesource.NewRegistry()
 	sources.Register(service.NewGallerySource(database, dataDir))
 	sources.Register(service.NewImmichSource(database, conns))
+	sources.Register(service.NewNextcloudSource(database, conns))
 	sources.Register(service.NewGooglePhotosSource(database, dataDir))
 	sources.Register(service.NewSynologyPhotosSource(database, conns))
 	sources.Register(service.NewTopicSourcePlugin(database, model.SourceUnsplash))
