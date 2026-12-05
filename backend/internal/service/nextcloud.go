@@ -421,7 +421,7 @@ func (s *NextcloudService) fetchPhotos(client *nextcloud.Client, album model.Alb
 			return client.GetPhotos(nextcloud.Filter{Favorites: true})
 		case model.VirtualMemories:
 			_, cfg, _ := s.config()
-			return client.GetOnThisDay(cfg.MemoryMode == ImmichMemoryModeLatest, time.Now())
+			return client.GetOnThisDay(cfg.MemoryMode == MemoryModeLatest, time.Now())
 		default:
 			return nil, fmt.Errorf("unknown virtual album: %q", album.ExternalID)
 		}

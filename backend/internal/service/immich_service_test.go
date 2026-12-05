@@ -156,7 +156,7 @@ func TestImmichServiceMemoriesHonorTheMemoryMode(t *testing.T) {
 		want []string
 	}{
 		{"", []string{"mem19", "mem23"}},
-		{ImmichMemoryModeLatest, []string{"mem23"}},
+		{MemoryModeLatest, []string{"mem23"}},
 	}
 	for _, tc := range cases {
 		t.Run("mode "+tc.mode, func(t *testing.T) {
@@ -276,5 +276,5 @@ func TestImmichAutoSyncConfig(t *testing.T) {
 	assert.True(t, on)
 	assert.Equal(t, 15*time.Minute, every)
 	assert.False(t, svc.isAutoSyncConfigured(), "nothing selected yet")
-	assert.Equal(t, ImmichMemoryModeAll, svc.immichMemoryMode())
+	assert.Equal(t, MemoryModeAll, svc.immichMemoryMode())
 }

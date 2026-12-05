@@ -73,19 +73,13 @@ func (s *ImmichService) config() (model.Connection, model.ImmichConfig, error) {
 	return c, c.ImmichConfig(), nil
 }
 
-// Immich memory modes — how the "memories" source picks lanes. See issue #32.
-const (
-	ImmichMemoryModeAll    = "all"    // flatten all "on this day" lanes across years (default)
-	ImmichMemoryModeLatest = "latest" // only the most recent year's lane
-)
-
 // immichMemoryMode returns the configured memories lane selection, defaulting
 // to all (every year flattened into one pool).
 func (s *ImmichService) immichMemoryMode() string {
-	if _, cfg, err := s.config(); err == nil && cfg.MemoryMode == ImmichMemoryModeLatest {
-		return ImmichMemoryModeLatest
+	if _, cfg, err := s.config(); err == nil && cfg.MemoryMode == MemoryModeLatest {
+		return MemoryModeLatest
 	}
-	return ImmichMemoryModeAll
+	return MemoryModeAll
 }
 
 func (s *ImmichService) isAutoSyncConfigured() bool {
@@ -260,7 +254,7 @@ func (s *ImmichService) fetchAssetsForAlbum(client *immich.Client, album model.A
 			t := true
 			return client.SearchAssets(immich.SearchMetadataRequest{IsFavorite: &t})
 		case model.ImmichVirtualMemories:
-			return client.GetMemoryAssets(s.immichMemoryMode() == ImmichMemoryModeLatest)
+			return client.GetMemoryAssets(s.immichMemoryMode() == MemoryModeLatest)
 		default:
 			return nil, fmt.Errorf("unknown virtual album: %q", album.ExternalID)
 		}

@@ -194,8 +194,8 @@ func applyConfig(c *model.Connection, in map[string]any) error {
 			return errSecretForNewServer("API key")
 		}
 		if v, ok := str(in, "memory_mode"); ok {
-			if v != service.ImmichMemoryModeLatest {
-				v = service.ImmichMemoryModeAll
+			if v != service.MemoryModeLatest {
+				v = service.MemoryModeAll
 			}
 			cfg.MemoryMode = v
 		}
@@ -221,8 +221,8 @@ func applyConfig(c *model.Connection, in map[string]any) error {
 			}
 		}
 		if v, ok := str(in, "memory_mode"); ok {
-			if v != service.ImmichMemoryModeLatest {
-				v = service.ImmichMemoryModeAll
+			if v != service.MemoryModeLatest {
+				v = service.MemoryModeAll
 			}
 			cfg.MemoryMode = v
 		}

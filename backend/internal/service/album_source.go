@@ -283,6 +283,13 @@ func refuseIfAlbumsUsed(tx *gorm.DB, going []model.Album) error {
 	return &InUseError{What: "the album " + strings.Join(used, ", "), Devices: users}
 }
 
+// Memory modes: which years an "on this day" collection (Immich Memories,
+// Nextcloud On This Day) draws from. See issue #32.
+const (
+	MemoryModeAll    = "all"    // every past year flattened into one pool (default)
+	MemoryModeLatest = "latest" // only the most recent year
+)
+
 // VirtualSelection says which library-wide collections of a source (Immich,
 // Nextcloud Memories) are picked alongside its real albums.
 type VirtualSelection struct {
