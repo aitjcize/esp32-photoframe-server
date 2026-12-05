@@ -117,7 +117,7 @@ func TestGetTodayEventsQueriesTodayAndFiltersPast(t *testing.T) {
 	assert.Equal(t, ts(today.Add(24*time.Hour)), gotQuery["timeMax"])
 	assert.Equal(t, "true", gotQuery["singleEvents"])
 	assert.Equal(t, "startTime", gotQuery["orderBy"])
-	assert.Equal(t, "10", gotQuery["maxResults"])
+	assert.Equal(t, "50", gotQuery["maxResults"], "room for the ten events a frame can show after ended ones")
 
 	var names []string
 	for _, ev := range events {

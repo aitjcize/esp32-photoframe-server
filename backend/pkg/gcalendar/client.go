@@ -117,7 +117,7 @@ func (c *Client) GetTodayEvents(httpClient *http.Client, calendarID string, time
 	params.Set("timeMax", endOfDay.Format(time.RFC3339))
 	params.Set("singleEvents", "true")
 	params.Set("orderBy", "startTime")
-	params.Set("maxResults", "10")
+	params.Set("maxResults", "50") // ended events count against this too
 
 	apiURL := fmt.Sprintf("%s/calendars/%s/events?%s", apiBase, url.PathEscape(calendarID), params.Encode())
 
