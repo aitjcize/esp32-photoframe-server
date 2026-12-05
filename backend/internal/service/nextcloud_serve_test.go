@@ -196,6 +196,7 @@ func TestNextcloudSourceServesASyncedPhoto(t *testing.T) {
 	require.Len(t, resp.ImageIDs, 1)
 	assert.Equal(t, image.Rect(0, 0, 120, 80), resp.Image.Bounds())
 	require.NotNil(t, resp.PhotoTakenAt)
+	assert.True(t, resp.PhotoDateLocal, "shown as the local date it is")
 
 	// A decompression bomb is refused rather than decoded.
 	f.decodable.Store(pngBomb())

@@ -522,12 +522,13 @@ func (s *NextcloudService) FetchAlbumAssets(album model.Album) ([]RemoteAsset, e
 		}
 		seen[p.FileID] = true
 		out = append(out, RemoteAsset{
-			ExternalID:   strconv.FormatInt(p.FileID, 10),
-			FilePath:     p.Basename,
-			Width:        p.W,
-			Height:       p.H,
-			Orientation:  determineOrientation(p.W, p.H, ""),
-			PhotoTakenAt: p.TakenAt(),
+			ExternalID:     strconv.FormatInt(p.FileID, 10),
+			FilePath:       p.Basename,
+			Width:          p.W,
+			Height:         p.H,
+			Orientation:    determineOrientation(p.W, p.H, ""),
+			PhotoTakenAt:   p.TakenAt(),
+			PhotoDateLocal: true,
 		})
 	}
 	return out, nil

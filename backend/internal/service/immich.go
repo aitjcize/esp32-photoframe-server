@@ -215,17 +215,19 @@ func (s *ImmichService) FetchAlbumAssets(album model.Album) ([]RemoteAsset, erro
 			continue
 		}
 		w, h := a.ExifInfo.ExifImageWidth, a.ExifInfo.ExifImageHeight
-		photoDate := parseImmichDate(a.ExifInfo.DateTimeOriginal)
+		photoDate, local := parseImmichDate(a.ExifInfo.DateTimeOriginal), false
 		if photoDate == nil {
-			photoDate = parseImmichDate(a.LocalDateTime)
+			// localDateTime is the local wall clock, marked Z
+			photoDate, local = parseImmichDate(a.LocalDateTime), true
 		}
 		out = append(out, RemoteAsset{
-			ExternalID:   a.ID,
-			FilePath:     a.OriginalFileName,
-			Width:        w,
-			Height:       h,
-			Orientation:  determineOrientation(w, h, a.ExifInfo.Orientation),
-			PhotoTakenAt: photoDate,
+			ExternalID:     a.ID,
+			FilePath:       a.OriginalFileName,
+			Width:          w,
+			Height:         h,
+			Orientation:    determineOrientation(w, h, a.ExifInfo.Orientation),
+			PhotoTakenAt:   photoDate,
+			PhotoDateLocal: photoDate != nil && local,
 		})
 	}
 	return out, nil

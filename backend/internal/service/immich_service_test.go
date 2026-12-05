@@ -130,10 +130,12 @@ func TestImmichServiceListsAndImportsSelectedAlbums(t *testing.T) {
 	assert.Equal(t, "portrait", a1.Orientation)
 	require.NotNil(t, a1.PhotoTakenAt)
 	assert.Equal(t, 2021, a1.PhotoTakenAt.Year(), "EXIF date wins over the local date")
+	assert.False(t, a1.PhotoDateLocal, "an EXIF date is an instant, converted to the frame's timezone")
 	var a2 model.Image
 	require.NoError(t, db.Where("external_id = ?", "a2").First(&a2).Error)
 	require.NotNil(t, a2.PhotoTakenAt)
 	assert.Equal(t, 2020, a2.PhotoTakenAt.Year(), "falls back to the local date")
+	assert.True(t, a2.PhotoDateLocal, "the local date is shown as is")
 
 	count, err := svc.GetPhotoCount()
 	require.NoError(t, err)

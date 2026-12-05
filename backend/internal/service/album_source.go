@@ -25,6 +25,8 @@ type RemoteAsset struct {
 	Orientation  string // "landscape"|"portrait"|"auto"; if "" the engine derives it from w/h
 	ThumbnailKey string // optional (synology cache key)
 	PhotoTakenAt *time.Time
+	// PhotoDateLocal: PhotoTakenAt is a local wall-clock time (model.Image).
+	PhotoDateLocal bool
 }
 
 // RemoteAlbum is a source album (or, for search-topic sources, a topic) to sync.
@@ -179,18 +181,19 @@ func upsertAlbumAssets(db *gorm.DB, sc sourceScope, albumID uint, assets []Remot
 				orientation = determineOrientation(a.Width, a.Height, "")
 			}
 			img := model.Image{
-				Source:       sc.Source,
-				ConnectionID: sc.connectionRef(),
-				ExternalID:   a.ExternalID,
-				FilePath:     a.FilePath,
-				Caption:      a.Caption,
-				Width:        a.Width,
-				Height:       a.Height,
-				Orientation:  orientation,
-				ThumbnailKey: a.ThumbnailKey,
-				PhotoTakenAt: a.PhotoTakenAt,
-				CreatedAt:    time.Now(),
-				Status:       "pending",
+				Source:         sc.Source,
+				ConnectionID:   sc.connectionRef(),
+				ExternalID:     a.ExternalID,
+				FilePath:       a.FilePath,
+				Caption:        a.Caption,
+				Width:          a.Width,
+				Height:         a.Height,
+				Orientation:    orientation,
+				ThumbnailKey:   a.ThumbnailKey,
+				PhotoTakenAt:   a.PhotoTakenAt,
+				PhotoDateLocal: a.PhotoDateLocal,
+				CreatedAt:      time.Now(),
+				Status:         "pending",
 			}
 			if e := tx.Create(&img).Error; e != nil {
 				return e

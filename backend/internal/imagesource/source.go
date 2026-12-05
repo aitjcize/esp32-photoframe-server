@@ -65,6 +65,9 @@ type Response struct {
 	// surfaced so the handler can render the photo-date overlay. Nil for
 	// sources where it doesn't apply.
 	PhotoTakenAt *time.Time
+	// PhotoDateLocal: PhotoTakenAt is a local wall-clock time, not converted
+	// to the frame's timezone.
+	PhotoDateLocal bool
 }
 
 // Source is the plugin interface every image source implements. Each Source

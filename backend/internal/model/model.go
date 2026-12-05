@@ -49,11 +49,14 @@ type Image struct {
 	// account, ...) this asset was synced from. Nil for sources that have no
 	// connections (gallery uploads, Google Photos, topic sources). With it,
 	// the same external id can exist once per connection.
-	ConnectionID *uint          `gorm:"index" json:"connection_id"`
-	ThumbnailKey string         `json:"thumbnail_key"`  // Cache key for Synology
-	PhotoTakenAt *time.Time     `json:"photo_taken_at"` // Original photo creation/taken date
-	CreatedAt    time.Time      `json:"created_at"`
-	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
+	ConnectionID *uint      `gorm:"index" json:"connection_id"`
+	ThumbnailKey string     `json:"thumbnail_key"`  // Cache key for Synology
+	PhotoTakenAt *time.Time `json:"photo_taken_at"` // Original photo creation/taken date
+	// PhotoDateLocal: PhotoTakenAt holds the local wall clock in UTC fields,
+	// shown as is rather than converted to the frame's timezone.
+	PhotoDateLocal bool           `gorm:"not null;default:false" json:"photo_date_local"`
+	CreatedAt      time.Time      `json:"created_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
 type Device struct {

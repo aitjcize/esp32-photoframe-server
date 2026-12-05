@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -288,18 +287,17 @@ func TestNextcloudConnectionEndToEnd(t *testing.T) {
 		return decodeJSON[map[string]any](t, rec)["running"] == false
 	}, "the sync finishes")
 
-	// Dated by its day: 2022-01-08 wherever the frame is.
+	// Dated by its day, a local date shown as is wherever the frame is.
 	var img model.Image
 	require.NoError(t, a.db.Where("source = ? AND external_id = ?", model.SourceNextcloudMemories, "11").First(&img).Error)
 	require.NotNil(t, img.PhotoTakenAt)
-	ny, err := time.LoadLocation("America/New_York")
-	require.NoError(t, err)
-	assert.Equal(t, "2022-01-08", img.PhotoTakenAt.In(ny).Format("2006-01-02"))
+	assert.Equal(t, "2022-01-08", img.PhotoTakenAt.UTC().Format("2006-01-02"))
+	assert.True(t, img.PhotoDateLocal)
 
 	// A frame bound to the connection is served its photo, and can be
 	// pushed it.
 	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)
-	d, tok := a.device(model.Device{Host: hostOf(frame.srv), Source: model.SourceNextcloudMemories, ImageConnectionID: &id, Width: 64, Height: 40})
+	d, tok := a.device(model.Device{Host: hostOf(frame.srv), Source: model.SourceNextcloudMemories, ImageConnectionID: &id, Width: 64, Height: 40, ShowPhotoDate: true})
 	rec = a.request(http.MethodGet, "/image", nil, tok)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, image.Rect(0, 0, 64, 40), decodePNG(t, rec.Body.Bytes()).Bounds())

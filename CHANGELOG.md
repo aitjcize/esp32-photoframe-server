@@ -45,6 +45,10 @@
   server only looked for the icon font at the Docker image's paths. A new
   optional `MATERIAL_SYMBOLS_FONT` environment variable names the font file,
   and `make dev` sets it and downloads the same font as the Docker image.
+- The photo date of an Immich photo without an EXIF date (dated by its
+  local time) could show the day before or after on a frame far from UTC.
+  It is now shown as the local date it is. Applies to photos synced from
+  now on.
 
 ## v1.21.0
 

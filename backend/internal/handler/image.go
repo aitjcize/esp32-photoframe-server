@@ -320,8 +320,10 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 	img = sourceResp.Image
 	servedImageIDs := sourceResp.ImageIDs
+	photoDateLocal := false
 	if sourceResp.PhotoTakenAt != nil {
 		photoTakenAt = sourceResp.PhotoTakenAt
+		photoDateLocal = sourceResp.PhotoDateLocal
 	}
 
 	// If the source asked to bypass post-processing, encode straight to PNG
@@ -420,23 +422,24 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 		var renderErr error
 		imgWithOverlay, renderErr = h.renderer.Render(service.RenderOptions{
-			Layout:        layout,
-			DisplayMode:   displayMode,
-			Width:         logicalW,
-			Height:        logicalH,
-			NativeWidth:   nativeW,
-			NativeHeight:  nativeH,
-			Photo:         img,
-			ShowDate:      showDate,
-			ShowPhotoDate: showPhotoDate,
-			PhotoDate:     photoTakenAt,
-			ShowWeather:   showWeather,
-			Weather:       weatherData,
-			ShowCalendar:  showCalendar,
-			Events:        events,
-			MaxEvents:     device.MaxCalendarEvents,
-			Timezone:      deviceTimezone,
-			DateFormat:    device.DateFormat,
+			Layout:         layout,
+			DisplayMode:    displayMode,
+			Width:          logicalW,
+			Height:         logicalH,
+			NativeWidth:    nativeW,
+			NativeHeight:   nativeH,
+			Photo:          img,
+			ShowDate:       showDate,
+			ShowPhotoDate:  showPhotoDate,
+			PhotoDate:      photoTakenAt,
+			PhotoDateLocal: photoDateLocal,
+			ShowWeather:    showWeather,
+			Weather:        weatherData,
+			ShowCalendar:   showCalendar,
+			Events:         events,
+			MaxEvents:      device.MaxCalendarEvents,
+			Timezone:       deviceTimezone,
+			DateFormat:     device.DateFormat,
 		})
 		if renderErr != nil {
 			return respondError(c, http.StatusInternalServerError, "render failed: "+renderErr.Error())

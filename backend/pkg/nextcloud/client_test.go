@@ -275,24 +275,13 @@ func TestPhotoDecodesLooseBooleans(t *testing.T) {
 }
 
 func TestTakenAt(t *testing.T) {
-	// 2024-03-05 23:30 local, stored as if UTC
-	late := time.Date(2024, 3, 5, 23, 30, 0, 0, time.UTC).Unix()
-	day := DayID(2024, 3, 5)
-	for name, p := range map[string]Photo{"datetaken": {DateTaken: late}, "dayid": {DayID: day}} {
-		got := p.TakenAt()
-		if got == nil {
-			t.Fatalf("%s: nil", name)
-		}
-		// Frames within UTC±11 show the photo's own date.
-		for _, tz := range []string{"America/New_York", "America/Los_Angeles", "UTC", "Asia/Taipei", "Asia/Tokyo", "Pacific/Honolulu"} {
-			loc, err := time.LoadLocation(tz)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if s := got.In(loc).Format("2006-01-02"); s != "2024-03-05" {
-				t.Errorf("%s in %s = %s", name, tz, s)
-			}
-		}
+	// 2024-03-05 23:30 local, stored as if UTC: kept as that wall clock
+	late := time.Date(2024, 3, 5, 23, 30, 0, 0, time.UTC)
+	if got := (Photo{DateTaken: late.Unix(), DayID: 1}).TakenAt(); got == nil || !got.Equal(late) {
+		t.Errorf("datetaken: %v", got)
+	}
+	if got := (Photo{DayID: DayID(2024, 3, 5)}).TakenAt(); got == nil || got.Format("2006-01-02 15:04") != "2024-03-05 00:00" {
+		t.Errorf("dayid: %v", got)
 	}
 	// Before 1970 the values are negative.
 	old := time.Date(1965, 7, 1, 8, 0, 0, 0, time.UTC)

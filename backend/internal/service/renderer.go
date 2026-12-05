@@ -48,13 +48,16 @@ type RenderOptions struct {
 	ShowDate      bool
 	ShowPhotoDate bool
 	PhotoDate     *time.Time // Original photo creation date
-	ShowWeather   bool
-	Weather       *weather.CurrentWeather
-	ShowCalendar  bool
-	Events        []gcalendar.Event
-	MaxEvents     int    // events to show; 0 = the layout's default
-	Timezone      string // IANA timezone e.g. "Asia/Taipei" for date formatting
-	DateFormat    string // Go time format string, empty = default "Mon, Jan 02"
+	// PhotoDateLocal: PhotoDate is a local wall-clock time, shown without
+	// timezone conversion.
+	PhotoDateLocal bool
+	ShowWeather    bool
+	Weather        *weather.CurrentWeather
+	ShowCalendar   bool
+	Events         []gcalendar.Event
+	MaxEvents      int    // events to show; 0 = the layout's default
+	Timezone       string // IANA timezone e.g. "Asia/Taipei" for date formatting
+	DateFormat     string // Go time format string, empty = default "Mon, Jan 02"
 }
 
 const browserIdleTimeout = 1 * time.Minute
@@ -254,13 +257,7 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 	var photoDateStr string
 	showPhotoDate := opts.ShowPhotoDate && opts.PhotoDate != nil
 	if showPhotoDate {
-		pd := *opts.PhotoDate
-		if opts.Timezone != "" {
-			if loc, err := time.LoadLocation(opts.Timezone); err == nil {
-				pd = pd.In(loc)
-			}
-		}
-		photoDateStr = pd.Format(photoDateFormat(opts.DateFormat))
+		photoDateStr = formatPhotoDate(*opts.PhotoDate, opts.PhotoDateLocal, opts.Timezone, opts.DateFormat)
 	}
 
 	data := templateData{
@@ -464,6 +461,19 @@ func dateFormat(fmt string) string {
 // photoDateFormat returns the Go time format string for the photo's taken
 // date: the frame's date format, except that the default (today's date as
 // "Mon, Jan 02") has no year, which a photo's date needs.
+// formatPhotoDate formats a photo date in the frame's timezone, or as is
+// when it is a local wall-clock time (stored in UTC fields).
+func formatPhotoDate(pd time.Time, local bool, timezone, format string) string {
+	if local {
+		pd = pd.UTC()
+	} else if timezone != "" {
+		if loc, err := time.LoadLocation(timezone); err == nil {
+			pd = pd.In(loc)
+		}
+	}
+	return pd.Format(photoDateFormat(format))
+}
+
 func photoDateFormat(fmt string) string {
 	if fmt == "" {
 		return "Jan 02, 2006"
