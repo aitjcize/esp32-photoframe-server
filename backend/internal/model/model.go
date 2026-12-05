@@ -105,6 +105,8 @@ type Device struct {
 	// account, which is what every frame had before accounts were plural.
 	CalendarConnectionID *uint  `json:"calendar_connection_id"`
 	DateFormat           string `json:"date_format"` // Go time format string, empty = default "Mon, Jan 02"
+	// Calendar events the layout shows; 0 = the layout's default for the panel.
+	MaxCalendarEvents int `json:"max_calendar_events" gorm:"default:0"`
 	// Password for the frame's own HTTP API when its owner enabled the
 	// optional authentication. Empty = open, the firmware default. Never
 	// serialized outward -- the UI posts it and only learns whether one is
@@ -199,6 +201,9 @@ const (
 	LayoutPhotoOverlay = "photo_overlay"
 	LayoutSidePanel    = "side_panel"
 )
+
+// MaxCalendarEventsLimit caps Device.MaxCalendarEvents.
+const MaxCalendarEventsLimit = 10
 
 type DeviceHistory struct {
 	ID       uint      `gorm:"primaryKey" json:"id"`

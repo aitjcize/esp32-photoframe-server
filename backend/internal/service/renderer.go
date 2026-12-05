@@ -52,6 +52,7 @@ type RenderOptions struct {
 	Weather       *weather.CurrentWeather
 	ShowCalendar  bool
 	Events        []gcalendar.Event
+	MaxEvents     int    // events to show; 0 = the layout's default
 	Timezone      string // IANA timezone e.g. "Asia/Taipei" for date formatting
 	DateFormat    string // Go time format string, empty = default "Mon, Jan 02"
 }
@@ -211,8 +212,7 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 	// Calculate DPI-aware sizes
 	dpmm := calcDPMM(opts.Width, opts.Height, opts.NativeWidth, opts.NativeHeight)
 
-	// Determine max events to show based on screen size and layout
-	maxEvents := calcMaxEvents(opts.Layout, opts.Width, opts.Height)
+	maxEvents := resolveMaxEvents(opts.MaxEvents, opts.Layout, opts.Width, opts.Height)
 
 	// Compute the photo area ratio based on layout
 	photoRatio := calcPhotoRatio(opts.Layout, opts.Width, opts.Height)
@@ -392,6 +392,15 @@ func calcDPMM(logicalW, logicalH, nativeW, nativeH int) float64 {
 	// Use the horizontal DPI
 	dpi := float64(nativeW) / (profile.WidthMM / 25.4)
 	return dpi / 25.4
+}
+
+// resolveMaxEvents returns the frame's own event count when set, else the
+// layout's default for the panel size.
+func resolveMaxEvents(override int, layout string, w, h int) int {
+	if override > 0 {
+		return min(override, model.MaxCalendarEventsLimit)
+	}
+	return calcMaxEvents(layout, w, h)
 }
 
 func calcMaxEvents(layout string, w, h int) int {
@@ -913,7 +922,7 @@ const layoutTemplate = `<!DOCTYPE html>
       {{end}}
       {{if and .ShowCalendar (gt (len .Events) 1)}}
         {{range $i, $ev := .Events}}
-          {{if and (gt $i 0) (le $i 2)}}
+          {{if gt $i 0}}
           <div class="event-inline">
             {{formatEventTime $ev}} &mdash; {{$ev.Summary}}
           </div>

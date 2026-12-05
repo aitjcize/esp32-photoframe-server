@@ -434,6 +434,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 			Weather:       weatherData,
 			ShowCalendar:  showCalendar,
 			Events:        events,
+			MaxEvents:     device.MaxCalendarEvents,
 			Timezone:      deviceTimezone,
 			DateFormat:    device.DateFormat,
 		})

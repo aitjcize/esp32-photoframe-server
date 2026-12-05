@@ -617,6 +617,7 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 			Weather:       weatherData,
 			ShowCalendar:  device.ShowCalendar,
 			Events:        events,
+			MaxEvents:     device.MaxCalendarEvents,
 			Timezone:      deviceTimezone,
 			DateFormat:    device.DateFormat,
 		})

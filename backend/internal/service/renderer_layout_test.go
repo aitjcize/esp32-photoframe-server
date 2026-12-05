@@ -71,6 +71,23 @@ func overlayEvents(n int) []gcalendar.Event {
 	return evs
 }
 
+// The overlay lists every event it is given; the event count caps them, not
+// the template (which used to stop at three).
+func TestOverlayListsEveryEvent(t *testing.T) {
+	s, err := NewRendererService()
+	require.NoError(t, err)
+	evs := overlayEvents(8)
+	var buf bytes.Buffer
+	require.NoError(t, s.tmpl.Execute(&buf, templateData{
+		Layout: model.LayoutPhotoOverlay, Width: 1600, Height: 1200, BaseUnit: 8,
+		ShowCalendar: true, Events: evs, NextEvent: &evs[0],
+	}))
+	html := buf.String()
+	for _, ev := range evs {
+		assert.Equal(t, 1, strings.Count(html, ev.Summary+"\n"), ev.Summary)
+	}
+}
+
 // Events that don't fit whole are dropped from the end, in every layout, so
 // none is cut in half. Needs a local Chrome/Chromium.
 func TestRenderDropsEventsThatDoNotFit(t *testing.T) {

@@ -88,6 +88,7 @@ func TestAddDeviceReadsTheFramesSettings(t *testing.T) {
 
 	rec := a.admin(http.MethodPost, "/api/devices", map[string]any{
 		"host": hostOf(frame.srv), "show_date": true, "calendar_connection_id": cal.ID,
+		"max_calendar_events": 5,
 	})
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	d := decodeJSON[model.Device](t, rec)
@@ -102,8 +103,10 @@ func TestAddDeviceReadsTheFramesSettings(t *testing.T) {
 	assert.True(t, d.ShowDate)
 	require.NotNil(t, d.CalendarConnectionID)
 	assert.Equal(t, cal.ID, *d.CalendarConnectionID)
+	assert.Equal(t, 5, d.MaxCalendarEvents)
 
 	stored := a.reload(d)
+	assert.Equal(t, 5, stored.MaxCalendarEvents)
 	assert.JSONEq(t, `{"display_orientation":"portrait","rotate_interval":1800}`, stored.DeviceConfig)
 	assert.JSONEq(t, `{"exposure":1.1}`, stored.DeviceProcessingSettings)
 	assert.JSONEq(t, `{"white":"#fefefe"}`, stored.DeviceColorPalette)
@@ -155,6 +158,8 @@ func TestAddDeviceValidatesInput(t *testing.T) {
 		{"no host", map[string]any{"host": ""}, "host required"},
 		{"long password", map[string]any{"host": "h", "http_password": strings.Repeat("p", 200)}, "frame password must be at most"},
 		{"malformed", "{", "invalid request"},
+		{"too many events", map[string]any{"host": "h", "max_calendar_events": 11}, "max_calendar_events"},
+		{"negative events", map[string]any{"host": "h", "max_calendar_events": -1}, "max_calendar_events"},
 	}
 	for _, tc := range cases {
 		rec := a.admin(http.MethodPost, "/api/devices", tc.body)
@@ -203,6 +208,29 @@ func TestUpdateDeviceStoresServerSideFields(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "image_connection_id")
 
 	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), "{").Code)
+}
+
+func TestUpdateDeviceSetsTheCalendarEventCount(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Host: "hall.local"})
+	put := func(body map[string]any) int {
+		return a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), body).Code
+	}
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local", "max_calendar_events": 10}))
+	assert.Equal(t, 10, a.reload(d).MaxCalendarEvents)
+
+	// A client that does not send the field leaves it alone.
+	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local"}))
+	assert.Equal(t, 10, a.reload(d).MaxCalendarEvents)
+
+	for _, bad := range []int{-1, 11} {
+		assert.Equal(t, http.StatusBadRequest, put(map[string]any{"host": "hall.local", "max_calendar_events": bad}), "%d", bad)
+	}
+	assert.Equal(t, 10, a.reload(d).MaxCalendarEvents, "a rejected value changes nothing")
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local", "max_calendar_events": 0}))
+	assert.Equal(t, 0, a.reload(d).MaxCalendarEvents, "0 is back to automatic")
 }
 
 func TestDeleteDeviceUnbindsItsTokens(t *testing.T) {

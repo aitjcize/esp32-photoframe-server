@@ -62,6 +62,17 @@ func TestCalcMaxEventsAndPhotoRatio(t *testing.T) {
 	}
 }
 
+func TestResolveMaxEvents(t *testing.T) {
+	// 0 keeps the layout's default; a set count wins in every layout.
+	assert.Equal(t, 1, resolveMaxEvents(0, model.LayoutPhotoOverlay, 800, 480))
+	assert.Equal(t, 3, resolveMaxEvents(0, model.LayoutPhotoOverlay, 1600, 1200))
+	for _, layout := range []string{model.LayoutPhotoOverlay, model.LayoutPhotoInfo, model.LayoutSidePanel} {
+		assert.Equal(t, 6, resolveMaxEvents(6, layout, 800, 480), layout)
+		assert.Equal(t, 1, resolveMaxEvents(1, layout, 1600, 1200), layout)
+	}
+	assert.Equal(t, model.MaxCalendarEventsLimit, resolveMaxEvents(99, model.LayoutPhotoOverlay, 800, 480))
+}
+
 func TestFilterEventsForLayout(t *testing.T) {
 	allDay := gcalendar.Event{Summary: "holiday", AllDay: true}
 	standup := gcalendar.Event{Summary: "standup"}

@@ -61,6 +61,8 @@ func (h *DeviceHandler) AddDevice(c echo.Context) error {
 		// first connected account).
 		CalendarConnectionID *uint  `json:"calendar_connection_id"`
 		DateFormat           string `json:"date_format"`
+		// Calendar events the layout shows (0: the layout's default).
+		MaxCalendarEvents int `json:"max_calendar_events"`
 		// Only needed when the frame requires a password on its own HTTP API.
 		HTTPPassword string `json:"http_password"`
 	}
@@ -76,6 +78,10 @@ func (h *DeviceHandler) AddDevice(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, fmt.Sprintf("frame password must be at most %d bytes", photoframe.MaxHTTPPasswordLen))
 	}
 
+	if err := validateMaxCalendarEvents(req.MaxCalendarEvents); err != nil {
+		return respondError(c, http.StatusBadRequest, err.Error())
+	}
+
 	if req.Layout == "" {
 		req.Layout = model.LayoutPhotoOverlay
 	}
@@ -89,6 +95,12 @@ func (h *DeviceHandler) AddDevice(c echo.Context) error {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
 		device.CalendarConnectionID = req.CalendarConnectionID
+	}
+	if req.MaxCalendarEvents != 0 {
+		if err := h.db.Model(device).Update("max_calendar_events", req.MaxCalendarEvents).Error; err != nil {
+			return respondError(c, http.StatusInternalServerError, err.Error())
+		}
+		device.MaxCalendarEvents = req.MaxCalendarEvents
 	}
 	return c.JSON(http.StatusCreated, device)
 }
@@ -363,9 +375,17 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 		// The connection of Source the frame draws from (nil or 0: every
 		// connection of that source). Ignored for built-in sources.
 		ImageConnectionID *uint `json:"image_connection_id"`
+		// Calendar events the layout shows (0: the layout's default; nil:
+		// unchanged, for clients that predate the setting).
+		MaxCalendarEvents *int `json:"max_calendar_events"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	if req.MaxCalendarEvents != nil {
+		if err := validateMaxCalendarEvents(*req.MaxCalendarEvents); err != nil {
+			return respondError(c, http.StatusBadRequest, err.Error())
+		}
 	}
 
 	if req.Layout == "" {
@@ -387,13 +407,20 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	if calendarConn != nil && *calendarConn == 0 {
 		calendarConn = nil
 	}
-	if err := h.db.Model(device).Updates(map[string]interface{}{
+	fields := map[string]interface{}{
 		"source":                 req.Source,
 		"image_connection_id":    imageConn,
 		"background_color":       req.BackgroundColor,
 		"calendar_connection_id": calendarConn,
-	}).Error; err != nil {
+	}
+	if req.MaxCalendarEvents != nil {
+		fields["max_calendar_events"] = *req.MaxCalendarEvents
+	}
+	if err := h.db.Model(device).Updates(fields).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	if req.MaxCalendarEvents != nil {
+		device.MaxCalendarEvents = *req.MaxCalendarEvents
 	}
 	device.Source = req.Source
 	device.ImageConnectionID = imageConn
@@ -402,6 +429,15 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	// Album selections of other sources and connections stay as they are:
 	// they are remembered for when the frame is switched back.
 	return c.JSON(http.StatusOK, device)
+}
+
+// validateMaxCalendarEvents accepts 0 (the layout's default) up to
+// model.MaxCalendarEventsLimit.
+func validateMaxCalendarEvents(n int) error {
+	if n < 0 || n > model.MaxCalendarEventsLimit {
+		return fmt.Errorf("max_calendar_events must be 0 (automatic) to %d", model.MaxCalendarEventsLimit)
+	}
+	return nil
 }
 
 // POST /api/devices/:id/refresh
