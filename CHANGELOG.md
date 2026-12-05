@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.22.0
 
 ### Added
 
@@ -15,11 +15,10 @@
   `X-Image-Id` header that stays the same each time a photo comes back, so a
   frame that saves the pictures it shows keeps one copy per photo instead of
   one per showing (#4). Generated pictures and URL sources have none.
-
 - **Black and white panels.** A frame that reports the display type `bw` (a
   7.5" UC8179 panel on a XIAO EE03/EE04 board driven in plain black and
   white) is dithered to black and white, with the grayscale preset and
-  calibration of the other gray panels. Needs epaper-image-convert 0.1.22 or
+  calibration of the other gray panels. Needs epaper-image-convert 0.1.25 or
   newer.
 - **Nextcloud Memories as a photo source.** Enter your Nextcloud URL and
   sign in through Nextcloud's own login page (Login Flow v2; in a new tab,
