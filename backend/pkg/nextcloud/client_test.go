@@ -107,7 +107,7 @@ func TestTestConnection(t *testing.T) {
 				case "/ocs/v2.php/cloud/user":
 					w.WriteHeader(tc.userStatus)
 					_, _ = w.Write([]byte(`{}`))
-				case memoriesAPI + "/clusters/albums":
+				case memoriesAPI + "/days":
 					w.WriteHeader(tc.memStatus)
 					_, _ = w.Write([]byte(`[]`))
 				default:

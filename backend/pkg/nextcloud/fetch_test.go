@@ -177,3 +177,26 @@ func TestNewLoginHTTPClient(t *testing.T) {
 		t.Fatalf("client = %+v", hc)
 	}
 }
+
+// Without the Photos app Memories has no albums (412); the timeline works.
+func TestListAlbumsWithoutThePhotosApp(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == memoriesAPI+"/clusters/albums" {
+			http.Error(w, "Photos app not enabled", http.StatusPreconditionFailed)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv.URL)
+	albums, err := c.ListAlbums()
+	if err != nil || len(albums) != 0 {
+		t.Fatalf("albums = %v, %v", albums, err)
+	}
+	if err := c.TestConnection(); err != nil {
+		t.Fatalf("TestConnection: %v", err)
+	}
+	if _, err := newTestClient("http://127.0.0.1:1").ListAlbums(); err == nil {
+		t.Error("unreachable: no error")
+	}
+}

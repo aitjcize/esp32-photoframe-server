@@ -94,7 +94,12 @@ func (c *Client) getJSON(path string, out any) error {
 	if err := statusError(resp, "request"); err != nil {
 		return err
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBytes+1))
+	return decodeLimited(resp.Body, out)
+}
+
+// decodeLimited decodes a JSON body of at most maxJSONBytes.
+func decodeLimited(r io.Reader, out any) error {
+	body, err := io.ReadAll(io.LimitReader(r, maxJSONBytes+1))
 	if err != nil {
 		return err
 	}
@@ -123,7 +128,8 @@ func (c *Client) TestConnection() error {
 	if err := c.getJSON("/ocs/v2.php/cloud/user?format=json", &user); err != nil {
 		return err
 	}
-	req, err := c.newRequest(memoriesAPI+"/clusters/albums", "application/json")
+	// The timeline, not the albums: those need the Photos app as well.
+	req, err := c.newRequest(memoriesAPI+"/days", "application/json")
 	if err != nil {
 		return err
 	}
@@ -135,13 +141,29 @@ func (c *Client) TestConnection() error {
 	if resp.StatusCode == http.StatusNotFound {
 		return ErrMemoriesMissing
 	}
-	return statusError(resp, "Memories album list")
+	return statusError(resp, "Memories timeline")
 }
 
-// ListAlbums returns the albums the user owns and those shared with them.
+// ListAlbums returns the albums the user owns and those shared with them;
+// none when Memories' album backend (the Photos app) is off.
 func (c *Client) ListAlbums() ([]Album, error) {
+	req, err := c.newRequest(memoriesAPI+"/clusters/albums", "application/json")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return []Album{}, nil
+	}
+	if err := statusError(resp, "Memories album list"); err != nil {
+		return nil, err
+	}
 	var albums []Album
-	if err := c.getJSON(memoriesAPI+"/clusters/albums", &albums); err != nil {
+	if err := decodeLimited(resp.Body, &albums); err != nil {
 		return nil, err
 	}
 	return albums, nil
