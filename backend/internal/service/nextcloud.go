@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -182,12 +184,16 @@ func (s *NextcloudService) pollLogin(ctx context.Context, hc *http.Client, baseU
 		if creds == nil {
 			continue
 		}
+		// Login names can be aliases: the user id tells accounts apart.
+		userID, idErr := nextcloud.NewClient(baseURL, creds.LoginName, creds.AppPassword).UserID()
 		s.credMu.Lock()
-		if ctx.Err() != nil {
+		if idErr != nil {
+			err = fmt.Errorf("could not read the signed-in account: %w", idErr)
+		} else if ctx.Err() != nil {
 			// Cancelled (a new sign-in, or the connection is going) meanwhile
 			err = ctx.Err()
 		} else {
-			err = s.storeCredentials(baseURL, creds)
+			err = s.storeCredentials(baseURL, creds, userID)
 		}
 		s.credMu.Unlock()
 		if err != nil {
@@ -201,6 +207,8 @@ func (s *NextcloudService) pollLogin(ctx context.Context, hc *http.Client, baseU
 			finish(NextcloudLoginFailed, "the sign-in was cancelled")
 		case errors.Is(err, context.DeadlineExceeded):
 			finish(NextcloudLoginFailed, "the sign-in expired; start it again")
+		case errors.Is(err, ErrNextcloudOtherAccount):
+			finish(NextcloudLoginFailed, err.Error())
 		case err != nil:
 			finish(NextcloudLoginFailed, "could not save the credentials: "+err.Error())
 		default:
@@ -213,7 +221,7 @@ func (s *NextcloudService) pollLogin(ctx context.Context, hc *http.Client, baseU
 
 // storeCredentials saves what the login flow handed over, unless the URL was
 // changed meanwhile (the credentials belong to the server that issued them).
-func (s *NextcloudService) storeCredentials(baseURL string, creds *nextcloud.Credentials) error {
+func (s *NextcloudService) storeCredentials(baseURL string, creds *nextcloud.Credentials, userID string) error {
 	c, cfg, err := s.config()
 	if err != nil {
 		return err
@@ -221,9 +229,13 @@ func (s *NextcloudService) storeCredentials(baseURL string, creds *nextcloud.Cre
 	if cfg.URL != baseURL {
 		return errors.New("the Nextcloud URL changed during sign-in")
 	}
+	if cfg.UserID != "" && cfg.UserID != userID && s.hasSyncedData() {
+		return ErrNextcloudOtherAccount
+	}
 	old := cfg
 	cfg.Username = creds.LoginName
 	cfg.AppPassword = creds.AppPassword
+	cfg.UserID = userID
 	if err := c.EncodeConfig(cfg); err != nil {
 		return err
 	}
@@ -293,6 +305,14 @@ func (s *NextcloudService) Logout() error {
 	return nil
 }
 
+// ErrNextcloudOtherAccount refuses signing a connection with synced albums
+// or photos in as another account, which may not see them.
+var ErrNextcloudOtherAccount = errors.New("this connection has albums or photos from another Nextcloud account: add a new connection for this one")
+
+// ErrNextcloudServerChange refuses moving a connection with synced albums or
+// photos to another server, whose file and album ids mean other things.
+var ErrNextcloudServerChange = errors.New("this connection has albums or photos from its Nextcloud: add a new connection for another server")
+
 // Edit applies a user edit to the connection row, serialized with the login
 // flow storing credentials so neither overwrites the other. Credentials the
 // edit drops are revoked.
@@ -306,6 +326,9 @@ func (s *NextcloudService) Edit(edit func(*model.Connection) error) (model.Conne
 	before := c.NextcloudConfig()
 	if err := edit(&c); err != nil {
 		return c, err
+	}
+	if !sameInstallation(before.URL, c.NextcloudConfig().URL) && s.hasSyncedData() {
+		return c, ErrNextcloudServerChange
 	}
 	if err := s.conns.Update(&c); err != nil {
 		return c, err
@@ -412,11 +435,16 @@ func (s *NextcloudService) ListAlbums() ([]NextcloudRemoteAlbum, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Owners are user ids; the login name may be an alias.
+	me := client.Username
+	if _, cfg, err := s.config(); err == nil && cfg.UserID != "" {
+		me = cfg.UserID
+	}
 	out := make([]NextcloudRemoteAlbum, 0, len(list))
 	for _, a := range list {
 		out = append(out, NextcloudRemoteAlbum{
 			ID: nextcloudAlbumID(a), Name: a.Name, Owner: a.User, Count: a.Count,
-			SharedWithMe: a.User != "" && a.User != client.Username,
+			SharedWithMe: a.User != "" && a.User != me,
 		})
 	}
 	return out, nil
@@ -619,4 +647,23 @@ func (s *NextcloudService) DownloadPhoto(externalID string) ([]byte, error) {
 		return out, nil
 	}
 	return preview, nil
+}
+
+// hasSyncedData reports whether the connection has album rows or photos.
+func (s *NextcloudService) hasSyncedData() bool {
+	total, _ := countAlbums(s.db, s.scope())
+	n, _ := s.GetPhotoCount()
+	return total > 0 || n > 0
+}
+
+// sameInstallation reports whether two URLs name the same Nextcloud: host,
+// port and path (the scheme may differ).
+func sameInstallation(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil {
+		return a == b
+	}
+	return strings.EqualFold(ua.Host, ub.Host) &&
+		strings.TrimRight(ua.Path, "/") == strings.TrimRight(ub.Path, "/")
 }

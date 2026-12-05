@@ -368,6 +368,8 @@ type NextcloudConfig struct {
 	URL         string `json:"url"`
 	Username    string `json:"username"`
 	AppPassword string `json:"app_password"`
+	// UserID is the account the synced photos came from; kept after sign-out.
+	UserID string `json:"user_id"`
 	// MemoryMode selects the "on this day" years: "all" (default) or
 	// "latest" (the most recent year only), as for Immich.
 	MemoryMode              string `json:"memory_mode"`

@@ -200,3 +200,22 @@ func TestListAlbumsWithoutThePhotosApp(t *testing.T) {
 		t.Error("unreachable: no error")
 	}
 }
+
+func TestUserID(t *testing.T) {
+	body := `{"ocs":{"data":{"id":"alice"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := newTestClient(srv.URL)
+	if id, err := c.UserID(); err != nil || id != "alice" {
+		t.Fatalf("UserID = %q, %v", id, err)
+	}
+	body = `{"ocs":{"data":{}}}`
+	if _, err := c.UserID(); err == nil {
+		t.Error("no id: no error")
+	}
+	if _, err := newTestClient("http://127.0.0.1:1").UserID(); err == nil {
+		t.Error("unreachable: no error")
+	}
+}

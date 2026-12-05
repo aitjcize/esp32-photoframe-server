@@ -441,8 +441,8 @@ func (h *ConnectionsHandler) Update(c echo.Context) error {
 	}
 	if err != nil {
 		var bad *badRequest
-		if errors.As(err, &bad) {
-			return respondError(c, http.StatusBadRequest, bad.Error())
+		if errors.As(err, &bad) || errors.Is(err, service.ErrNextcloudServerChange) {
+			return respondError(c, http.StatusBadRequest, err.Error())
 		}
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}

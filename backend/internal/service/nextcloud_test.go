@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,13 @@ func TestNextcloudListAlbumsMarksSharedWithMe(t *testing.T) {
 	assert.Equal(t, "1", albums[0].ID)
 	assert.False(t, albums[0].SharedWithMe)
 	assert.True(t, albums[1].SharedWithMe, "bob's album is shared with alice")
+
+	// Signed in under an alias, ownership is told by the user id.
+	setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.Username, c.UserID = "alice@example.com", "alice" })
+	albums, err = svc.ListAlbums()
+	require.NoError(t, err)
+	assert.False(t, albums[0].SharedWithMe)
+	assert.True(t, albums[1].SharedWithMe)
 }
 
 // An album plus the Favorites collection sync into one deduplicated pool:
@@ -144,6 +152,8 @@ func TestNextcloudLoginFlowStoresCredentials(t *testing.T) {
 			if u, p, _ := r.BasicAuth(); u == "alice" && p == "generated" && r.Method == "DELETE" {
 				revoked.Store(true)
 			}
+		case "/ocs/v2.php/cloud/user":
+			_, _ = w.Write([]byte(`{"ocs":{"data":{"id":"alice"}}}`))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
@@ -170,6 +180,7 @@ func TestNextcloudLoginFlowStoresCredentials(t *testing.T) {
 	assert.Equal(t, "alice", cfg.Username)
 	assert.Equal(t, "generated", cfg.AppPassword)
 	assert.Equal(t, srv.URL, cfg.URL, "the URL the user entered is kept")
+	assert.Equal(t, "alice", cfg.UserID)
 
 	require.NoError(t, svc.Logout())
 	assert.True(t, revoked.Load(), "the app password is revoked on the server")
@@ -254,6 +265,8 @@ func loginFake(t *testing.T, grant func() bool, block chan struct{}, revoked *re
 				return
 			}
 			_, _ = w.Write([]byte(`{"loginName":"alice","appPassword":"late"}`))
+		case "/ocs/v2.php/cloud/user":
+			_, _ = w.Write([]byte(`{"ocs":{"data":{"id":"alice"}}}`))
 		default:
 			if revoked != nil {
 				revoked.record(r)
@@ -490,4 +503,74 @@ func TestNextcloudLogoutDuringStartVoidsTheFlow(t *testing.T) {
 	_, err := svc.BeginLogin(context.Background())
 	assert.ErrorContains(t, err, "cancelled")
 	assert.Equal(t, NextcloudLoginIdle, svc.LoginStatus().State)
+}
+
+// A connection with synced photos signs in again only as the same account,
+// told apart by user id rather than login name.
+func TestNextcloudSignInAsAnotherAccountIsRefusedOnceSynced(t *testing.T) {
+	var revoked revocations
+	login, userID := "alice@example.com", "alice"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php/login/v2":
+			_, _ = w.Write([]byte(`{"poll":{"token":"tok"},"login":"https://nc/flow"}`))
+		case "/index.php/login/v2/poll":
+			_, _ = fmt.Fprintf(w, `{"loginName":%q,"appPassword":"new-pw"}`, login)
+		case "/ocs/v2.php/cloud/user":
+			_, _ = fmt.Fprintf(w, `{"ocs":{"data":{"id":%q}}}`, userID)
+		default:
+			revoked.record(r)
+		}
+	}))
+	defer srv.Close()
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+	setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.UserID = "alice" })
+	mkConnAlbum(t, svc.db, model.Connection{ID: svc.id, Source: model.SourceNextcloudMemories}, model.VirtualAll, model.AlbumKindVirtual, true)
+	signIn := func() NextcloudLoginStatus {
+		_, err := svc.BeginLogin(context.Background())
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return svc.LoginStatus().State != NextcloudLoginPending },
+			2*time.Second, 5*time.Millisecond)
+		return svc.LoginStatus()
+	}
+
+	assert.Equal(t, NextcloudLoginDone, signIn().State, "the same account under an alias")
+	assert.Equal(t, "new-pw", storedAppPassword(t, svc))
+
+	setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.AppPassword = "kept" })
+	login, userID = "bob", "bob"
+	st := signIn()
+	assert.Equal(t, NextcloudLoginFailed, st.State)
+	assert.Contains(t, st.Error, "another Nextcloud account")
+	assert.Equal(t, "kept", storedAppPassword(t, svc))
+	require.Eventually(t, func() bool { return len(revoked.list()) > 0 }, 2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, revoked.list(), "new-pw", "bob's new app password is revoked")
+}
+
+// Without the account's user id the sign-in fails and its password goes.
+func TestNextcloudSignInFailsWithoutTheUserID(t *testing.T) {
+	var revoked revocations
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php/login/v2":
+			_, _ = w.Write([]byte(`{"poll":{"token":"tok"},"login":"https://nc/flow"}`))
+		case "/index.php/login/v2/poll":
+			_, _ = w.Write([]byte(`{"loginName":"alice@example.com","appPassword":"pw"}`))
+		case "/ocs/v2.php/cloud/user":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			revoked.record(r)
+		}
+	}))
+	defer srv.Close()
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
+		2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, svc.LoginStatus().Error, "signed-in account")
+	assert.Empty(t, storedAppPassword(t, svc))
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond)
 }

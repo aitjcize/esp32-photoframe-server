@@ -294,6 +294,11 @@ func TestNextcloudConnectionEndToEnd(t *testing.T) {
 	assert.Equal(t, "2022-01-08", img.PhotoTakenAt.UTC().Format("2006-01-02"))
 	assert.True(t, img.PhotoDateLocal)
 
+	// Synced, the connection can't move to another server.
+	rec = a.admin(http.MethodPut, base, map[string]any{"config": map[string]any{"url": "https://other.example"}})
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "add a new connection")
+
 	// A frame bound to the connection is served its photo, and can be
 	// pushed it.
 	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)

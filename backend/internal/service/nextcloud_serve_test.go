@@ -356,6 +356,30 @@ func TestNextcloudEdit(t *testing.T) {
 	assert.Error(t, err)
 }
 
+// A synced connection can't move to another server; an empty one can.
+func TestNextcloudEditRefusesAnotherServerOnceSynced(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, _, _ := nextcloudManaged(t, f.srv.URL)
+	moveTo := func(u string) error {
+		_, err := svc.Edit(func(c *model.Connection) error {
+			cfg := c.NextcloudConfig()
+			cfg.URL = u
+			return c.EncodeConfig(cfg)
+		})
+		return err
+	}
+	require.NoError(t, moveTo(f.srv.URL+"/nextcloud"), "empty connection")
+	require.NoError(t, moveTo(f.srv.URL))
+	require.NoError(t, svc.SetSyncAlbums(nil, false, true, false))
+	assert.ErrorIs(t, moveTo("http://other.example"), ErrNextcloudServerChange)
+	assert.ErrorIs(t, moveTo(f.srv.URL+"/cloud-b"), ErrNextcloudServerChange, "another installation on the host")
+	_, cfg, err := svc.config()
+	require.NoError(t, err)
+	assert.Equal(t, f.srv.URL, cfg.URL, "nothing changed")
+	require.NoError(t, moveTo(f.srv.URL+"/"), "a trailing slash is the same installation")
+	require.NoError(t, moveTo(strings.Replace(f.srv.URL, "http://", "https://", 1)), "same host, another scheme")
+}
+
 // A frame on "any connection" is served only from signed-in connections.
 func TestNextcloudSourceSkipsSignedOutConnections(t *testing.T) {
 	f := newFakeNextcloud(t)

@@ -121,6 +121,25 @@ func statusError(resp *http.Response, what string) error {
 	return fmt.Errorf("%s returned status %d: %s", what, resp.StatusCode, strings.TrimSpace(string(body)))
 }
 
+// UserID returns the signed-in user's id, which a login name (an email,
+// say) may differ from.
+func (c *Client) UserID() (string, error) {
+	var out struct {
+		OCS struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		} `json:"ocs"`
+	}
+	if err := c.getJSON("/ocs/v2.php/cloud/user?format=json", &out); err != nil {
+		return "", err
+	}
+	if out.OCS.Data.ID == "" {
+		return "", errors.New("no user id in the user info")
+	}
+	return out.OCS.Data.ID, nil
+}
+
 // TestConnection checks that the credentials are accepted and that the
 // Memories app answers for this user.
 func (c *Client) TestConnection() error {
