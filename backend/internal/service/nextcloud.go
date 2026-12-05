@@ -349,7 +349,7 @@ func (s *NextcloudService) TestConnection() error {
 
 // NextcloudRemoteAlbum is a Memories album as the album picker shows it.
 type NextcloudRemoteAlbum struct {
-	ID           string `json:"id"` // cluster id ("owner/name"), the album's external id
+	ID           string `json:"id"` // album_id, the album's external id
 	Name         string `json:"name"`
 	Owner        string `json:"owner"`
 	Count        int    `json:"count"`
@@ -369,11 +369,35 @@ func (s *NextcloudService) ListAlbums() ([]NextcloudRemoteAlbum, error) {
 	out := make([]NextcloudRemoteAlbum, 0, len(list))
 	for _, a := range list {
 		out = append(out, NextcloudRemoteAlbum{
-			ID: string(a.ClusterID), Name: a.Name, Owner: a.User, Count: a.Count,
+			ID: nextcloudAlbumID(a), Name: a.Name, Owner: a.User, Count: a.Count,
 			SharedWithMe: a.User != "" && a.User != client.Username,
 		})
 	}
 	return out, nil
+}
+
+// nextcloudAlbumID is an album's external id: its numeric album_id, which a
+// rename keeps, unlike the cluster id ("owner/name").
+func nextcloudAlbumID(a nextcloud.Album) string {
+	if a.AlbumID > 0 {
+		return strconv.FormatInt(a.AlbumID, 10)
+	}
+	return string(a.ClusterID)
+}
+
+// clusterIDOf resolves an album's external id to its current cluster id.
+// An album that is gone is an error, so a sync leaves its photos alone.
+func clusterIDOf(client *nextcloud.Client, externalID string) (string, error) {
+	list, err := client.ListAlbums()
+	if err != nil {
+		return "", err
+	}
+	for _, a := range list {
+		if nextcloudAlbumID(a) == externalID {
+			return string(a.ClusterID), nil
+		}
+	}
+	return "", fmt.Errorf("album %s is no longer on the Nextcloud (deleted or unshared)", externalID)
 }
 
 // ListRemoteAlbums implements AlbumSource (best-effort name refresh).
@@ -389,7 +413,7 @@ func (s *NextcloudService) ListRemoteAlbums() ([]RemoteAlbum, error) {
 	return out, nil
 }
 
-// SetSyncAlbums defines the albums to sync: the given real albums (cluster
+// SetSyncAlbums defines the albums to sync: the given real albums (album
 // ids) plus the picked virtual collections. Nothing is imported here; the
 // next manual or automatic sync does that.
 func (s *NextcloudService) SetSyncAlbums(realIDs []string, favorites, all, memories bool) error {
@@ -426,7 +450,11 @@ func (s *NextcloudService) fetchPhotos(client *nextcloud.Client, album model.Alb
 			return nil, fmt.Errorf("unknown virtual album: %q", album.ExternalID)
 		}
 	}
-	return client.GetPhotos(nextcloud.Filter{Album: album.ExternalID})
+	cluster, err := clusterIDOf(client, album.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetPhotos(nextcloud.Filter{Album: cluster})
 }
 
 // FetchAlbumAssets implements AlbumSource: the album's servable images as

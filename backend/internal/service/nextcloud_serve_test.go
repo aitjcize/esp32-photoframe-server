@@ -53,11 +53,14 @@ type fakeNextcloud struct {
 	preview   atomic.Value // []byte; nil answers 500
 	revoked   atomic.Int32 // DELETE apppassword calls
 	revokedPw atomic.Value // string: the last revoked app password
+	albums    atomic.Value // string: the album listing
+	dayQuery  atomic.Value // string: the last day photos query
 }
 
 func newFakeNextcloud(t *testing.T) *fakeNextcloud {
 	t.Helper()
 	f := &fakeNextcloud{}
+	f.albums.Store(`[{"album_id":1,"cluster_id":"alice/Trip","name":"Trip","user":"alice","count":1}]`)
 	const api = "/index.php/apps/memories/api"
 	serve := func(w http.ResponseWriter, v atomic.Value) {
 		b, _ := v.Load().([]byte)
@@ -76,10 +79,11 @@ func newFakeNextcloud(t *testing.T) *fakeNextcloud {
 		case user != "alice" || pass != "secret":
 			w.WriteHeader(http.StatusUnauthorized)
 		case r.URL.Path == api+"/clusters/albums":
-			_, _ = w.Write([]byte(`[{"album_id":1,"cluster_id":"alice/Trip","name":"Trip","user":"alice","count":1}]`))
+			_, _ = w.Write([]byte(f.albums.Load().(string)))
 		case r.URL.Path == api+"/days":
 			_, _ = w.Write([]byte(`[{"dayid":20000,"count":1}]`))
 		case strings.HasPrefix(r.URL.Path, api+"/days/"):
+			f.dayQuery.Store(r.URL.Query().Get("albums"))
 			_, _ = w.Write([]byte(`[{"fileid":11,"basename":"a.jpg","mimetype":"image/jpeg","dayid":20000,"w":120,"h":80}]`))
 		case strings.HasPrefix(r.URL.Path, api+"/image/decodable/"):
 			serve(w, f.decodable)
@@ -179,7 +183,7 @@ func TestNextcloudSourceServesASyncedPhoto(t *testing.T) {
 	svc, db, conn, m := nextcloudManaged(t, f.srv.URL)
 	stubConverter(t, false)
 	f.decodable.Store(ncJPEG(t, 120, 80))
-	require.NoError(t, svc.SetSyncAlbums([]string{"alice/Trip"}, false, false, false))
+	require.NoError(t, svc.SetSyncAlbums([]string{"1"}, false, false, false))
 	require.NoError(t, svc.ImportPhotos())
 
 	src := NewNextcloudSource(db, m)
@@ -232,7 +236,7 @@ func TestNextcloudFetchVirtualCollections(t *testing.T) {
 
 	remote, err := svc.ListRemoteAlbums()
 	require.NoError(t, err)
-	assert.Equal(t, []RemoteAlbum{{ExternalID: "alice/Trip", Name: "Trip"}}, remote)
+	assert.Equal(t, []RemoteAlbum{{ExternalID: "1", Name: "Trip"}}, remote)
 }
 
 func TestNextcloudSyncBackend(t *testing.T) {
@@ -240,7 +244,7 @@ func TestNextcloudSyncBackend(t *testing.T) {
 	svc, _, conn, _ := nextcloudManaged(t, f.srv.URL)
 	assert.Equal(t, conn.ID, svc.ConnectionID())
 	assert.Equal(t, model.SourceNextcloudMemories, svc.Source())
-	require.NoError(t, svc.SetSyncAlbums([]string{"alice/Trip"}, false, false, false))
+	require.NoError(t, svc.SetSyncAlbums([]string{"1"}, false, false, false))
 
 	require.NoError(t, svc.ClearAndResync())
 	require.Eventually(t, func() bool {
@@ -284,7 +288,7 @@ func TestNextcloudServiceOfADeletedConnection(t *testing.T) {
 	assert.Error(t, err)
 	_, err = svc.ListRemoteAlbums()
 	assert.Error(t, err)
-	_, err = svc.FetchAlbumAssets(model.Album{ExternalID: "alice/Trip"})
+	_, err = svc.FetchAlbumAssets(model.Album{ExternalID: "1"})
 	assert.Error(t, err)
 
 	m := NewConnectionManager(db, nil, nil, nil)
@@ -293,4 +297,33 @@ func TestNextcloudServiceOfADeletedConnection(t *testing.T) {
 	immich := mkConnection(t, db, model.SourceImmich, "I", model.ImmichConfig{URL: "http://x", APIKey: "k"})
 	_, err = m.Nextcloud(immich.ID)
 	assert.ErrorContains(t, err, "not nextcloud_memories")
+}
+
+// An album is kept by its album_id: a rename (a new cluster id) syncs on,
+// and an album that is gone fails the sync instead of pruning its photos.
+func TestNextcloudAlbumSurvivesARename(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, db, _, _ := nextcloudManaged(t, f.srv.URL)
+	require.NoError(t, svc.SetSyncAlbums([]string{"1"}, false, false, false))
+	require.NoError(t, svc.ImportPhotos())
+	assert.Equal(t, "alice/Trip", f.dayQuery.Load())
+
+	f.albums.Store(`[{"album_id":1,"cluster_id":"alice/Trip 2024","name":"Trip 2024","user":"alice","count":1}]`)
+	require.NoError(t, svc.ImportPhotos())
+	assert.Equal(t, "alice/Trip 2024", f.dayQuery.Load())
+	var album model.Album
+	require.NoError(t, db.Where("external_id = ?", "1").First(&album).Error)
+	assert.Equal(t, "Trip 2024", album.Name, "the new name is picked up")
+
+	f.albums.Store(`[]`)
+	assert.ErrorContains(t, svc.ImportPhotos(), "no longer on the Nextcloud")
+	n, err := svc.GetPhotoCount()
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n, "the photos stay")
+
+	// An album without an album_id is keyed by its cluster id.
+	f.albums.Store(`[{"cluster_id":"bob/Party","name":"Party","user":"bob"}]`)
+	albums, err := svc.ListAlbums()
+	require.NoError(t, err)
+	assert.Equal(t, "bob/Party", albums[0].ID)
 }

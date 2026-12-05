@@ -79,7 +79,7 @@ func TestNextcloudListAlbumsMarksSharedWithMe(t *testing.T) {
 	albums, err := svc.ListAlbums()
 	require.NoError(t, err)
 	require.Len(t, albums, 2)
-	assert.Equal(t, "alice/Trip", albums[0].ID)
+	assert.Equal(t, "1", albums[0].ID)
 	assert.False(t, albums[0].SharedWithMe)
 	assert.True(t, albums[1].SharedWithMe, "bob's album is shared with alice")
 }
@@ -93,12 +93,12 @@ func TestNextcloudSyncAlbumAndFavorites(t *testing.T) {
 	svc, c := nextcloudTestService(t, srv.URL)
 	db := svc.db
 
-	require.NoError(t, svc.SetSyncAlbums([]string{"alice/Trip"}, true, false, false))
+	require.NoError(t, svc.SetSyncAlbums([]string{"1"}, true, false, false))
 	var albums []model.Album
 	require.NoError(t, db.Where("connection_id = ?", c.ID).Order("external_id").Find(&albums).Error)
 	require.Len(t, albums, 2)
-	assert.Equal(t, model.VirtualFavorites, albums[0].ExternalID)
-	assert.Equal(t, "Trip", albums[1].Name, "the album is named from the listing")
+	assert.Equal(t, model.VirtualFavorites, albums[1].ExternalID)
+	assert.Equal(t, "Trip", albums[0].Name, "the album is named from the listing")
 
 	require.NoError(t, svc.ImportPhotos())
 

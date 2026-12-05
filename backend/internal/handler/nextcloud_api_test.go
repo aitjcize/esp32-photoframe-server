@@ -123,7 +123,7 @@ func (a *testApp) nextcloudWithPhoto(f *fakeNextcloud) (uint, model.Image) {
 	}))
 	a.nextcloudSignedIn(f, id)
 	base := fmt.Sprintf("/api/connections/%d", id)
-	rec := a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"alice/Trip"}})
+	rec := a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"1"}})
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	rec = a.admin(http.MethodPost, base+"/sync", nil)
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
@@ -272,9 +272,9 @@ func TestNextcloudConnectionEndToEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	rec = a.admin(http.MethodGet, base+"/remote-albums", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.JSONEq(t, `[{"id":"alice/Trip","name":"Trip","owner":"alice","count":1,"shared_with_me":false}]`, rec.Body.String())
+	assert.JSONEq(t, `[{"id":"1","name":"Trip","owner":"alice","count":1,"shared_with_me":false}]`, rec.Body.String())
 
-	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"alice/Trip"}, "favorites": true})
+	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"1"}, "favorites": true})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	rec = a.admin(http.MethodPost, base+"/sync", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -308,7 +308,7 @@ func TestNextcloudConnectionEndToEnd(t *testing.T) {
 	assert.Len(t, frame.pushed(), 1)
 
 	// The album the frame is limited to can't be deselected.
-	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d/albums", d.ID), map[string]any{"source": model.SourceNextcloudMemories, "album_ids": []uint{albumID(t, a, id, "alice/Trip")}})
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d/albums", d.ID), map[string]any{"source": model.SourceNextcloudMemories, "album_ids": []uint{albumID(t, a, id, "1")}})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"favorites": true})
 	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
