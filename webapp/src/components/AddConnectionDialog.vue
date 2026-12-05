@@ -88,6 +88,7 @@
             <NextcloudSignInPanel
               v-else
               :login-url="nc.loginUrl.value"
+              :server-url="form.url"
             ></NextcloudSignInPanel>
           </template>
 

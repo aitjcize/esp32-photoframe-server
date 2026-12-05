@@ -257,6 +257,7 @@
             v-else
             class="mb-4"
             :login-url="nc.loginUrl.value"
+            :server-url="form.url"
           ></NextcloudSignInPanel>
         </template>
         <template v-else>

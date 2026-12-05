@@ -74,6 +74,10 @@ func StartLogin(hc *http.Client, baseURL string) (*LoginFlow, error) {
 	if body.Login == "" || body.Poll.Token == "" {
 		return nil, fmt.Errorf("unexpected login flow response (is this a Nextcloud URL?)")
 	}
+	// The dashboard opens this page: a javascript: URL would run there.
+	if u, err := url.Parse(body.Login); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("the login flow returned an invalid login page URL")
+	}
 	return &LoginFlow{LoginURL: body.Login, Token: body.Poll.Token}, nil
 }
 

@@ -1,8 +1,10 @@
 package nextcloud
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,5 +83,34 @@ func TestRevokeAppPassword(t *testing.T) {
 	defer srv.Close()
 	if err := newTestClient(srv.URL).RevokeAppPassword(); err != nil || !called {
 		t.Fatalf("err=%v called=%v", err, called)
+	}
+}
+
+// The dashboard opens the login page: only an http(s) URL is accepted.
+func TestStartLoginRejectsANonHTTPLoginURL(t *testing.T) {
+	for _, login := range []string{"javascript:alert(document.domain)", "JavaScript:alert(1)", "data:text/html,x", "/relative", "https://"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"poll":{"token":"t"},"login":%q}`, login)
+		}))
+		if _, err := StartLogin(&http.Client{}, srv.URL); err == nil {
+			t.Errorf("%q accepted", login)
+		}
+		srv.Close()
+	}
+}
+
+func TestStartLoginErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "maintenance", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	if _, err := StartLogin(&http.Client{}, srv.URL); err == nil || !strings.Contains(err.Error(), "maintenance") {
+		t.Errorf("503: %v", err)
+	}
+	if _, err := StartLogin(&http.Client{}, "http://127.0.0.1:1"); err == nil {
+		t.Error("unreachable: no error")
+	}
+	if _, err := StartLogin(&http.Client{}, "://bad"); err == nil {
+		t.Error("bad URL: no error")
 	}
 }

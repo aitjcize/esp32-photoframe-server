@@ -5,6 +5,11 @@
       have opened; you can also scan the code with your phone, or copy the link
       into any browser.
     </div>
+    <div v-if="otherHost" class="mt-2 nc-other-host">
+      The sign-in page is on <b>{{ otherHost }}</b
+      >, not the server you entered. That is normal behind some proxies;
+      otherwise, don't sign in.
+    </div>
     <div v-if="loginUrl" class="nc-signin mt-3">
       <img
         v-if="qrDataUrl"
@@ -50,13 +55,27 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import QRCode from 'qrcode';
 
 // The Nextcloud Login Flow v2 page while a sign-in is waiting: as a QR code
 // for signing in on a phone, and as a link to copy into another browser.
 // The flow completes on the server whichever device grants access.
-const props = defineProps<{ loginUrl: string }>();
+const props = defineProps<{ loginUrl: string; serverUrl?: string }>();
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u.trim()).host.toLowerCase();
+  } catch {
+    return '';
+  }
+};
+// The login page's host when it differs from the entered server's
+const otherHost = computed(() => {
+  const login = hostOf(props.loginUrl);
+  const server = hostOf(props.serverUrl || '');
+  return login && server && login !== server ? login : '';
+});
 
 const qrDataUrl = ref('');
 const copied = ref(false);

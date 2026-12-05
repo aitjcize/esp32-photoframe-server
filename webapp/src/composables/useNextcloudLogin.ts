@@ -8,6 +8,17 @@ const DEADLINE_MS = 20 * 60 * 1000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// Only an http(s) page may be opened: a javascript: URL from a spoofed
+// server would run in the dashboard's origin.
+export const isWebUrl = (u: string): boolean => {
+  try {
+    const p = new URL(u);
+    return (p.protocol === 'http:' || p.protocol === 'https:') && !!p.host;
+  } catch {
+    return false;
+  }
+};
+
 // Signs a Nextcloud Memories connection in through Nextcloud's Login Flow v2:
 // the server starts the flow, the user signs in and grants access on their
 // Nextcloud in a new tab, and the server picks up the app password Nextcloud
@@ -49,6 +60,10 @@ export function useNextcloudLogin() {
       if (mine !== generation) {
         tab?.close();
         return null;
+      }
+      if (!isWebUrl(url)) {
+        tab?.close();
+        throw new Error('Nextcloud returned an invalid sign-in link.');
       }
       loginUrl.value = url;
       if (tab && !tab.closed) tab.location.href = url;

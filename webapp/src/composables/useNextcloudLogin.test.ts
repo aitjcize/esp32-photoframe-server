@@ -13,7 +13,7 @@ vi.mock('vue', async (orig) => ({
   onBeforeUnmount: () => {},
 }));
 
-import { useNextcloudLogin } from './useNextcloudLogin';
+import { isWebUrl, useNextcloudLogin } from './useNextcloudLogin';
 
 describe('useNextcloudLogin', () => {
   beforeEach(() => {
@@ -75,5 +75,36 @@ describe('useNextcloudLogin', () => {
     await expect(nc.signIn(1, tab as any)).rejects.toThrow('not nextcloud');
     expect(tab.close).toHaveBeenCalled();
     expect(nc.waiting.value).toBe(false);
+  });
+
+  it('never navigates to a non-http sign-in link', async () => {
+    mocks.nextcloudLoginStart.mockResolvedValue('javascript:alert(1)');
+    const tab = { closed: false, location: { href: '' }, close: vi.fn() };
+    const nc = useNextcloudLogin();
+    await expect(nc.signIn(1, tab as any)).rejects.toThrow(
+      'invalid sign-in link'
+    );
+    expect(tab.location.href).toBe('');
+    expect(tab.close).toHaveBeenCalled();
+    expect(nc.loginUrl.value).toBe('');
+    expect(mocks.nextcloudLoginStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('isWebUrl', () => {
+  it('accepts only http(s) URLs with a host', () => {
+    expect(isWebUrl('https://cloud.example/login/v2/flow/x')).toBe(true);
+    expect(isWebUrl('http://192.168.1.2/nextcloud/login')).toBe(true);
+    for (const u of [
+      'javascript:alert(1)',
+      ' JavaScript:alert(1)',
+      'data:text/html,<script>x</script>',
+      'vbscript:x',
+      '/login',
+      '',
+      'not a url',
+    ]) {
+      expect(isWebUrl(u), u).toBe(false);
+    }
   });
 });
