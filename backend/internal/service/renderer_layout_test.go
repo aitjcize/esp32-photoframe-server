@@ -2,9 +2,18 @@ package service
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/proto"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
@@ -51,5 +60,70 @@ func TestEveryLayoutShowsThePhotoDateOnItsOwn(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func overlayEvents(n int) []gcalendar.Event {
+	evs := make([]gcalendar.Event, n)
+	for i := range evs {
+		evs[i] = gcalendar.Event{Summary: fmt.Sprintf("event-%d", i), Start: time.Now().Add(time.Duration(i) * time.Hour)}
+	}
+	return evs
+}
+
+// Events that don't fit whole are dropped from the end, in every layout, so
+// none is cut in half. Needs a local Chrome/Chromium.
+func TestRenderDropsEventsThatDoNotFit(t *testing.T) {
+	if _, ok := launcher.LookPath(); !ok {
+		t.Skip("no Chrome/Chromium for the renderer")
+	}
+	s, err := NewRendererService()
+	require.NoError(t, err)
+	defer s.Close()
+	require.NoError(t, s.ensureBrowser())
+
+	evs := overlayEvents(10)
+	for _, tc := range []struct {
+		layout string
+		w, h   int
+	}{
+		{model.LayoutPhotoOverlay, 400, 240},
+		{model.LayoutPhotoInfo, 480, 800},
+		{model.LayoutSidePanel, 480, 800},
+	} {
+		t.Run(tc.layout, func(t *testing.T) {
+			var buf bytes.Buffer
+			require.NoError(t, s.tmpl.Execute(&buf, templateData{
+				Layout: tc.layout, Width: tc.w, Height: tc.h, BaseUnit: 4.8, PhotoRatio: 0.8,
+				IsPortrait: tc.h > tc.w, IsSmall: true, ShowDate: true, DateStr: "Sat, Dec 05",
+				ShowCalendar: true, Events: evs, NextEvent: &evs[0],
+			}))
+			page, err := s.browser.Page(proto.TargetCreateTarget{URL: "about:blank"})
+			require.NoError(t, err)
+			defer page.Close()
+			require.NoError(t, page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: tc.w, Height: tc.h, DeviceScaleFactor: 1}))
+			require.NoError(t, page.SetDocumentContent(buf.String()))
+			page.MustWaitStable()
+			_, err = page.Eval(dropOverflowingEventsJS)
+			require.NoError(t, err)
+
+			res, err := page.Eval(`() => {
+			  const box = document.querySelector('.info-panel, .overlay').getBoundingClientRect();
+			  const bottom = Math.min(box.bottom, window.innerHeight);
+			  const shown = [...document.querySelectorAll('.event-item, .event-inline')]
+			    .filter((el) => el.style.display !== 'none');
+			  const cut = shown.filter((el) => {
+			    const r = el.getBoundingClientRect();
+			    const list = el.parentElement.getBoundingClientRect();
+			    return r.top < 0 || r.bottom > bottom + 0.5 || (el.classList.contains('event-item') && r.bottom > list.bottom + 0.5);
+			  });
+			  return {shown: shown.length, cut: cut.length};
+			}`)
+			require.NoError(t, err)
+			shown, cut := res.Value.Get("shown").Int(), res.Value.Get("cut").Int()
+			assert.Equal(t, 0, cut, "events cut off")
+			assert.GreaterOrEqual(t, shown, 1)
+			assert.Less(t, shown, len(evs), "this panel has no room for all ten")
+		})
 	}
 }

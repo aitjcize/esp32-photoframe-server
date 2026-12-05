@@ -316,6 +316,10 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 	// Wait for fonts and images to load
 	page.MustWaitStable()
 
+	if _, err := page.Eval(dropOverflowingEventsJS); err != nil {
+		return nil, fmt.Errorf("failed to fit events: %w", err)
+	}
+
 	// Take screenshot
 	screenshot, err := page.Screenshot(true, &proto.PageCaptureScreenshot{
 		Format: proto.PageCaptureScreenshotFormatPng,
@@ -492,6 +496,30 @@ func filterOverlayEvents(events []gcalendar.Event, maxEvents int) []gcalendar.Ev
 	// Fallback to showing the first all-day event instead of nothing.
 	return []gcalendar.Event{events[0]}
 }
+
+// dropOverflowingEventsJS hides the last events until the rest fit whole in
+// their panel and on screen, so a full panel ends on a whole row.
+const dropOverflowingEventsJS = `() => {
+  document.querySelectorAll('.info-panel, .overlay').forEach((box) => {
+    const items = [...box.querySelectorAll('.event-item, .event-inline')];
+    const overflows = () => {
+      const b = box.getBoundingClientRect();
+      const top = Math.max(b.top, 0);
+      let bottom = Math.min(b.bottom, window.innerHeight);
+      const first = box.firstElementChild;
+      if (first && first.getBoundingClientRect().top < top - 0.5) return true;
+      const last = items.filter((el) => el.style.display !== 'none').pop();
+      if (!last) return false;
+      if (last.parentElement.classList.contains('events-list')) {
+        bottom = Math.min(bottom, last.parentElement.getBoundingClientRect().bottom);
+      }
+      return last.getBoundingClientRect().bottom > bottom + 0.5;
+    };
+    for (let i = items.length - 1; i > 0 && overflows(); i--) {
+      items[i].style.display = 'none';
+    }
+  });
+}`
 
 func init() {
 	// Suppress rod's own logging
@@ -746,6 +774,7 @@ const layoutTemplate = `<!DOCTYPE html>
     background: linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,0.35) 30%, rgba(0,0,0,0.43) 60%, rgba(0,0,0,0.55) 100%);
   }
   .layout-photo_overlay .overlay-left {
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: calc(var(--gap) * 0.5);
@@ -762,6 +791,9 @@ const layoutTemplate = `<!DOCTYPE html>
   .layout-photo_overlay .overlay .event-inline {
     font-size: var(--secondary-size);
     opacity: 0.9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* --- LAYOUT 3: Side Panel --- */
