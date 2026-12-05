@@ -89,26 +89,38 @@ func NewRendererService() (*RendererService, error) {
 		return nil, fmt.Errorf("failed to parse layout template: %w", err)
 	}
 
-	// Load Material Symbols font and encode as base64 for embedding in HTML.
-	// Try multiple paths: the Dockerfile saves it without brackets.
-	var fontBase64 string
-	fontPaths := []string{
-		"/usr/share/fonts/material/MaterialSymbolsOutlined.ttf",
-		"/usr/share/fonts/material/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
-	}
-	for _, fontPath := range fontPaths {
-		fontData, err := os.ReadFile(fontPath)
-		if err == nil {
-			fontBase64 = base64.StdEncoding.EncodeToString(fontData)
-			log.Printf("Loaded Material Symbols font from %s (%d bytes)", fontPath, len(fontData))
-			break
-		}
-	}
+	fontBase64 := loadFontBase64(materialFontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")))
 	if fontBase64 == "" {
 		log.Printf("Warning: could not read Material Symbols font from any known path (weather icons will degrade to text)")
 	}
 
 	return &RendererService{tmpl: tmpl, fontBase64: fontBase64}, nil
+}
+
+// materialFontPaths lists where to look for the Material Symbols font: the
+// MATERIAL_SYMBOLS_FONT path if set (make dev), then the Docker image's paths.
+func materialFontPaths(override string) []string {
+	paths := []string{
+		"/usr/share/fonts/material/MaterialSymbolsOutlined.ttf",
+		"/usr/share/fonts/material/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
+	}
+	if override != "" {
+		paths = append([]string{override}, paths...)
+	}
+	return paths
+}
+
+// loadFontBase64 returns the first readable font, base64-encoded for
+// embedding in the overlay HTML, or "" if none can be read.
+func loadFontBase64(paths []string) string {
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			log.Printf("Loaded Material Symbols font from %s (%d bytes)", path, len(data))
+			return base64.StdEncoding.EncodeToString(data)
+		}
+	}
+	return ""
 }
 
 // launchBrowser starts headless Chrome. Must be called with s.mu held.

@@ -17,6 +17,14 @@
   other way (firmware #161). The server no longer shows the switch or sends
   the setting, even to a frame whose older firmware still reports it.
 
+### Fixed
+
+- **Overlay icons in `make dev`** ([#71](https://github.com/aitjcize/esp32-photoframe-server/issues/71)).
+  Icons such as the photo-date camera showed as their names, because the
+  server only looked for the icon font at the Docker image's paths. A new
+  optional `MATERIAL_SYMBOLS_FONT` environment variable names the font file,
+  and `make dev` sets it and downloads the same font as the Docker image.
+
 ## v1.21.0
 
 ### Added

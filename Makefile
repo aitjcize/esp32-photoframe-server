@@ -58,17 +58,19 @@ dev:
 	else \
 		echo "epaper-image-convert $$have already installed, skipping..."; \
 	fi
-	@if [ ! -f bin/fonts/NotoSans-Regular.ttf ]; then \
-		echo "Downloading NotoSans font..."; \
-		mkdir -p bin/fonts; \
-		curl -sL "https://github.com/google/fonts/raw/main/ofl/notosans/NotoSans-Regular.ttf" -o bin/fonts/NotoSans-Regular.ttf; \
-	fi
 	@if [ ! -f bin/fonts/MaterialSymbolsOutlined.ttf ]; then \
 		echo "Downloading Material Symbols font..."; \
 		mkdir -p bin/fonts; \
-		curl -sL "https://github.com/google/material-design-icons/raw/master/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D.ttf" -o bin/fonts/MaterialSymbolsOutlined.ttf; \
+		url=$$(curl -sL "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:FILL,GRAD,opsz,wght@1,0,48,400" | grep -o 'https://[^)]*\.ttf' | head -n1); \
+		if [ -n "$$url" ] && curl -sfL "$$url" -o bin/fonts/MaterialSymbolsOutlined.ttf.tmp; then \
+			mv bin/fonts/MaterialSymbolsOutlined.ttf.tmp bin/fonts/MaterialSymbolsOutlined.ttf; \
+		else \
+			rm -f bin/fonts/MaterialSymbolsOutlined.ttf.tmp; \
+			echo "Warning: couldn't download the Material Symbols font; overlay icons will show as text"; \
+		fi; \
 	fi
 	@echo "Building frontend..."
 	@cd webapp && npm install && npm run build
 	@echo "Starting server locally..."
-	@cd backend && CGO_ENABLED=1 DATA_DIR=$(PWD)/data DB_PATH=$(PWD)/data/photoframe.db STATIC_DIR=../webapp/dist go run .
+	@cd backend && CGO_ENABLED=1 DATA_DIR=$(PWD)/data DB_PATH=$(PWD)/data/photoframe.db STATIC_DIR=../webapp/dist \
+		MATERIAL_SYMBOLS_FONT=$(PWD)/bin/fonts/MaterialSymbolsOutlined.ttf go run .
