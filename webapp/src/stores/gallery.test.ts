@@ -321,6 +321,10 @@ describe('gallery store: Google picker', () => {
   it.each([
     ['synology_photos', 'Use the Sync button in Synology settings'],
     ['immich', 'Use the Sync button in Immich settings'],
+    [
+      'nextcloud_memories',
+      'Use the Sync button in Nextcloud Memories settings',
+    ],
     ['gallery', 'Use the Upload button'],
   ] as const)(
     'on %s it points elsewhere instead of opening',

@@ -31,6 +31,12 @@ describe('connectionSubtitle', () => {
     ],
     ['synology_photos', { url: 'https://nas:5001' }, 'https://nas:5001'],
     ['synology_photos', { account: 'me' }, ''],
+    [
+      'nextcloud_memories',
+      { username: 'alice', url: 'https://cloud' },
+      'alice @ https://cloud',
+    ],
+    ['nextcloud_memories', { url: 'https://cloud' }, 'https://cloud'],
     ['google_photos', { email: 'a@b.c' }, 'a@b.c'],
     ['google_calendar', { email: 'cal@b.c' }, 'cal@b.c'],
     ['unsplash', { has_api_key: true }, ''],
@@ -222,6 +228,23 @@ describe('connections store', () => {
     await expect(store.googleLoginUrl(1)).resolves.toBe('https://consent');
     await store.sync(1);
     expect(backend.calls('POST connections/1/sync')).toHaveLength(1);
+  });
+
+  it('starts a Nextcloud sign-in and reads its progress', async () => {
+    backend = fakeBackend({
+      'POST connections/8/nextcloud/login': {
+        data: { login_url: 'https://cloud/flow' },
+      },
+      'GET connections/8/nextcloud/login': { data: { state: 'pending' } },
+    });
+    freshPinia();
+    const store = useConnectionsStore();
+    await expect(store.nextcloudLoginStart(8)).resolves.toBe(
+      'https://cloud/flow'
+    );
+    await expect(store.nextcloudLoginStatus(8)).resolves.toEqual({
+      state: 'pending',
+    });
   });
 
   it('clearPhotos turns sync off; clearPhotosKeepSync leaves it on; both zero the count', async () => {

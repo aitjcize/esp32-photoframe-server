@@ -32,6 +32,8 @@ const immich = (over: Partial<Connection> = {}): Connection => ({
 });
 const synology = (over: Partial<Connection> = {}): Connection =>
   immich({ id: 4, source: 'synology_photos', name: 'NAS', ...over });
+const nextcloud = (over: Partial<Connection> = {}): Connection =>
+  immich({ id: 8, source: 'nextcloud_memories', name: 'Cloud', ...over });
 
 function mountCard(
   connection: Connection,
@@ -434,5 +436,97 @@ describe('ConnectionCard actions', () => {
     };
     await click(findButton('Sync Now'));
     expect(showMessage).toHaveBeenCalledWith('Sync Failed: busy', true);
+  });
+});
+
+describe('ConnectionCard Nextcloud', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const signedIn = nextcloud({
+    connected: true,
+    config: { url: 'https://cloud.example', username: 'alice' },
+  });
+  const albumRoutes = {
+    'GET connections/8/count': { data: { count: 2 } },
+    'GET connections/8/remote-albums': {
+      data: [
+        { id: 'bob/Party', name: 'Party', owner: 'bob', shared_with_me: true },
+      ],
+    },
+    'GET albums': { data: [] },
+  };
+
+  it('signs in through the login flow and reports the account', async () => {
+    const tab = { closed: false, location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(tab as any);
+    const states = ['done'];
+    const { showMessage } = mountCard(nextcloud(), {
+      'PUT connections/8': (req: any) => ({
+        data: nextcloud({ config: { url: req.body.config.url } }),
+      }),
+      'POST connections/8/nextcloud/login': {
+        data: { login_url: 'https://cloud.example/login/v2/flow/x' },
+      },
+      'GET connections/8/nextcloud/login': () => ({
+        data: { state: states.shift() },
+      }),
+      'POST connections/8/test': { data: signedIn },
+      ...albumRoutes,
+    });
+    await flushPromises();
+    expect(findButton('Sign in with Nextcloud').disabled).toBe(true);
+    await typeInto(inputByLabel('Nextcloud URL'), 'https://cloud.example');
+    vi.useFakeTimers();
+    await click(findButton('Sign in with Nextcloud'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(backend.calls('PUT connections/8')[0].body).toEqual({
+      config: { url: 'https://cloud.example' },
+      enabled: true,
+    });
+    expect(tab.location.href).toBe('https://cloud.example/login/v2/flow/x');
+    await vi.advanceTimersByTimeAsync(2000);
+    vi.useRealTimers();
+    await flushPromises();
+    expect(showMessage).toHaveBeenCalledWith('Signed in as alice.');
+  });
+
+  it('reports a failed sign-in and closes the tab', async () => {
+    const tab = { closed: false, location: { href: '' }, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(tab as any);
+    const { showMessage } = mountCard(nextcloud(), {
+      'PUT connections/8': { data: nextcloud() },
+      'POST connections/8/nextcloud/login': {
+        data: { login_url: 'javascript:alert(1)' },
+      },
+    });
+    await flushPromises();
+    await typeInto(inputByLabel('Nextcloud URL'), 'https://cloud.example');
+    await click(findButton('Sign in with Nextcloud'));
+    await flushPromises();
+    expect(tab.location.href).toBe('');
+    expect(tab.close).toHaveBeenCalled();
+    expect(showMessage).toHaveBeenCalledWith(
+      'Sign-in failed: Nextcloud returned an invalid sign-in link.',
+      true
+    );
+  });
+
+  it('shows the account and its shared albums, and signs out', async () => {
+    const { showMessage } = mountCard(signedIn, {
+      ...albumRoutes,
+      'POST connections/8/logout': { data: {} },
+      'GET connections/8': {
+        data: nextcloud({ config: { url: 'https://cloud.example' } }),
+      },
+    });
+    await flushPromises();
+    expect(bodyText()).toContain('alice @ https://cloud.example');
+    expect(bodyText()).toContain('Party');
+    await click(findButton('Sign out'));
+    expect(backend.calls('POST connections/8/logout')).toHaveLength(1);
+    expect(showMessage).toHaveBeenCalledWith('Signed out.');
   });
 });

@@ -241,4 +241,74 @@ describe('AddConnectionDialog', () => {
     expect(backend.calls('GET connections/11/google/login')).toHaveLength(1);
     expect(wrapper.emitted('created')?.[0]?.[0]).toMatchObject({ id: 11 });
   });
+
+  describe('Nextcloud Memories', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('saves the URL, sends the tab to the sign-in page and closes once access is granted', async () => {
+      const tab = {
+        closed: false,
+        opener: {},
+        location: { href: '' },
+        close: vi.fn(),
+      };
+      vi.spyOn(window, 'open').mockReturnValue(tab as any);
+      const states = ['pending', 'done'];
+      mountDialog({
+        'POST connections': { data: row(5, 'nextcloud_memories', 'Cloud') },
+        'PUT connections/5': { data: row(5, 'nextcloud_memories', 'Cloud') },
+        'POST connections/5/nextcloud/login': {
+          data: { login_url: 'https://cloud.example/login/v2/flow/x' },
+        },
+        'GET connections/5/nextcloud/login': () => ({
+          data: { state: states.shift() },
+        }),
+        'POST connections/5/test': {
+          data: {
+            ...row(5, 'nextcloud_memories', 'Cloud', true),
+            config: { username: 'alice' },
+          },
+        },
+      });
+      await chooseProvider('Nextcloud Memories');
+      await typeInto(inputByLabel('Nextcloud URL'), 'https://cloud.example');
+      vi.useFakeTimers();
+      await click(findButton('Sign in with Nextcloud'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(backend.calls('PUT connections/5')[0].body).toEqual({
+        config: { url: 'https://cloud.example' },
+      });
+      expect(tab.opener).toBeNull();
+      expect(tab.location.href).toBe('https://cloud.example/login/v2/flow/x');
+      expect(bodyText()).toContain('Waiting for you to sign in');
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(wrapper.emitted('created')?.[0]?.[0]).toMatchObject({
+        id: 5,
+        connected: true,
+      });
+      expect(wrapper.emitted('update:modelValue')).toEqual([[false]]);
+    });
+
+    it('closes the tab and shows why when the sign-in cannot start', async () => {
+      const tab = { closed: false, location: { href: '' }, close: vi.fn() };
+      vi.spyOn(window, 'open').mockReturnValue(tab as any);
+      mountDialog({
+        'POST connections': { data: row(6, 'nextcloud_memories', 'Cloud') },
+        'PUT connections/6': { data: row(6, 'nextcloud_memories', 'Cloud') },
+        'POST connections/6/nextcloud/login': {
+          status: 400,
+          data: { error: 'not a Nextcloud' },
+        },
+      });
+      await chooseProvider('Nextcloud Memories');
+      await typeInto(inputByLabel('Nextcloud URL'), 'https://example.com');
+      await click(findButton('Sign in with Nextcloud'));
+      await flushPromises();
+      expect(tab.close).toHaveBeenCalled();
+      expect(bodyText()).toContain('Connection failed: not a Nextcloud');
+    });
+  });
 });
