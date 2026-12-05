@@ -292,18 +292,21 @@ func IsServableImage(p Photo) bool {
 	return true
 }
 
-// TakenAt dates a photo: its taken timestamp when the server sent one,
-// otherwise the start of its day.
+// TakenAt dates a photo at noon UTC of its local calendar date. Memories
+// stores local wall-clock times as if they were UTC; noon keeps the date
+// for frames within UTC±11 that format it in their own timezone.
 func (p Photo) TakenAt() *time.Time {
-	var t time.Time
+	var day time.Time
 	switch {
-	case p.DateTaken > 0:
-		t = time.Unix(p.DateTaken, 0).UTC()
-	case p.DayID > 0:
-		t = time.Unix(p.DayID*86400, 0).UTC()
+	case p.DateTaken != 0: // negative before 1970
+		day = time.Unix(p.DateTaken, 0).UTC()
+	case p.DayID != 0:
+		day = time.Unix(p.DayID*86400, 0).UTC()
 	default:
 		return nil
 	}
+	y, m, d := day.Date()
+	t := time.Date(y, m, d, 12, 0, 0, 0, time.UTC)
 	return &t
 }
 
