@@ -175,3 +175,43 @@ func TestNextcloudLoginRefusesAJavascriptLoginURL(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"state":"idle"}`, rec.Body.String())
 }
+
+func (f *fakeNextcloud) revokedList() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.revoked...)
+}
+
+// Moving the connection to another URL or deleting it revokes the app
+// password on the Nextcloud that issued it.
+func TestNextcloudAppPasswordsAreRevokedWhenDropped(t *testing.T) {
+	a := newTestApp(t)
+	f := newFakeNextcloud(t)
+	create := func() (uint, string) {
+		id := idOf(a.createConnection(map[string]any{
+			"source": model.SourceNextcloudMemories, "config": map[string]any{"url": f.srv.URL},
+		}))
+		return id, a.nextcloudSignedIn(f, id)
+	}
+
+	id, pw := create()
+	rec := a.admin(http.MethodPut, fmt.Sprintf("/api/connections/%d", id), map[string]any{
+		"config": map[string]any{"url": "http://127.0.0.1:1/nextcloud"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	eventually(t, func() bool { return len(f.revokedList()) == 1 }, "revoked after the URL change")
+	assert.Equal(t, []string{pw}, f.revokedList())
+
+	// A rename keeps the credentials.
+	id, pw = create()
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/connections/%d", id), map[string]any{
+		"name": "Family", "config": map[string]any{"url": f.srv.URL + "/", "auto_sync_enabled": true},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, true, decodeJSON[map[string]any](t, rec)["connected"])
+
+	rec = a.admin(http.MethodDelete, fmt.Sprintf("/api/connections/%d", id), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	eventually(t, func() bool { return len(f.revokedList()) == 2 }, "revoked after the delete")
+	assert.Equal(t, pw, f.revokedList()[1])
+}

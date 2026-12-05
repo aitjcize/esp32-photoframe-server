@@ -429,6 +429,12 @@ func (h *ConnectionsHandler) Update(c echo.Context) error {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
 	}
+	// Nextcloud credentials a URL change dropped are revoked on the old server.
+	if conn.Source == model.SourceNextcloudMemories {
+		if old := before.NextcloudConfig(); old.AppPassword != conn.NextcloudConfig().AppPassword {
+			service.RevokeNextcloudAppPassword(old)
+		}
+	}
 	h.conns.Updated(conn.ID)
 	fresh, err := h.conns.Store().Get(conn.ID)
 	if err != nil {

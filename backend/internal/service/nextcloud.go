@@ -173,6 +173,12 @@ func (s *NextcloudService) pollLogin(ctx context.Context, hc *http.Client, baseU
 			err = s.storeCredentials(baseURL, creds)
 		}
 		s.credMu.Unlock()
+		if err != nil {
+			// Not kept: don't leave the new app password behind either.
+			RevokeNextcloudAppPassword(model.NextcloudConfig{
+				URL: baseURL, Username: creds.LoginName, AppPassword: creds.AppPassword,
+			})
+		}
 		switch {
 		case errors.Is(err, context.Canceled):
 			finish(NextcloudLoginFailed, "the sign-in was cancelled")
@@ -198,6 +204,7 @@ func (s *NextcloudService) storeCredentials(baseURL string, creds *nextcloud.Cre
 	if cfg.URL != baseURL {
 		return errors.New("the Nextcloud URL changed during sign-in")
 	}
+	old := cfg
 	cfg.Username = creds.LoginName
 	cfg.AppPassword = creds.AppPassword
 	if err := c.EncodeConfig(cfg); err != nil {
@@ -208,7 +215,24 @@ func (s *NextcloudService) storeCredentials(baseURL string, creds *nextcloud.Cre
 		return err
 	}
 	s.Reconfigure()
+	if old.AppPassword != cfg.AppPassword {
+		RevokeNextcloudAppPassword(old) // the sign-in it replaces
+	}
 	return nil
+}
+
+// RevokeNextcloudAppPassword deletes an app password this server no longer
+// uses from the Nextcloud that issued it, in the background (best effort).
+func RevokeNextcloudAppPassword(cfg model.NextcloudConfig) {
+	if cfg.URL == "" || cfg.Username == "" || cfg.AppPassword == "" {
+		return
+	}
+	go func() {
+		client := nextcloud.NewClient(cfg.URL, cfg.Username, cfg.AppPassword)
+		if err := client.RevokeAppPassword(); err != nil {
+			log.Printf("Nextcloud %s: revoke an unused app password: %v", cfg.URL, err)
+		}
+	}()
 }
 
 // LoginStatus reports the sign-in in progress or last finished.

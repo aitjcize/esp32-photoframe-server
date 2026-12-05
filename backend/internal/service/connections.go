@@ -323,6 +323,9 @@ func (m *ConnectionManager) Delete(id uint) error {
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}
+	if row.Source == model.SourceNextcloudMemories {
+		RevokeNextcloudAppPassword(row.NextcloudConfig())
+	}
 	gcOrphanThumbnails(m.db)
 	return nil
 }

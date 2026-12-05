@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -211,9 +212,31 @@ func TestNextcloudAutoSyncGate(t *testing.T) {
 	assert.True(t, svc.isAutoSyncConfigured())
 }
 
+// revocations records the app passwords a fake Nextcloud was asked to revoke.
+type revocations struct {
+	mu  sync.Mutex
+	pws []string
+}
+
+func (v *revocations) record(r *http.Request) {
+	if r.Method == http.MethodDelete && r.URL.Path == "/ocs/v2.php/core/apppassword" {
+		_, pw, _ := r.BasicAuth()
+		v.mu.Lock()
+		v.pws = append(v.pws, pw)
+		v.mu.Unlock()
+	}
+}
+
+func (v *revocations) list() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return append([]string(nil), v.pws...)
+}
+
 // loginFake answers the login flow: grant decides whether a poll hands
-// over credentials, and block holds polls until the test ends.
-func loginFake(t *testing.T, grant func() bool, block chan struct{}) *httptest.Server {
+// over credentials (app password "late"), and block holds polls until the
+// test ends. Revocations land in revoked.
+func loginFake(t *testing.T, grant func() bool, block chan struct{}, revoked *revocations) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -232,6 +255,9 @@ func loginFake(t *testing.T, grant func() bool, block chan struct{}) *httptest.S
 			}
 			_, _ = w.Write([]byte(`{"loginName":"alice","appPassword":"late"}`))
 		default:
+			if revoked != nil {
+				revoked.record(r)
+			}
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -260,7 +286,7 @@ func storedAppPassword(t *testing.T, svc *NextcloudService) string {
 func TestNextcloudStopAbortsAPollInFlight(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
-	srv := loginFake(t, nil, block)
+	srv := loginFake(t, nil, block, nil)
 	svc := loginService(t, srv.URL)
 	svc.loginHTTP = &http.Client{Timeout: time.Minute}
 
@@ -297,7 +323,8 @@ func (c *cancelAfterPoll) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // Credentials that arrive after the flow was cancelled are not stored.
 func TestNextcloudCancelledFlowStoresNothing(t *testing.T) {
-	srv := loginFake(t, func() bool { return true }, nil)
+	var revoked revocations
+	srv := loginFake(t, func() bool { return true }, nil, &revoked)
 	svc := loginService(t, srv.URL)
 	svc.loginHTTP = &http.Client{Transport: &cancelAfterPoll{base: http.DefaultTransport, cancel: svc.Stop}}
 
@@ -307,13 +334,102 @@ func TestNextcloudCancelledFlowStoresNothing(t *testing.T) {
 		2*time.Second, 5*time.Millisecond)
 	assert.Contains(t, svc.LoginStatus().Error, "cancelled")
 	assert.Empty(t, storedAppPassword(t, svc))
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond,
+		"the unused app password is revoked")
+	assert.Equal(t, []string{"late"}, revoked.list())
+}
+
+func setNextcloudConfig(t *testing.T, svc *NextcloudService, edit func(*model.NextcloudConfig)) {
+	t.Helper()
+	c, cfg, err := svc.config()
+	require.NoError(t, err)
+	edit(&cfg)
+	require.NoError(t, c.EncodeConfig(cfg))
+	require.NoError(t, svc.conns.Update(&c))
+}
+
+// Signing in again revokes the app password it replaces.
+func TestNextcloudSignInAgainRevokesTheOldAppPassword(t *testing.T) {
+	var revoked revocations
+	srv := loginFake(t, func() bool { return true }, nil, &revoked)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+	setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.Username, c.AppPassword = "alice", "old" })
+
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginDone },
+		2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, "late", storedAppPassword(t, svc))
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, []string{"old"}, revoked.list())
+}
+
+// Credentials for a URL the connection no longer has are revoked, not kept.
+func TestNextcloudURLChangeDuringSignInRevokesTheNewAppPassword(t *testing.T) {
+	var revoked revocations
+	var svc *NextcloudService
+	srv := loginFake(t, func() bool {
+		setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.URL = "http://elsewhere" })
+		return true
+	}, nil, &revoked)
+	svc = loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+
+	_, err := svc.BeginLogin(context.Background())
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return svc.LoginStatus().State == NextcloudLoginFailed },
+		2*time.Second, 5*time.Millisecond)
+	assert.Contains(t, svc.LoginStatus().Error, "URL changed")
+	assert.Empty(t, storedAppPassword(t, svc))
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, []string{"late"}, revoked.list())
+}
+
+// Deleting a connection revokes its app password; credentials a flow
+// receives after that are revoked as well.
+func TestNextcloudDeleteRevokesTheAppPassword(t *testing.T) {
+	var revoked revocations
+	srv := loginFake(t, nil, nil, &revoked)
+	db := setupGoogleDB(t)
+	m := NewConnectionManager(db, nil, nil, nil)
+	conn := mkConnection(t, db, model.SourceNextcloudMemories, "Cloud", model.NextcloudConfig{
+		URL: srv.URL, Username: "alice", AppPassword: "in-use",
+	})
+	_, err := m.Nextcloud(conn.ID)
+	require.NoError(t, err)
+	require.NoError(t, m.Delete(conn.ID))
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, []string{"in-use"}, revoked.list())
+}
+
+// Credentials that reach a deleted connection are revoked.
+func TestNextcloudCredentialsForADeletedConnectionAreRevoked(t *testing.T) {
+	var revoked revocations
+	srv := loginFake(t, func() bool { return true }, nil, &revoked)
+	svc := loginService(t, srv.URL)
+	svc.loginHTTP = srv.Client()
+	require.NoError(t, svc.conns.Delete(svc.id))
+	_, cfg, _ := svc.config()
+	assert.Empty(t, cfg.URL)
+
+	// BeginLogin needs the row; drive the poll directly as if it began before.
+	ctx, cancel := context.WithCancel(context.Background())
+	l := &nextcloudLogin{state: NextcloudLoginPending, cancel: cancel}
+	svc.mu.Lock()
+	svc.login = l
+	svc.mu.Unlock()
+	svc.pollLogin(ctx, srv.Client(), srv.URL, "tok", l)
+	assert.Equal(t, NextcloudLoginFailed, svc.LoginStatus().State)
+	require.Eventually(t, func() bool { return len(revoked.list()) == 1 }, 2*time.Second, 5*time.Millisecond)
+	assert.Equal(t, []string{"late"}, revoked.list())
 }
 
 // A new sign-in replaces the earlier one.
 func TestNextcloudBeginLoginAgainReplacesTheFirstFlow(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
-	srv := loginFake(t, nil, block)
+	srv := loginFake(t, nil, block, nil)
 	svc := loginService(t, srv.URL)
 	svc.loginHTTP = &http.Client{Timeout: time.Minute}
 
