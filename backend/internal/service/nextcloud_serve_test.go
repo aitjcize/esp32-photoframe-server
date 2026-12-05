@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -208,4 +209,88 @@ func TestNextcloudSourceServesASyncedPhoto(t *testing.T) {
 	img.ConnectionID = &other
 	_, err = m.NextcloudForImage(img)
 	assert.Error(t, err)
+}
+
+// The virtual collections each map to their Memories query.
+func TestNextcloudFetchVirtualCollections(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, _, _ := nextcloudManaged(t, f.srv.URL)
+	for _, ext := range []string{model.VirtualAll, model.VirtualFavorites} {
+		assets, err := svc.FetchAlbumAssets(model.Album{Kind: model.AlbumKindVirtual, ExternalID: ext})
+		require.NoError(t, err, ext)
+		require.Len(t, assets, 1, ext)
+		assert.Equal(t, "11", assets[0].ExternalID)
+	}
+	// Day 20000 is 2024-10-04; the fake has no photo on today's date.
+	for _, mode := range []string{MemoryModeAll, MemoryModeLatest} {
+		setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.MemoryMode = mode })
+		_, err := svc.FetchAlbumAssets(model.Album{Kind: model.AlbumKindVirtual, ExternalID: model.VirtualMemories})
+		require.NoError(t, err, mode)
+	}
+	_, err := svc.FetchAlbumAssets(model.Album{Kind: model.AlbumKindVirtual, ExternalID: "__bogus__"})
+	assert.ErrorContains(t, err, "unknown virtual album")
+
+	remote, err := svc.ListRemoteAlbums()
+	require.NoError(t, err)
+	assert.Equal(t, []RemoteAlbum{{ExternalID: "alice/Trip", Name: "Trip"}}, remote)
+}
+
+func TestNextcloudSyncBackend(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, conn, _ := nextcloudManaged(t, f.srv.URL)
+	assert.Equal(t, conn.ID, svc.ConnectionID())
+	assert.Equal(t, model.SourceNextcloudMemories, svc.Source())
+	require.NoError(t, svc.SetSyncAlbums([]string{"alice/Trip"}, false, false, false))
+
+	require.NoError(t, svc.ClearAndResync())
+	require.Eventually(t, func() bool {
+		n, err := svc.GetPhotoCount()
+		return err == nil && n == 1 && !svc.IsSyncing()
+	}, 5*time.Second, 10*time.Millisecond)
+	assert.Empty(t, svc.LastSyncError())
+
+	require.NoError(t, svc.ClearPhotos())
+	n, err := svc.GetPhotoCount()
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	setNextcloudConfig(t, svc, func(c *model.NextcloudConfig) { c.AutoSyncEnabled, c.AutoSyncIntervalMinutes = true, 30 })
+	on, every := svc.getAutoSyncConfig()
+	assert.True(t, on)
+	assert.Equal(t, 30*time.Minute, every)
+}
+
+// Signing out forgets the credentials even when the Nextcloud is gone.
+func TestNextcloudLogoutWithTheServerGone(t *testing.T) {
+	f := newFakeNextcloud(t)
+	svc, _, _, _ := nextcloudManaged(t, f.srv.URL)
+	f.srv.Close()
+	require.NoError(t, svc.Logout())
+	_, cfg, err := svc.config()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.AppPassword)
+	assert.Equal(t, f.srv.URL, cfg.URL)
+	assert.Zero(t, f.revoked.Load())
+}
+
+func TestNextcloudServiceOfADeletedConnection(t *testing.T) {
+	db := setupGoogleDB(t)
+	svc := NewNextcloudService(db, NewConnectionStore(db), 4242)
+	assert.Error(t, svc.Logout())
+	assert.False(t, svc.isAutoSyncConfigured())
+	on, _ := svc.getAutoSyncConfig()
+	assert.False(t, on)
+	_, err := svc.ListAlbums()
+	assert.Error(t, err)
+	_, err = svc.ListRemoteAlbums()
+	assert.Error(t, err)
+	_, err = svc.FetchAlbumAssets(model.Album{ExternalID: "alice/Trip"})
+	assert.Error(t, err)
+
+	m := NewConnectionManager(db, nil, nil, nil)
+	_, err = m.Nextcloud(4242)
+	assert.Error(t, err)
+	immich := mkConnection(t, db, model.SourceImmich, "I", model.ImmichConfig{URL: "http://x", APIKey: "k"})
+	_, err = m.Nextcloud(immich.ID)
+	assert.ErrorContains(t, err, "not nextcloud_memories")
 }

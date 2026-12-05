@@ -2,11 +2,13 @@ package handler
 
 import (
 	"fmt"
+	"image"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -127,8 +129,11 @@ func (a *testApp) nextcloudWithPhoto(f *fakeNextcloud) (uint, model.Image) {
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	var img model.Image
 	eventually(a.t, func() bool {
-		return a.db.Where("source = ? AND external_id = ?", model.SourceNextcloudMemories, "11").First(&img).Error == nil
+		var n int64
+		a.db.Model(&model.Image{}).Where("source = ? AND external_id = ?", model.SourceNextcloudMemories, "11").Count(&n)
+		return n == 1
 	}, "the photo is synced")
+	require.NoError(a.t, a.db.Where("source = ? AND external_id = ?", model.SourceNextcloudMemories, "11").First(&img).Error)
 	return id, img
 }
 
@@ -214,4 +219,149 @@ func TestNextcloudAppPasswordsAreRevokedWhenDropped(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	eventually(t, func() bool { return len(f.revokedList()) == 2 }, "revoked after the delete")
 	assert.Equal(t, pw, f.revokedList()[1])
+}
+
+func (f *fakeNextcloud) grant() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.granted = true
+}
+
+// The whole life of a Nextcloud connection over the API: sign-in through
+// the login flow, albums, sync, serving and pushing a photo, sign-out.
+func TestNextcloudConnectionEndToEnd(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	f := newFakeNextcloud(t)
+
+	// Credentials can't be set through the API, only by the login flow.
+	conn := a.createConnection(map[string]any{
+		"source": model.SourceNextcloudMemories,
+		"config": map[string]any{"url": f.srv.URL + "/", "username": "mallory", "app_password": "planted", "memory_mode": "bogus"},
+	})
+	id := idOf(conn)
+	assert.Equal(t, "Nextcloud Memories", conn["name"])
+	assert.Equal(t, false, conn["connected"])
+	cfg := conn["config"].(map[string]any)
+	assert.Equal(t, f.srv.URL, cfg["url"])
+	assert.Equal(t, "", cfg["username"])
+	assert.Equal(t, false, cfg["has_app_password"])
+	assert.Equal(t, "all", cfg["memory_mode"])
+
+	base := fmt.Sprintf("/api/connections/%d", id)
+	rec := a.admin(http.MethodGet, base+"/nextcloud/login", nil)
+	assert.JSONEq(t, `{"state":"idle"}`, rec.Body.String())
+	rec = a.admin(http.MethodPost, base+"/nextcloud/login", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, f.srv.URL+"/login/v2/flow/abc", decodeJSON[map[string]string](t, rec)["login_url"])
+	rec = a.admin(http.MethodGet, base+"/nextcloud/login", nil)
+	assert.Equal(t, "pending", decodeJSON[map[string]any](t, rec)["state"])
+
+	f.grant()
+	eventually(t, func() bool {
+		rec := a.admin(http.MethodGet, base+"/nextcloud/login", nil)
+		return decodeJSON[map[string]any](t, rec)["state"] == "done"
+	}, "the login flow completes")
+	rec = a.admin(http.MethodGet, base, nil)
+	got := decodeJSON[map[string]any](t, rec)
+	assert.Equal(t, true, got["connected"])
+	assert.Equal(t, "alice", got["config"].(map[string]any)["username"])
+	assert.NotContains(t, rec.Body.String(), "app-pw-", "the app password never leaves the server")
+
+	rec = a.admin(http.MethodPost, base+"/test", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = a.admin(http.MethodGet, base+"/remote-albums", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.JSONEq(t, `[{"id":"alice/Trip","name":"Trip","owner":"alice","count":1,"shared_with_me":false}]`, rec.Body.String())
+
+	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"alice/Trip"}, "favorites": true})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = a.admin(http.MethodPost, base+"/sync", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	count := func() float64 {
+		rec := a.admin(http.MethodGet, base+"/count", nil)
+		return decodeJSON[map[string]any](t, rec)["count"].(float64)
+	}
+	eventually(t, func() bool { return count() == 1 }, "the photo is imported once")
+	eventually(t, func() bool {
+		rec := a.admin(http.MethodGet, base+"/sync-status", nil)
+		return decodeJSON[map[string]any](t, rec)["running"] == false
+	}, "the sync finishes")
+
+	// Dated by its day: 2022-01-08 wherever the frame is.
+	var img model.Image
+	require.NoError(t, a.db.Where("source = ? AND external_id = ?", model.SourceNextcloudMemories, "11").First(&img).Error)
+	require.NotNil(t, img.PhotoTakenAt)
+	ny, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	assert.Equal(t, "2022-01-08", img.PhotoTakenAt.In(ny).Format("2006-01-02"))
+
+	// A frame bound to the connection is served its photo, and can be
+	// pushed it.
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)
+	d, tok := a.device(model.Device{Host: hostOf(frame.srv), Source: model.SourceNextcloudMemories, ImageConnectionID: &id, Width: 64, Height: 40})
+	rec = a.request(http.MethodGet, "/image", nil, tok)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, image.Rect(0, 0, 64, 40), decodePNG(t, rec.Body.Bytes()).Bounds())
+	rec = a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": img.ID})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Len(t, frame.pushed(), 1)
+
+	// The album the frame is limited to can't be deselected.
+	rec = a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d/albums", d.ID), map[string]any{"source": model.SourceNextcloudMemories, "album_ids": []uint{albumID(t, a, id, "alice/Trip")}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"favorites": true})
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+
+	// Signing out revokes the app password and forgets it.
+	rec = a.admin(http.MethodPost, base+"/logout", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []string{"app-pw-1"}, f.revokedList())
+	rec = a.admin(http.MethodGet, base, nil)
+	assert.Equal(t, false, decodeJSON[map[string]any](t, rec)["connected"])
+	rec = a.admin(http.MethodGet, base+"/remote-albums", nil)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	rec = a.admin(http.MethodPost, base+"/test", nil)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func albumID(t *testing.T, a *testApp, connID uint, ext string) uint {
+	t.Helper()
+	var al model.Album
+	require.NoError(t, a.db.Where("connection_id = ? AND external_id = ?", connID, ext).First(&al).Error)
+	return al.ID
+}
+
+// Credentials the Nextcloud no longer accepts read as 401 for the picker.
+func TestNextcloudRemoteAlbumsReportsRevokedCredentials(t *testing.T) {
+	a := newTestApp(t)
+	f := newFakeNextcloud(t)
+	id := idOf(a.createConnection(map[string]any{
+		"source": model.SourceNextcloudMemories, "config": map[string]any{"url": f.srv.URL},
+	}))
+	a.nextcloudSignedIn(f, id)
+	f.mu.Lock()
+	f.valid = map[string]bool{}
+	f.mu.Unlock()
+	rec := a.admin(http.MethodGet, fmt.Sprintf("/api/connections/%d/remote-albums", id), nil)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	rec = a.admin(http.MethodPost, fmt.Sprintf("/api/connections/%d/test", id), nil)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "invalid username or app password")
+}
+
+func TestNextcloudLoginRoutesRefuseOtherConnections(t *testing.T) {
+	a := newTestApp(t)
+	immich := idOf(a.createConnection(map[string]any{"source": model.SourceImmich, "config": map[string]any{"url": "http://127.0.0.1:1", "api_key": "k"}}))
+	blank := idOf(a.createConnection(map[string]any{"source": model.SourceNextcloudMemories}))
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec := a.admin(method, fmt.Sprintf("/api/connections/%d/nextcloud/login", immich), nil)
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "not a Nextcloud Memories connection")
+		rec = a.admin(method, "/api/connections/999/nextcloud/login", nil)
+		assert.Equal(t, http.StatusNotFound, rec.Code)
+	}
+	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/connections/%d/nextcloud/login", blank), nil)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), "enter the Nextcloud URL first")
 }

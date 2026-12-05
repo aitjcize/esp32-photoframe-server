@@ -1,12 +1,14 @@
 package nextcloud
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
@@ -105,5 +107,73 @@ func TestNewClientTrimsTheURL(t *testing.T) {
 	c := NewClient("https://cloud.example/nextcloud/", "u", "p")
 	if c.BaseURL != "https://cloud.example/nextcloud" || c.httpClient == nil || c.downloadClient == nil {
 		t.Fatalf("client = %+v", c)
+	}
+}
+
+// Errors from the day listing or the day photos surface from each query.
+func TestTimelineQueriesPropagateErrors(t *testing.T) {
+	failPhotos := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == memoriesAPI+"/days" && !failPhotos {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		if r.URL.Path == memoriesAPI+"/days" {
+			_, _ = w.Write([]byte(`[{"dayid":1,"count":1}]`))
+			return
+		}
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	c := newTestClient(srv.URL)
+	if _, err := c.GetPhotos(Filter{}); err == nil {
+		t.Error("GetPhotos: no error for a failed day listing")
+	}
+	if _, err := c.GetOnThisDay(false, time.Now()); err == nil {
+		t.Error("GetOnThisDay: no error for a failed day listing")
+	}
+	failPhotos = true
+	if _, err := c.GetPhotos(Filter{}); err == nil {
+		t.Error("GetPhotos: no error for failed day photos")
+	}
+	// Day 1 is 1970-01-02: on that date in a later year it is "on this day".
+	if _, err := c.GetOnThisDay(false, time.Date(1990, 1, 2, 9, 0, 0, 0, time.UTC)); err == nil {
+		t.Error("GetOnThisDay: no error for failed day photos")
+	}
+}
+
+func TestRevokeAppPasswordErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	if err := newTestClient(srv.URL).RevokeAppPassword(); !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("401: %v", err)
+	}
+	if err := newTestClient("http://127.0.0.1:1").RevokeAppPassword(); err == nil {
+		t.Error("unreachable: no error")
+	}
+	if err := newTestClient("://bad").RevokeAppPassword(); err == nil {
+		t.Error("bad URL: no error")
+	}
+}
+
+func TestLooseJSONRejectsGarbage(t *testing.T) {
+	var p Photo
+	if err := json.Unmarshal([]byte(`{"isvideo":"maybe"}`), &p); err == nil {
+		t.Error("flexBool accepted \"maybe\"")
+	}
+	var a Album
+	if err := json.Unmarshal([]byte(`{"cluster_id":true}`), &a); err == nil {
+		t.Error("ClusterID accepted a bool")
+	}
+	if err := json.Unmarshal([]byte(`{"cluster_id":42}`), &a); err != nil || a.ClusterID != "42" {
+		t.Errorf("numeric cluster id: %q %v", a.ClusterID, err)
+	}
+}
+
+func TestNewLoginHTTPClient(t *testing.T) {
+	if hc := NewLoginHTTPClient(); hc.Timeout == 0 || hc.Transport == nil {
+		t.Fatalf("client = %+v", hc)
 	}
 }

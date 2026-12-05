@@ -110,6 +110,10 @@ func TestConnectionConfigRoundTrip(t *testing.T) {
 	require.NoError(t, c.EncodeConfig(in))
 	assert.JSONEq(t, `{"url":"http://immich","api_key":"k","memory_mode":"all","auto_sync_enabled":true,"auto_sync_interval_minutes":15}`, c.Config)
 	assert.Equal(t, in, c.ImmichConfig())
+
+	nc := NextcloudConfig{URL: "https://cloud", Username: "alice", AppPassword: "pw", MemoryMode: "latest", AutoSyncIntervalMinutes: 60}
+	require.NoError(t, c.EncodeConfig(nc))
+	assert.Equal(t, nc, c.NextcloudConfig())
 }
 
 func TestConnectionEncodeConfigRejectsUnmarshalable(t *testing.T) {
@@ -140,6 +144,7 @@ func TestConnectionDecodeInvalidJSON(t *testing.T) {
 	assert.Equal(t, TopicConfig{}, c.TopicConfig())
 	assert.Equal(t, SynologyConfig{}, c.SynologyConfig())
 	assert.Equal(t, ImmichConfig{}, c.ImmichConfig())
+	assert.Equal(t, NextcloudConfig{}, c.NextcloudConfig())
 	assert.Equal(t, SynologyState{}, c.SynologyState())
 	assert.Equal(t, GoogleState{}, c.GoogleState())
 }
