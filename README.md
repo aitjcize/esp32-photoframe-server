@@ -85,6 +85,22 @@ docker run -d \
   aitjcize/esp32-photoframe-server:latest
 ```
 
+### Proxmox LXC (Alpine)
+
+To run the server without Docker, for example in a Proxmox LXC, create an
+Alpine container (Alpine is required; 2 CPUs, 1 GB RAM and 4 GB of disk are
+plenty) and run as root inside it:
+
+```bash
+wget https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/scripts/proxmox-lxc/install.sh
+sh install.sh
+```
+
+It installs the server from the published image into `/opt/photoframe-server`
+(data in `/opt/photoframe-server/data`) as the `photoframe-server` OpenRC
+service on port 9607, and checks for a new image once a day. Contributed by
+[@aashishvanand](https://github.com/aashishvanand) (#62).
+
 ## Configuration
 
 Access the dashboard at `http://localhost:9607` (or your server IP, or via Home Assistant ingress).

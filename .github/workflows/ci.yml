@@ -10,6 +10,15 @@ on:
 
 jobs:
 
+  lxc-installer:
+    name: Proxmox LXC Installer
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: ShellCheck and test
+      run: make test-lxc
+
   build-go:
     name: Build Go Backend
     runs-on: ubuntu-latest

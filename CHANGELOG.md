@@ -8,6 +8,10 @@
   whole Personal Space ("All Photos") or chosen folders, not only albums
   (#57). A folder includes its subfolders. Shared Space folders and
   photos Synology Photos hasn't indexed are still not reachable.
+- **Install without Docker on Alpine (Proxmox LXC).**
+  `scripts/proxmox-lxc/install.sh` installs the server from the published
+  image as an OpenRC service and updates it daily when a new image is out.
+  Contributed by @aashishvanand (#62).
 
 ## v1.22.0
 

@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev test coverage
+.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live
 
 format:
 	@echo "Formatting Go code..."
@@ -30,6 +30,15 @@ install-hooks:
 # without a local Chrome/Chromium.
 test:
 	cd backend && go test ./...
+
+# The Proxmox LXC installer in an Alpine container (needs Docker). The live
+# test installs for real, from Alpine's mirrors and Docker Hub.
+test-lxc:
+	shellcheck -s sh scripts/proxmox-lxc/*.sh
+	sh scripts/proxmox-lxc/test.sh
+
+test-lxc-live:
+	sh scripts/proxmox-lxc/test-live.sh
 
 # Backend tests with a coverage report: per-function totals in the terminal,
 # backend/coverage.html to browse.
