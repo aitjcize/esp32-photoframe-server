@@ -206,6 +206,7 @@ describe('connections store', () => {
   it('the album helpers hit their endpoints and default to empty lists', async () => {
     backend = fakeBackend({
       'GET connections/1/remote-albums': { data: null },
+      'GET connections/1/remote-folders': { data: null },
       'GET albums': { data: [{ id: 1 }] },
       'POST connections/1/sync-albums': { data: {} },
       'GET connections/1/calendars': { data: null },
@@ -215,6 +216,7 @@ describe('connections store', () => {
     freshPinia();
     const store = useConnectionsStore();
     await expect(store.remoteAlbums(1)).resolves.toEqual([]);
+    await expect(store.remoteFolders(1)).resolves.toEqual([]);
     await expect(store.syncedAlbums(1)).resolves.toEqual([{ id: 1 }]);
     expect(backend.calls('GET albums')[0].query).toEqual({
       connection_id: '1',

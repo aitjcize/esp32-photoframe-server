@@ -333,7 +333,14 @@ func setSyncAlbumsWithVirtual(db *gorm.DB, sc sourceScope, realIDs []string, nam
 	addVirtual(v.All, model.VirtualAll, "All Photos")
 	addVirtual(v.Favorites, model.VirtualFavorites, "Favorites")
 	addVirtual(v.Memories, model.VirtualMemories, memoriesName)
+	return applySyncSelection(db, sc, desired)
+}
 
+// applySyncSelection makes desired (keyed by external id) the scope's
+// sync-enabled albums and disables every other album row. A blank Name keeps
+// a stored album's name; a blank SharePassphrase keeps its passphrase. An
+// album some frame is limited to cannot be deselected (InUseError).
+func applySyncSelection(db *gorm.DB, sc sourceScope, desired map[string]model.Album) error {
 	// An album (real or virtual) some frame is limited to stays: its photos
 	// would go and the frame would have nothing to show.
 	var going []model.Album
@@ -348,31 +355,48 @@ func setSyncAlbumsWithVirtual(db *gorm.DB, sc sourceScope, realIDs []string, nam
 		return err
 	}
 
-	// Upsert desired albums (enabled); disable everything else.
-	for ext, a := range desired {
-		var existing model.Album
-		if err := sc.where(db.Model(&model.Album{})).Where("external_id = ?", ext).
-			First(&existing).Error; err != nil {
-			a.UpdatedAt = time.Now()
-			if err := db.Create(&a).Error; err != nil {
-				log.Printf("[%s] create album (external_id=%s, name=%q): %v", sc.Source, ext, a.Name, err)
+	// Upsert desired albums (enabled); disable everything else. One
+	// transaction, so a failed write leaves the old selection whole.
+	err := db.Transaction(func(tx *gorm.DB) error {
+		for ext, a := range desired {
+			var existing model.Album
+			if err := sc.where(tx.Model(&model.Album{})).Where("external_id = ?", ext).
+				Limit(1).Find(&existing).Error; err != nil {
+				return err
 			}
-		} else {
-			if err := db.Model(&model.Album{}).Where("id = ?", existing.ID).Updates(map[string]interface{}{
-				"sync_enabled": true, "name": a.Name, "kind": a.Kind,
-			}).Error; err != nil {
-				log.Printf("[%s] update album %d (external_id=%s): %v", sc.Source, existing.ID, ext, err)
+			if existing.ID == 0 {
+				a.UpdatedAt = time.Now()
+				if a.Name == "" {
+					a.Name = ext
+				}
+				if err := tx.Create(&a).Error; err != nil {
+					return fmt.Errorf("create album %s: %w", ext, err)
+				}
+				continue
+			}
+			updates := map[string]interface{}{"sync_enabled": true, "kind": a.Kind}
+			if a.Name != "" {
+				updates["name"] = a.Name
+			}
+			if a.SharePassphrase != "" {
+				updates["share_passphrase"] = a.SharePassphrase
+			}
+			if err := tx.Model(&model.Album{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
+				return fmt.Errorf("update album %s: %w", ext, err)
 			}
 		}
-	}
-	var rows []model.Album
-	sc.where(db.Model(&model.Album{})).Find(&rows)
-	for _, a := range rows {
-		if _, ok := desired[a.ExternalID]; !ok && a.SyncEnabled {
-			if err := db.Model(&model.Album{}).Where("id = ?", a.ID).Update("sync_enabled", false).Error; err != nil {
-				log.Printf("[%s] disable album %d (external_id=%s): %v", sc.Source, a.ID, a.ExternalID, err)
-			}
+		keep := make([]string, 0, len(desired))
+		for ext := range desired {
+			keep = append(keep, ext)
 		}
+		q := sc.where(tx.Model(&model.Album{})).Where("sync_enabled = ?", true)
+		if len(keep) > 0 {
+			q = q.Where("external_id NOT IN ?", keep)
+		}
+		return q.Update("sync_enabled", false).Error
+	})
+	if err != nil {
+		return err
 	}
 
 	// Drop the deselected albums' images right away (covers virtual albums

@@ -241,6 +241,7 @@ type DeviceURLMapping struct {
 const (
 	AlbumKindReal    = "album"   // a real album from the source
 	AlbumKindVirtual = "virtual" // an Immich mode expressed as an album
+	AlbumKindFolder  = "folder"  // a Synology folder, with its subfolders
 
 	// Virtual album external IDs: a source's library-wide collections
 	// (Immich, Nextcloud Memories) expressed as albums. Albums are scoped
@@ -269,7 +270,7 @@ type Album struct {
 	// ConnectionName is filled in by ListAlbums for display; not stored.
 	ConnectionName string `gorm:"-" json:"connection_name"`
 	Name           string `json:"name"`
-	Kind           string `json:"kind"` // "album" | "virtual"
+	Kind           string `json:"kind"` // "album" | "virtual" | "folder"
 	SyncEnabled    bool   `json:"sync_enabled"`
 	// SharePassphrase grants access to a Synology album shared with (not owned
 	// by) the logged-in account. Empty for owned albums and other sources.

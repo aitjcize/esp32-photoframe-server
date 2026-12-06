@@ -209,6 +209,29 @@ test('Synology asks for the one-time code and lists shared albums', async ({
   await expect(card(app)).toContainText('Not connected');
 });
 
+test('Synology syncs a folder with its subfolders', async ({ app, track }) => {
+  const nas = await track(startFakeSynology());
+  await openAdd(app, 'Synology Photos');
+  const d = dialog(app);
+  await d.getByLabel('NAS URL').fill(nas.url);
+  await d.getByLabel('Account').fill('me');
+  await d.getByLabel('Password').fill('nas-pass');
+  await d.getByRole('button', { name: 'Connect' }).click();
+  await expect(card(app)).toContainText('Connected to Synology Photos');
+  await expect(card(app).getByLabel('/Family/2025')).toBeVisible();
+
+  const saved = app.waitForResponse((r) => r.url().includes('/sync-albums'));
+  await card(app).getByLabel('/Family', { exact: true }).check();
+  await saved;
+  await card(app).getByRole('button', { name: 'Sync Now' }).click();
+  await expect(app.locator('.photo-card')).toHaveCount(2, {
+    timeout: 20_000,
+  });
+  await expect(
+    app.locator('.v-chip').filter({ hasText: '/Family(2)' })
+  ).toBeVisible();
+});
+
 for (const provider of ['Unsplash', 'Pexels']) {
   test(`${provider} keys are checked server-side, which cannot reach the real service here`, async ({
     app,

@@ -14,7 +14,7 @@ Mix and match photo sources per device:
 | [Google Photos](https://photos.google.com/) | Pick albums & photos securely via the Picker API. | Official |
 | [Immich](https://immich.app/) | Self-hosted photo server — sync selected albums or the All / Favorites / Memories views. | Official |
 | [Nextcloud Memories](https://memories.gallery/) | The Memories app on your Nextcloud — sync albums (yours and ones shared with you) or the All Photos / Favorites / On This Day views. Contributed by [@Whisprin](https://github.com/Whisprin) ([#70](https://github.com/aitjcize/esp32-photoframe-server/pull/70)). | Community |
-| [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums, including ones other users shared with your account. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
+| [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums (including ones other users shared with your account), folders, or the whole Personal Space. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
 | [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. | Official |
 | URL Proxy | Display images from any image URL. | Official |
 | AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image, DALL·E) or [Google Gemini](https://ai.google.dev/). | Official |
@@ -164,7 +164,7 @@ Frames can show today's events of a Google Calendar next to the photo. Calendar 
 1. Click **+** next to the source picker and choose **Synology Photos**.
 2. Name the connection and enter your **NAS URL** (e.g., `https://192.168.1.10:5001`), **Account**, and **Password**, then click **Connect**.
 3. If using 2FA, the dialog asks for the **OTP Code**; enter it and click **Connect** again.
-4. Click **Refresh albums** and pick the albums to sync. Albums other DSM users shared with your account are listed too, badged **Shared with me**. Album and photo listings are paged, so large libraries (hundreds of albums, thousands of photos per album) sync in full.
+4. Click **Refresh albums** and pick the albums to sync. Albums other DSM users shared with your account are listed too, badged **Shared with me**. **All Photos** syncs the whole Personal Space, and under **Folders to sync** you can pick folders instead; a folder includes its subfolders. Album and photo listings are paged, so large libraries (hundreds of albums, thousands of photos per album) sync in full.
 5. Click **Sync Now** to import metadata, or enable **Auto Sync Album** to keep it current.
 6. Repeat with **+** for a second NAS or account; each connection has its own albums and schedule. In the device dialog a frame picks one connection as its Image Source, or **Any Synology Photos connection** to draw from all of them.
 

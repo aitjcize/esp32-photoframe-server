@@ -114,6 +114,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.DELETE("/connections/:id", r.Connections.Delete)
 	protectedApi.POST("/connections/:id/test", r.Connections.Test)
 	protectedApi.GET("/connections/:id/remote-albums", r.Connections.RemoteAlbums)
+	protectedApi.GET("/connections/:id/remote-folders", r.Connections.RemoteFolders)
 	protectedApi.POST("/connections/:id/sync-albums", r.Connections.SetSyncAlbums)
 	protectedApi.POST("/connections/:id/sync", r.Connections.Sync)
 	protectedApi.GET("/connections/:id/sync-status", r.Connections.SyncStatus)

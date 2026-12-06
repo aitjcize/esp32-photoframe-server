@@ -86,7 +86,8 @@ export const SOURCE_DESCRIPTIONS: Record<string, string> = {
   immich: 'Sync albums and collections from an Immich server',
   nextcloud_memories:
     'Sync albums and collections from the Memories app on Nextcloud',
-  synology_photos: 'Sync albums from a Synology Photos account',
+  synology_photos:
+    'Sync albums, folders or the whole library from a Synology Photos account',
   google_photos: 'Pick photos from a Google account',
   google_calendar: "Show a Google account's calendar on your frames",
   unsplash: 'Search topics on Unsplash with your API access key',
@@ -248,6 +249,12 @@ export const useConnectionsStore = defineStore('connections', {
     // (Immich: id/albumName; Synology: id/name/shared_with_me).
     async remoteAlbums(id: number): Promise<any[]> {
       const res = await api.get(`/connections/${id}/remote-albums`);
+      return res.data || [];
+    },
+
+    // Synology: the Personal Space folders, as {id: 'folder:<n>', name: path}.
+    async remoteFolders(id: number): Promise<any[]> {
+      const res = await api.get(`/connections/${id}/remote-folders`);
       return res.data || [];
     },
 

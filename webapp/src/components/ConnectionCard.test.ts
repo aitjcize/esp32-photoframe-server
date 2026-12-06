@@ -199,6 +199,77 @@ describe('ConnectionCard albums', () => {
     });
   });
 
+  it('picks Synology folders and All Photos next to the albums', async () => {
+    let selectionLoadedFirst = false;
+    mountCard(synology({ connected: true, config: { url: 'https://nas' } }), {
+      'GET connections/4/count': { data: { count: 3 } },
+      'GET connections/4/remote-albums': {
+        data: [{ id: 7, name: 'Trip album' }],
+      },
+      // A slow folder walk must not run before the saved selection is in
+      'GET connections/4/remote-folders': () => {
+        selectionLoadedFirst = backend.calls('GET albums').length > 0;
+        return {
+          data: [
+            { id: 'folder:10', name: '/2023' },
+            { id: 'folder:20', name: '/2024' },
+          ],
+        };
+      },
+      'GET albums': {
+        data: [
+          { external_id: '__all__', sync_enabled: true, kind: 'virtual' },
+          { external_id: '7', sync_enabled: true, kind: 'album' },
+          { external_id: 'folder:10', sync_enabled: true, kind: 'folder' },
+        ],
+      },
+      'POST connections/4/sync-albums': { data: {} },
+    });
+    await flushPromises();
+    expect(bodyText()).toContain('Folders to sync');
+    expect(selectionLoadedFirst).toBe(true);
+    expect(inputByLabel('All Photos (entire Personal Space)').checked).toBe(
+      true
+    );
+    expect(inputByLabel('Trip album').checked).toBe(true);
+    expect(inputByLabel('/2023').checked).toBe(true);
+    expect(inputByLabel('/2024').checked).toBe(false);
+    // Synology has no favorites or memories
+    expect(bodyText()).not.toContain('Favorites');
+
+    await click(inputByLabel('/2024'));
+    await vi.waitFor(
+      () =>
+        expect(backend.calls('POST connections/4/sync-albums')).toHaveLength(1),
+      { timeout: 2000 }
+    );
+    expect(backend.calls('POST connections/4/sync-albums')[0].body).toEqual({
+      album_ids: ['7', 'folder:10', 'folder:20'],
+      favorites: false,
+      all: true,
+      memories: false,
+    });
+  });
+
+  it('still lists Synology albums when the folder listing fails', async () => {
+    mountCard(synology({ connected: true, config: { url: 'https://nas' } }), {
+      'GET connections/4/count': { data: { count: 0 } },
+      'GET connections/4/remote-albums': {
+        data: [{ id: 7, name: 'Trip album' }],
+      },
+      'GET albums': { data: [] },
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await flushPromises();
+    expect(inputByLabel('Trip album').checked).toBe(false);
+    expect(bodyText()).toContain('No folders found.');
+    expect(error).toHaveBeenCalledWith(
+      'Failed to load folders',
+      expect.anything()
+    );
+    error.mockRestore();
+  });
+
   it('offers to sync a changed selection when the user moves on', async () => {
     const { confirm, showMessage } = mountCard(
       immich({ connected: true, config: { url: 'u' } }),

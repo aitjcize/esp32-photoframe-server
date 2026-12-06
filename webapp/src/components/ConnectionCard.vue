@@ -104,7 +104,7 @@
               <span v-else>
                 Choose which Synology Photos albums to pull photos from. Albums
                 other DSM users shared with this account are listed too. Saving
-                replaces the entire sync set.
+                replaces the entire sync set, including the folders below.
               </span>
             </div>
 
@@ -117,7 +117,18 @@
               badge-text="Shared with me"
               :empty-text="`No albums found. Click &quot;Refresh albums&quot; to load them from ${sourceLabel}.`"
             >
-              <template v-if="hasVirtualCollections" #prepend>
+              <template v-if="isSynology" #prepend>
+                <v-list-item>
+                  <v-checkbox
+                    v-model="syncAll"
+                    label="All Photos (entire Personal Space)"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                  ></v-checkbox>
+                </v-list-item>
+              </template>
+              <template v-else-if="hasVirtualCollections" #prepend>
                 <v-list-item>
                   <v-checkbox
                     v-model="syncFavorites"
@@ -147,6 +158,21 @@
                 </v-list-item>
               </template>
             </AlbumPicker>
+
+            <template v-if="isSynology">
+              <h3 class="text-subtitle-1 font-weight-bold mb-1">
+                Folders to sync
+              </h3>
+              <div class="text-caption text-grey mb-2">
+                A folder includes its subfolders.
+              </div>
+              <AlbumPicker
+                v-model="syncFolderIds"
+                :albums="remoteFolders"
+                label-field="name"
+                :empty-text="`No folders found. Click &quot;Refresh albums&quot; to load them from ${sourceLabel}.`"
+              />
+            </template>
           </v-col>
         </v-row>
 
@@ -521,6 +547,7 @@ const disconnect = async () => {
   try {
     await store.logout(props.connection.id);
     remoteAlbums.value = [];
+    remoteFolders.value = [];
     resetForm();
     props.showMessage(isNextcloud.value ? 'Signed out.' : 'Disconnected.');
   } catch (e: any) {
@@ -563,6 +590,9 @@ const remove = async () => {
 // --- albums to sync ---
 const remoteAlbums = ref<any[]>([]);
 const syncAlbumIds = ref<string[]>([]);
+// Synology folders, picked by 'folder:<id>'
+const remoteFolders = ref<any[]>([]);
+const syncFolderIds = ref<string[]>([]);
 const syncFavorites = ref(false);
 const syncAll = ref(false);
 const syncMemories = ref(false);
@@ -590,6 +620,14 @@ const applySyncedState = (synced: any[]) => {
     syncAlbumIds.value = enabled
       .filter((a: any) => a.kind === 'album')
       .map((a: any) => a.external_id);
+  } else if (isSynology.value) {
+    syncAll.value = enabled.some((a: any) => a.external_id === IMMICH_ALL_ID);
+    syncAlbumIds.value = enabled
+      .filter((a: any) => a.kind === 'album')
+      .map((a: any) => a.external_id);
+    syncFolderIds.value = enabled
+      .filter((a: any) => a.kind === 'folder')
+      .map((a: any) => a.external_id);
   } else {
     syncAlbumIds.value = enabled.map((a: any) => a.external_id);
   }
@@ -611,6 +649,15 @@ const loadRemoteAlbums = async (announce = false) => {
   try {
     remoteAlbums.value = await store.remoteAlbums(props.connection.id);
     await loadSyncedAlbums();
+    // After the saved selection: a tick during a slow folder walk must not
+    // save over it. Albums still work when the folder listing fails.
+    if (isSynology.value) {
+      try {
+        remoteFolders.value = await store.remoteFolders(props.connection.id);
+      } catch (e) {
+        console.error('Failed to load folders', e);
+      }
+    }
     if (announce) props.showMessage('Albums loaded!');
   } catch (e: any) {
     if (e.response?.status === 401) {
@@ -633,7 +680,7 @@ const loadRemoteAlbums = async (announce = false) => {
 const saveSelection = async () => {
   try {
     await store.saveSyncAlbums(props.connection.id, {
-      album_ids: syncAlbumIds.value,
+      album_ids: [...syncAlbumIds.value, ...syncFolderIds.value],
       favorites: syncFavorites.value,
       all: syncAll.value,
       memories: syncMemories.value,
@@ -668,7 +715,7 @@ const saveSelection = async () => {
 };
 
 watch(
-  [syncAlbumIds, syncFavorites, syncAll, syncMemories],
+  [syncAlbumIds, syncFolderIds, syncFavorites, syncAll, syncMemories],
   () => {
     if (suppressAutoSave) return;
     dirty.value = true;

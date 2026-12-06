@@ -154,7 +154,7 @@ func TestSynologySharedAlbumSyncUsesPassphrase(t *testing.T) {
 		"additional":{"thumbnail":{"xl":"key-xl"},"resolution":{"width":800,"height":600}}}]}}`
 
 	svc, db := newSharedAlbumService(t, nas.URL)
-	require.NoError(t, svc.SetSyncAlbums([]string{"7"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"7"}, false))
 
 	var stored model.Album
 	require.NoError(t, db.Where("source = ? AND external_id = ?",
@@ -183,7 +183,7 @@ func TestSynologyOwnedAlbumSyncSendsNoPassphrase(t *testing.T) {
 	nas.itemsJSON = `{"success":true,"data":{"list":[]}}`
 
 	svc, db := newSharedAlbumService(t, nas.URL)
-	require.NoError(t, svc.SetSyncAlbums([]string{"3"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"3"}, false))
 
 	var stored model.Album
 	require.NoError(t, db.Where("source = ? AND external_id = ?",

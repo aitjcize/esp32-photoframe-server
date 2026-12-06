@@ -61,9 +61,29 @@ type Album struct {
 }
 
 // AlbumRef identifies an album to browse: its numeric id plus, for albums
-// shared with the logged-in user, the passphrase that grants access. The zero
-// value means "not scoped to an album".
+// shared with the logged-in user, the passphrase that grants access. FolderID
+// instead scopes to one Personal Space folder. The zero value means the whole
+// Personal Space.
 type AlbumRef struct {
 	ID         int
 	Passphrase string
+	FolderID   int
+}
+
+type BrowseFolderResponse struct {
+	Success bool `json:"success"`
+	Data    struct {
+		List []Folder `json:"list"`
+	} `json:"data"`
+	Error struct {
+		Code int `json:"code"`
+	} `json:"error"`
+}
+
+// Folder is a Personal Space folder. Name is its full path from the space
+// root ("/2023/Trip").
+type Folder struct {
+	ID     int    `json:"id"`
+	Name   string `json:"name"`
+	Parent int    `json:"parent"`
 }

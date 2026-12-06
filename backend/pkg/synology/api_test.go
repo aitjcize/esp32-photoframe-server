@@ -167,6 +167,7 @@ func TestListPhotosScopesByAlbumOrPassphrase(t *testing.T) {
 		{"whole library", AlbumRef{}, "", "", false},
 		{"owned album", AlbumRef{ID: 12}, "12", "", true},
 		{"shared album", AlbumRef{ID: 12, Passphrase: "pp"}, "", "pp", false},
+		{"folder", AlbumRef{FolderID: 7}, "", "", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,16 +187,43 @@ func TestListPhotosScopesByAlbumOrPassphrase(t *testing.T) {
 			assert.Equal(t, tc.wantHasAlbum, q.Has("album_id"))
 			assert.Equal(t, tc.wantAlbumID, q.Get("album_id"))
 			assert.Equal(t, tc.wantPass, q.Get("passphrase"))
+			if tc.ref.FolderID != 0 {
+				assert.Equal(t, "7", q.Get("folder_id"))
+			} else {
+				assert.False(t, q.Has("folder_id"))
+			}
 		})
 	}
 }
 
-// listCall wraps the three list endpoints so their shared error handling can
+func TestListFoldersListsChildrenOfAParent(t *testing.T) {
+	var q url.Values
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		q = r.URL.Query()
+		w.Write([]byte(`{"success":true,"data":{"list":[{"id":1990,"name":"/2021/0918","owner_user_id":2,"parent":1989,"passphrase":"","shared":false}]}}`))
+	})
+	c.SynoToken = "tok"
+	folders, err := c.ListFolders(0, 100, 1989)
+	require.NoError(t, err)
+	assert.Equal(t, []Folder{{ID: 1990, Name: "/2021/0918", Parent: 1989}}, folders)
+	assert.Equal(t, "SYNO.Foto.Browse.Folder", q.Get("api"))
+	assert.Equal(t, "list", q.Get("method"))
+	assert.Equal(t, "1989", q.Get("id"))
+	assert.Equal(t, "tok", q.Get("SynoToken"))
+
+	// No parent: the top-level folders, without an id
+	_, err = c.ListFolders(0, 100, 0)
+	require.NoError(t, err)
+	assert.False(t, q.Has("id"))
+}
+
+// listCalls wraps the list endpoints so their shared error handling can
 // be checked in one table.
 var listCalls = map[string]func(c *Client) error{
-	"albums": func(c *Client) error { _, err := c.ListAlbums(0, 1); return err },
-	"shared": func(c *Client) error { _, err := c.ListSharedWithMeAlbums(0, 1); return err },
-	"photos": func(c *Client) error { _, err := c.ListPhotos(0, 1, AlbumRef{}); return err },
+	"albums":  func(c *Client) error { _, err := c.ListAlbums(0, 1); return err },
+	"shared":  func(c *Client) error { _, err := c.ListSharedWithMeAlbums(0, 1); return err },
+	"photos":  func(c *Client) error { _, err := c.ListPhotos(0, 1, AlbumRef{}); return err },
+	"folders": func(c *Client) error { _, err := c.ListFolders(0, 1, 0); return err },
 }
 
 func TestListCallsErrorHandling(t *testing.T) {

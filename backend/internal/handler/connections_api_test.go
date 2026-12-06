@@ -306,6 +306,10 @@ func newFakeDSM(t *testing.T) *fakeDSM {
 			w.Write([]byte(`{"success":true,"data":{"list":[{"id":5,"name":"Trip","passphrase":"link-pp"}]}}`))
 		case q.Get("api") == "SYNO.Foto.Sharing.Misc":
 			w.Write([]byte(`{"success":true,"data":{"list":[{"id":9,"name":"Shared","passphrase":"pp9"}]}}`))
+		case q.Get("api") == "SYNO.Foto.Browse.Folder" && q.Get("id") == "":
+			w.Write([]byte(`{"success":true,"data":{"list":[{"id":40,"name":"/2024","parent":1}]}}`))
+		case q.Get("api") == "SYNO.Foto.Browse.Folder":
+			w.Write([]byte(`{"success":true,"data":{"list":[]}}`))
 		case q.Get("api") == "SYNO.Foto.Browse.Item":
 			w.Write([]byte(`{"success":true,"data":{"list":[{"id":101,"filename":"a.jpg","type":"photo","time":1700000000,"additional":{"thumbnail":{"cache_key":"101_1"},"resolution":{"width":90,"height":60}}}]}}`))
 		case q.Get("api") == `"SYNO.Foto.Thumbnail"`, q.Get("api") == "SYNO.Foto.Download":
@@ -346,6 +350,19 @@ func TestSynologyConnectionLoginAlbumsAndLogout(t *testing.T) {
 	require.NoError(t, a.db.Where("connection_id = ? AND external_id = ?", id, "9").First(&shared).Error)
 	assert.Equal(t, "Shared", shared.Name)
 	assert.Equal(t, "pp9", shared.SharePassphrase)
+
+	// Folders are listed by the id they are picked by, and picked with All
+	rec = a.admin(http.MethodGet, base+"/remote-folders", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, []map[string]any{{"id": "folder:40", "name": "/2024"}}, decodeJSON[[]map[string]any](t, rec))
+	rec = a.admin(http.MethodPost, base+"/sync-albums", map[string]any{"album_ids": []string{"5", "folder:40"}, "all": true})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var enabled []model.Album
+	require.NoError(t, a.db.Where("connection_id = ? AND sync_enabled = ?", id, true).Order("external_id").Find(&enabled).Error)
+	require.Len(t, enabled, 3)
+	assert.Equal(t, []string{"5", "__all__", "folder:40"}, []string{enabled[0].ExternalID, enabled[1].ExternalID, enabled[2].ExternalID})
+	assert.Equal(t, "/2024", enabled[2].Name)
+	assert.Equal(t, model.AlbumKindFolder, enabled[2].Kind)
 
 	rec = a.admin(http.MethodPost, base+"/logout", nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -429,6 +446,7 @@ func TestConnectionActionsRefuseTheWrongSource(t *testing.T) {
 	}{
 		{"test a google account", http.MethodPost, fmt.Sprintf("/api/connections/%d/test", google), http.StatusBadRequest, "authorised through /google/login"},
 		{"google remote albums", http.MethodGet, fmt.Sprintf("/api/connections/%d/remote-albums", google), http.StatusBadRequest, "unsupported source"},
+		{"immich remote folders", http.MethodGet, fmt.Sprintf("/api/connections/%d/remote-folders", immich), http.StatusBadRequest, "only Synology connections have folders"},
 		{"logout immich", http.MethodPost, fmt.Sprintf("/api/connections/%d/logout", immich), http.StatusBadRequest, "only Synology, Nextcloud and Google"},
 		{"topics of immich", http.MethodGet, fmt.Sprintf("/api/connections/%d/topics", immich), http.StatusBadRequest, "not an Unsplash or Pexels connection"},
 		{"picker on immich", http.MethodGet, fmt.Sprintf("/api/connections/%d/google/picker/session", immich), http.StatusBadRequest, "not a Google Photos connection"},

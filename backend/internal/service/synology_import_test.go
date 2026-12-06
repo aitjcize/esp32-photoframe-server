@@ -78,7 +78,7 @@ func TestSynologyImportMeasuresPhotosWithoutAResolution(t *testing.T) {
 	nas := newPhotoNAS(t)
 	svc, db, _, _ := synologyServiceAt(t, nas.srv.URL)
 
-	require.NoError(t, svc.SetSyncAlbums([]string{"5"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"5"}, false))
 	require.NoError(t, svc.ImportPhotos())
 
 	var imgs []model.Image
@@ -120,7 +120,7 @@ func TestSynologyImportKeepsUnmeasurablePhotos(t *testing.T) {
 	nas := newPhotoNAS(t)
 	nas.thumbFails.Store(true)
 	svc, db, _, _ := synologyServiceAt(t, nas.srv.URL)
-	require.NoError(t, svc.SetSyncAlbums([]string{"5"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"5"}, false))
 	require.NoError(t, svc.ImportPhotos())
 	var tall model.Image
 	require.NoError(t, db.Where("external_id = ?", "12").First(&tall).Error)
@@ -147,7 +147,7 @@ func TestSynologyServiceWithoutCredentials(t *testing.T) {
 func TestSynologyDownloadAndLogout(t *testing.T) {
 	nas := newPhotoNAS(t)
 	svc, _, conn, m := synologyServiceAt(t, nas.srv.URL)
-	require.NoError(t, svc.SetSyncAlbums([]string{"5"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"5"}, false))
 	require.NoError(t, svc.ImportPhotos())
 
 	data, err := svc.DownloadPhoto(11)
@@ -169,7 +169,7 @@ func TestSynologyDownloadAndLogout(t *testing.T) {
 func TestSynologySourceServesASyncedPhoto(t *testing.T) {
 	nas := newPhotoNAS(t)
 	svc, db, conn, m := synologyServiceAt(t, nas.srv.URL)
-	require.NoError(t, svc.SetSyncAlbums([]string{"5"}))
+	require.NoError(t, svc.SetSyncAlbums([]string{"5"}, false))
 	require.NoError(t, svc.ImportPhotos())
 
 	src := NewSynologyPhotosSource(db, m)

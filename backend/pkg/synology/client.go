@@ -234,6 +234,50 @@ func (c *Client) ListSharedWithMeAlbums(offset, limit int) ([]Album, error) {
 	return result.Data.List, nil
 }
 
+// ListFolders lists the Personal Space folders directly under parentID, or
+// the top-level ones when parentID is 0.
+func (c *Client) ListFolders(offset, limit, parentID int) ([]Folder, error) {
+	endpoint := fmt.Sprintf("%s/webapi/entry.cgi", c.BaseURL)
+	params := url.Values{}
+	params.Set("api", "SYNO.Foto.Browse.Folder")
+	params.Set("version", "1")
+	params.Set("method", "list")
+	params.Set("offset", fmt.Sprintf("%d", offset))
+	params.Set("limit", fmt.Sprintf("%d", limit))
+	if parentID != 0 {
+		params.Set("id", fmt.Sprintf("%d", parentID))
+	}
+	if c.SynoToken != "" {
+		params.Set("SynoToken", c.SynoToken)
+	}
+
+	req, err := http.NewRequest("GET", endpoint+"?"+params.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, redact.URLError(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("api returned status: %d", resp.StatusCode)
+	}
+
+	var result BrowseFolderResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, err
+	}
+
+	if !result.Success {
+		return nil, fmt.Errorf("api call failed with code: %d", result.Error.Code)
+	}
+
+	return result.Data.List, nil
+}
+
 func (c *Client) ListPhotos(offset, limit int, album AlbumRef) ([]Item, error) {
 	endpoint := fmt.Sprintf("%s/webapi/entry.cgi", c.BaseURL)
 	params := url.Values{}
@@ -251,6 +295,8 @@ func (c *Client) ListPhotos(offset, limit int, album AlbumRef) ([]Item, error) {
 		params.Set("passphrase", album.Passphrase)
 	} else if album.ID != 0 {
 		params.Set("album_id", fmt.Sprintf("%d", album.ID))
+	} else if album.FolderID != 0 {
+		params.Set("folder_id", fmt.Sprintf("%d", album.FolderID))
 	}
 	if c.SynoToken != "" {
 		params.Set("SynoToken", c.SynoToken)

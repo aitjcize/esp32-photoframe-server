@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Synology: All Photos and folders.** A Synology connection can sync its
+  whole Personal Space ("All Photos") or chosen folders, not only albums
+  (#57). A folder includes its subfolders. Shared Space folders and
+  photos Synology Photos hasn't indexed are still not reachable.
+
 ## v1.22.0
 
 ### Added

@@ -362,7 +362,8 @@ export async function startFakeNextcloud() {
 
 // ---------------------------------------------------------------------------
 // A Synology DSM with Synology Photos (backend/pkg/synology): login (with
-// an optional one-time code), owned and shared-with-me albums.
+// an optional one-time code), owned and shared-with-me albums, and folders
+// /Family (one photo) holding /Family/2025 (one photo).
 
 export async function startFakeSynology(
   opts: { account?: string; password?: string; otp?: string } = {}
@@ -422,9 +423,37 @@ export async function startFakeSynology(
           },
         });
       }
-      if (api === 'SYNO.Foto.Browse.Item') {
-        return json(res, 200, { success: true, data: { list: [] } });
+      if (api === 'SYNO.Foto.Browse.Folder') {
+        const children: Record<string, object[]> = {
+          '': [{ id: 30, name: '/Family', parent: 1 }],
+          '30': [{ id: 31, name: '/Family/2025', parent: 30 }],
+        };
+        const list =
+          Number(req.query.get('offset')) > 0
+            ? []
+            : children[req.query.get('id') ?? ''] || [];
+        return json(res, 200, { success: true, data: { list } });
       }
+      if (api === 'SYNO.Foto.Browse.Item') {
+        const folder = Number(req.query.get('folder_id'));
+        const list =
+          Number(req.query.get('offset')) > 0 || !folder
+            ? []
+            : [
+                {
+                  id: 300 + folder,
+                  filename: `${folder}.jpg`,
+                  type: 'photo',
+                  time: 1746093600,
+                  additional: {
+                    thumbnail: { cache_key: `${300 + folder}_1` },
+                    resolution: { width: 320, height: 320 },
+                  },
+                },
+              ];
+        return json(res, 200, { success: true, data: { list } });
+      }
+      if (api === '"SYNO.Foto.Thumbnail"') return jpeg(res);
     }
   });
 }

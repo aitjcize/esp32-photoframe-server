@@ -578,8 +578,42 @@ func (h *ConnectionsHandler) RemoteAlbums(c echo.Context) error {
 	return respondError(c, http.StatusBadRequest, "unsupported source")
 }
 
-// SetSyncAlbums defines which of the connection's albums to sync. Immich also
-// takes the virtual collections.
+// RemoteFolders lists a Synology connection's Personal Space folders, each
+// with the id the album picker selects it by.
+// GET /api/connections/:id/remote-folders
+func (h *ConnectionsHandler) RemoteFolders(c echo.Context) error {
+	conn, ok := h.load(c)
+	if !ok {
+		return nil
+	}
+	if conn.Source != model.SourceSynologyPhotos {
+		return respondError(c, http.StatusBadRequest, "only Synology connections have folders")
+	}
+	svc, err := h.conns.Synology(conn.ID)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	folders, err := svc.ListFolders()
+	if err != nil {
+		if strings.Contains(err.Error(), "authentication expired") || strings.Contains(err.Error(), "not configured") {
+			return respondError(c, http.StatusUnauthorized, "Session expired. Please reconnect to Synology.")
+		}
+		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	type entry struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	out := make([]entry, 0, len(folders))
+	for _, f := range folders {
+		out = append(out, entry{ID: service.SynologyFolderExternalID(f.ID), Name: f.Name})
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
+// SetSyncAlbums defines which of the connection's albums to sync. Immich and
+// Nextcloud also take the virtual collections; Synology takes All Photos and
+// folders ("folder:<id>" in album_ids).
 // POST /api/connections/:id/sync-albums  body: {album_ids, favorites, all, memories}
 func (h *ConnectionsHandler) SetSyncAlbums(c echo.Context) error {
 	conn, ok := h.load(c)
@@ -623,7 +657,7 @@ func (h *ConnectionsHandler) SetSyncAlbums(c echo.Context) error {
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
-		if err := svc.SetSyncAlbums(req.AlbumIDs); err != nil {
+		if err := svc.SetSyncAlbums(req.AlbumIDs, req.All); err != nil {
 			if handled, e := respondInUse(c, err); handled {
 				return e
 			}

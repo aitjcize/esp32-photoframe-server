@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,9 @@ type SynologyService struct {
 	lastLoginFail time.Time
 	loginGen      uint64
 	autoSync      *AutoSyncScheduler
+	// folderNames (guarded by mu) is the last folder listing's paths by
+	// external id, so a save needn't walk the tree again.
+	folderNames map[string]string
 }
 
 // NewSynologyService builds the service for connection id.
@@ -267,7 +271,8 @@ func (s *SynologyService) GetPhoto(id int, cacheKeyStr, size string) ([]byte, er
 
 // albumRefForImage returns the Synology album the image belongs to via
 // membership — its id plus, for a shared album, the passphrase needed to read
-// it — else the zero ref.
+// it — else the zero ref. Folders and All Photos are the account's own
+// Personal Space, read without a ref.
 func (s *SynologyService) albumRefForImage(imageID uint) synology.AlbumRef {
 	var row struct {
 		ExternalID      string
@@ -276,7 +281,8 @@ func (s *SynologyService) albumRefForImage(imageID uint) synology.AlbumRef {
 	s.db.Model(&model.ImageAlbumMembership{}).
 		Select("albums.external_id, albums.share_passphrase").
 		Joins("JOIN albums ON albums.id = image_album_memberships.album_id").
-		Where("image_album_memberships.image_id = ? AND albums.connection_id = ?", imageID, s.id).
+		Where("image_album_memberships.image_id = ? AND albums.connection_id = ? AND albums.kind = ?",
+			imageID, s.id, model.AlbumKindReal).
 		Limit(1).Scan(&row)
 	if row.ExternalID != "" {
 		if n, err := strconv.Atoi(row.ExternalID); err == nil {
@@ -329,7 +335,45 @@ const (
 	synologyPhotoPageSize = 500
 	// synologyMaxAlbumPhotos caps a single album's photo listing.
 	synologyMaxAlbumPhotos = 100000
+	synologyFolderPageSize = 500
+	// synologyFolderPrefix marks a folder's external id; an album's is its
+	// bare number.
+	synologyFolderPrefix = "folder:"
 )
+
+// synologyMaxFolders caps a folder tree walk (a var for tests).
+var synologyMaxFolders = 5000
+
+// SynologyFolderExternalID is the external id a folder is stored and picked by.
+func SynologyFolderExternalID(id int) string {
+	return synologyFolderPrefix + strconv.Itoa(id)
+}
+
+func parseSynologyFolderExternalID(ext string) (int, bool) {
+	rest, ok := strings.CutPrefix(ext, synologyFolderPrefix)
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.Atoi(rest)
+	return id, err == nil && id > 0
+}
+
+// withRelogin runs fn, and again on a fresh session (stored back in *c) when
+// the first answer says the session expired.
+func withRelogin[T any](s *SynologyService, c **synology.Client, fn func(*synology.Client) (T, error)) (T, error) {
+	gen := s.loginGeneration()
+	v, err := fn(*c)
+	if s.isAuthExpired(err) {
+		fresh, reErr := s.relogin(gen)
+		if reErr != nil {
+			var zero T
+			return zero, reErr
+		}
+		*c = fresh
+		v, err = fn(fresh)
+	}
+	return v, err
+}
 
 // pageSynology calls fetch with increasing offsets until it returns a short
 // page, or until maxPages full pages have been read, in which case the result
@@ -348,6 +392,68 @@ func pageSynology[T any](what string, pageSize, maxPages int, fetch func(offset,
 	}
 	log.Printf("synology: %s: stopped after %d pages (%d items); the rest is not listed",
 		what, maxPages, len(all))
+	return all, nil
+}
+
+// ListFolders returns every Personal Space folder, sorted by path.
+func (s *SynologyService) ListFolders() ([]synology.Folder, error) {
+	c, err := s.ensureClient("", false)
+	if err != nil {
+		return nil, err
+	}
+	folders, err := s.folderTree(&c, 0)
+	if err != nil && !errors.Is(err, errFolderTreeTruncated) {
+		return nil, err
+	}
+	sort.Slice(folders, func(i, j int) bool { return folders[i].Name < folders[j].Name })
+	names := make(map[string]string, len(folders))
+	for _, f := range folders {
+		names[SynologyFolderExternalID(f.ID)] = f.Name
+	}
+	s.mu.Lock()
+	s.folderNames = names
+	s.mu.Unlock()
+	return folders, nil
+}
+
+// errFolderTreeTruncated: the walk stopped at synologyMaxFolders. A sync must
+// not treat the folders past it as gone.
+var errFolderTreeTruncated = errors.New("too many folders to list them all")
+
+// folderTree lists the folders below parent (0: the whole Personal Space),
+// breadth first. Past synologyMaxFolders it returns those found so far with
+// errFolderTreeTruncated.
+func (s *SynologyService) folderTree(c **synology.Client, parent int) ([]synology.Folder, error) {
+	var all []synology.Folder
+	seen := map[int]bool{parent: true}
+	queue := []int{parent}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		children, err := pageSynology("folders under "+strconv.Itoa(id),
+			synologyFolderPageSize, synologyMaxFolders/synologyFolderPageSize+1,
+			func(offset, limit int) ([]synology.Folder, error) {
+				return withRelogin(s, c, func(cl *synology.Client) ([]synology.Folder, error) {
+					return cl.ListFolders(offset, limit, id)
+				})
+			})
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range children {
+			// DSM lists the root as its own parent
+			if f.ID == 0 || f.ID == f.Parent || seen[f.ID] {
+				continue
+			}
+			seen[f.ID] = true
+			if len(all) >= synologyMaxFolders {
+				log.Printf("synology: folder walk stopped at %d folders; the rest is not listed", synologyMaxFolders)
+				return all, errFolderTreeTruncated
+			}
+			all = append(all, f)
+			queue = append(queue, f.ID)
+		}
+	}
 	return all, nil
 }
 
@@ -449,42 +555,67 @@ func (s *SynologyService) ListRemoteAlbums() ([]RemoteAlbum, error) {
 }
 
 // FetchAlbumAssets implements AlbumSource: pages through one Synology album,
+// a folder with its subfolders, or the whole Personal Space (All Photos),
 // backfills any missing resolutions (0x0 → decode a thumbnail), then maps each
 // photo to a source-agnostic RemoteAsset.
 func (s *SynologyService) FetchAlbumAssets(album model.Album) ([]RemoteAsset, error) {
-	albumID, err := strconv.Atoi(album.ExternalID)
-	if err != nil {
-		return nil, err
+	var ref synology.AlbumRef
+	folderID := 0
+	switch album.Kind {
+	case model.AlbumKindVirtual:
+		if album.ExternalID != model.VirtualAll {
+			return nil, fmt.Errorf("unknown virtual album: %q", album.ExternalID)
+		}
+	case model.AlbumKindFolder:
+		id, ok := parseSynologyFolderExternalID(album.ExternalID)
+		if !ok {
+			return nil, fmt.Errorf("invalid folder id: %q", album.ExternalID)
+		}
+		folderID = id
+	default:
+		albumID, err := strconv.Atoi(album.ExternalID)
+		if err != nil {
+			return nil, err
+		}
+		ref = synology.AlbumRef{ID: albumID, Passphrase: album.SharePassphrase}
 	}
-	ref := synology.AlbumRef{ID: albumID, Passphrase: album.SharePassphrase}
 	c, err := s.ensureClient("", false)
 	if err != nil {
 		return nil, err
 	}
 
-	// Page through the album over the network.
-	photos, err := pageSynology("album "+album.ExternalID+" photos",
-		synologyPhotoPageSize, synologyMaxAlbumPhotos/synologyPhotoPageSize,
-		func(offset, limit int) ([]synology.Item, error) {
-			gen := s.loginGeneration()
-			batch, e := c.ListPhotos(offset, limit, ref)
-			if s.isAuthExpired(e) {
-				fresh, reErr := s.relogin(gen)
-				if reErr != nil {
-					return nil, reErr
-				}
-				c = fresh
-				batch, e = c.ListPhotos(offset, limit, ref)
-			}
-			return batch, e
-		})
-	if err != nil {
-		return nil, err
+	refs := []synology.AlbumRef{ref}
+	if folderID != 0 {
+		// Item listings don't descend into subfolders, so walk them here
+		sub, err := s.folderTree(&c, folderID)
+		if err != nil {
+			return nil, err
+		}
+		refs = []synology.AlbumRef{{FolderID: folderID}}
+		for _, f := range sub {
+			refs = append(refs, synology.AlbumRef{FolderID: f.ID})
+		}
+	}
+
+	var photos []synology.Item
+	for _, r := range refs {
+		batch, err := pageSynology("album "+album.ExternalID+" photos",
+			synologyPhotoPageSize, synologyMaxAlbumPhotos/synologyPhotoPageSize,
+			func(offset, limit int) ([]synology.Item, error) {
+				return withRelogin(s, &c, func(cl *synology.Client) ([]synology.Item, error) {
+					return cl.ListPhotos(offset, limit, r)
+				})
+			})
+		if err != nil {
+			return nil, err
+		}
+		photos = append(photos, batch...)
 	}
 
 	// Synology omits resolution for some items (reported as 0x0), which
 	// determineOrientation would misclassify as landscape. Recover the real
 	// orientation by decoding a thumbnail. Runs outside any DB transaction.
+	// A folder's thumbnails need no ref: only an album's do.
 	s.backfillMissingResolutions(c, photos, ref)
 
 	out := make([]RemoteAsset, 0, len(photos))
@@ -628,41 +759,100 @@ func (s *SynologyService) backfillMissingResolutions(c *synology.Client, photos 
 	}
 }
 
-// SetSyncAlbums defines which Synology albums (by external id) to sync: enables
-// those album rows and disables the rest via the shared engine. Synology has
-// only real albums, so no virtual-album handling is needed. Persists the
-// selection only — the import is triggered explicitly (manual Sync) or by the
-// auto-sync scheduler, not on every album toggle.
-func (s *SynologyService) SetSyncAlbums(realIDs []string) error {
-	nameByID := map[string]string{}
-	passphraseByID := map[string]string{}
-	if albums, err := s.ListAlbums(); err == nil {
-		for _, a := range albums {
-			nameByID[strconv.Itoa(a.ID)] = a.Name
-			passphraseByID[strconv.Itoa(a.ID)] = a.Passphrase
+// SetSyncAlbums defines what to sync: the given albums and folders (by
+// external id, a folder's prefixed "folder:"), plus All Photos when all is
+// set. Every other album row is disabled. Persists the selection only — the
+// import is triggered explicitly (manual Sync) or by the auto-sync scheduler,
+// not on every album toggle.
+func (s *SynologyService) SetSyncAlbums(ids []string, all bool) error {
+	desired := map[string]model.Album{}
+	add := func(ext, kind string) {
+		desired[ext] = model.Album{
+			Source: s.Source(), ConnectionID: s.scope().connectionRef(), ExternalID: ext,
+			Kind: kind, SyncEnabled: true,
 		}
+	}
+	var albumIDs, folderIDs []string
+	for _, id := range ids {
+		switch {
+		case id == "":
+		case strings.HasPrefix(id, synologyFolderPrefix):
+			if _, ok := parseSynologyFolderExternalID(id); !ok {
+				return fmt.Errorf("invalid folder id: %q", id)
+			}
+			folderIDs = append(folderIDs, id)
+			add(id, model.AlbumKindFolder)
+		default:
+			if _, err := strconv.Atoi(id); err != nil {
+				return fmt.Errorf("invalid album id: %q", id)
+			}
+			albumIDs = append(albumIDs, id)
+			add(id, model.AlbumKindReal)
+		}
+	}
+	if all {
+		add(model.VirtualAll, model.AlbumKindVirtual)
+		a := desired[model.VirtualAll]
+		a.Name = "All Photos"
+		desired[model.VirtualAll] = a
 	}
 
-	albums := make([]RemoteAlbum, 0, len(realIDs))
-	for _, id := range realIDs {
-		if id == "" {
-			continue
+	// Names (and shared albums' passphrases) come from the NAS. When it can't
+	// be reached, stored ones are kept and new rows are named by id.
+	if len(albumIDs) > 0 {
+		if albums, err := s.ListAlbums(); err == nil {
+			for _, r := range albums {
+				ext := strconv.Itoa(r.ID)
+				if a, ok := desired[ext]; ok {
+					a.Name, a.SharePassphrase = r.Name, r.Passphrase
+					desired[ext] = a
+				}
+			}
 		}
-		name := nameByID[id]
-		if name == "" {
-			name = id
-		}
-		albums = append(albums, RemoteAlbum{
-			ExternalID: id, Name: name, Passphrase: passphraseByID[id],
-		})
 	}
-	if err := SetSyncAlbums(s.db, s.scope(), albums); err != nil {
+	if len(folderIDs) > 0 {
+		s.nameNewFolders(desired, folderIDs)
+	}
+
+	if err := applySyncSelection(s.db, s.scope(), desired); err != nil {
 		return err
 	}
 	// Re-arm the scheduler: it only resets on a connection change, and the
 	// picker writes album rows instead (issue #54).
 	s.autoSync.TriggerReset()
 	return nil
+}
+
+// nameNewFolders names the picked folders from the last folder listing
+// (renames included); only a folder with no row and missing there costs a
+// tree walk.
+func (s *SynologyService) nameNewFolders(desired map[string]model.Album, folderIDs []string) {
+	var stored []string
+	s.scope().where(s.db.Model(&model.Album{})).Where("external_id IN ?", folderIDs).
+		Pluck("external_id", &stored)
+	have := make(map[string]bool, len(stored))
+	for _, ext := range stored {
+		have[ext] = true
+	}
+	lookup := func() (missing bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, ext := range folderIDs {
+			if name, ok := s.folderNames[ext]; ok {
+				a := desired[ext]
+				a.Name = name
+				desired[ext] = a
+			} else if !have[ext] {
+				missing = true
+			}
+		}
+		return missing
+	}
+	if lookup() {
+		if _, err := s.ListFolders(); err == nil {
+			lookup()
+		}
+	}
 }
 
 // ClearPhotos deletes all Synology photos and their album memberships.
