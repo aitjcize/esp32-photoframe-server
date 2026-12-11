@@ -341,6 +341,28 @@ describe('Settings device dialog', () => {
     });
   });
 
+  it('a negative shadow boost (compressed shadows) loads and saves as is', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: {
+          ...deviceConfig({ rotate_cron: ['0 */6 *'] }),
+          processing_settings: { toneMode: 'scurve', shadowBoost: -0.5 },
+        },
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Processing')!);
+    const slider = Array.from(document.querySelectorAll('.v-slider')).find(
+      (s) => s.querySelector('.v-label')?.textContent?.trim() === 'Shadow Boost'
+    )!;
+    const thumb = slider.querySelector('[role="slider"]')!;
+    expect(thumb.getAttribute('aria-valuemin')).toBe('-1');
+    expect(thumb.getAttribute('aria-valuenow')).toBe('-0.5');
+    await click(findButton('Save', '.v-dialog'));
+    const put = backend.calls('PUT devices/1/config')[0].body;
+    expect(put.processing_settings.shadowBoost).toBe(-0.5);
+  });
+
   it('switching the AI provider picks its default model', async () => {
     await mountSettings();
     await click(editButton(0));

@@ -111,6 +111,18 @@ func TestMapProcessingSettings_OnDevice(t *testing.T) {
 	}
 }
 
+// A negative shadow boost compresses the shadows (#117); it must reach the CLI
+// as a negative number.
+func TestMapProcessingSettings_NegativeShadowBoost(t *testing.T) {
+	proc := NewProcessorService()
+	opts := proc.MapProcessingSettings(&photoframe.ProcessingSettings{
+		ToneMode: "scurve", Strength: 0.9, ShadowBoost: -0.5, HighlightCompress: 1.5, Midpoint: 0.5,
+	}, nil, 0)
+	if opts["scurve-shadow"] != "-0.5" {
+		t.Errorf("--scurve-shadow = %q, want -0.5", opts["scurve-shadow"])
+	}
+}
+
 // "skip-dithering" wins over a grayscale board: the panel dithers on its own.
 func TestColorModelFor(t *testing.T) {
 	for _, tc := range []struct {

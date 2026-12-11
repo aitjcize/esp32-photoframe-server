@@ -12,6 +12,9 @@
   `scripts/proxmox-lxc/install.sh` installs the server from the published
   image as an OpenRC service and updates it daily when a new image is out.
   Contributed by @aashishvanand (#62).
+- **Shadow Boost goes negative.** In a frame's S-curve settings, Shadow
+  Boost now runs from -1 to 1: below 0 it compresses (darkens) the shadows
+  instead of lifting them (firmware #117).
 
 ## v1.22.0
 
