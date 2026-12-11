@@ -229,6 +229,66 @@ describe('Settings device dialog', () => {
     expect(tab('Palette')).toBeUndefined();
   });
 
+  it('a frame on its own hotspot says it cannot reach the server (#90)', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({ rotate_cron: ['0 */6 *'], wifi_mode: 'hotspot' }),
+      },
+    });
+    await click(editButton(0));
+    expect(document.body.textContent).toContain(
+      "runs its own WiFi hotspot and can't reach this server"
+    );
+  });
+
+  it('auto rotate off hides the schedule and the image source', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({ rotate_cron: ['0 */6 *'], auto_rotate: false }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    expect(document.body.textContent).not.toContain('Schedule 1');
+    expect(document.body.textContent).not.toContain('Image source');
+    const toggle = inputByLabel('Enable Auto-Rotate');
+    await click(toggle);
+    expect(document.body.textContent).toContain('Schedule 1');
+    expect(document.body.textContent).toContain('Image source');
+  });
+
+  it("the time zone's browser and rule buttons sit in its field", async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({ rotate_cron: ['0 */6 *'] }),
+      },
+    });
+    await click(editButton(0));
+    const field = inputByLabel('Time zone').closest('.v-field') as HTMLElement;
+    expect(
+      field.querySelector('[aria-label="Advanced: POSIX TZ rule"]')
+    ).toBeTruthy();
+    expect(
+      field.querySelector('[aria-label^="Use this browser\'s time zone"]')
+    ).toBeTruthy();
+    await click(
+      field.querySelector(
+        '[aria-label="Advanced: POSIX TZ rule"]'
+      ) as HTMLElement
+    );
+    expect(inputByLabel('POSIX TZ rule')).toBeTruthy();
+
+    // Enter on the button is the button's, not the zone list's
+    const pencil = field.querySelector(
+      '[aria-label="Advanced: POSIX TZ rule"]'
+    ) as HTMLElement;
+    pencil.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    );
+    await flushPromises();
+    expect(document.querySelector('.v-autocomplete--active-menu')).toBeNull();
+  });
+
   it('neither shows nor sends the mirror setting older firmware reports', async () => {
     await mountSettings({
       'GET devices/1/config': {

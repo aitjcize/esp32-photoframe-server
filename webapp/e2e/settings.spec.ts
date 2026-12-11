@@ -160,7 +160,11 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
     d.getByLabel('Use this server as image source')
   ).not.toBeChecked();
   await d.getByLabel('Use this server as image source').check();
-  await choose(app, d.getByLabel('Image Source'), 'Fractal (Mandelbrot zoom)');
+  await choose(
+    app,
+    d.getByLabel('Source on this server'),
+    'Fractal (Mandelbrot zoom)'
+  );
   await d.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(snackbar(app)).toHaveText(
     'Device saved and config pushed to device.'

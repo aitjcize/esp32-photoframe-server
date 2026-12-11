@@ -937,6 +937,20 @@
                         : 'height: 455px; overflow-y: auto'
                     "
                   >
+                    <!-- A frame on its own hotspot (#90) joins no network, so
+                         it can't reach this server: what is saved here waits
+                         until it is back on WiFi -->
+                    <v-alert
+                      v-if="!isAddingDevice && deviceOnHotspot"
+                      type="info"
+                      variant="tonal"
+                      density="compact"
+                      class="mb-3"
+                    >
+                      This frame runs its own WiFi hotspot and can't reach this
+                      server. Settings saved here reach it once it is back on a
+                      WiFi network.
+                    </v-alert>
                     <!-- The frame refuses the server: say so up front, since
                          nothing saved here reaches it until its password is
                          entered (the field is under Advanced). -->
@@ -1053,6 +1067,8 @@
                              the advanced field takes any rule verbatim. -->
                         <v-row>
                           <v-col cols="12" md="6">
+                            <!-- Its extras sit inside the field, as on the
+                                 frame's own settings page -->
                             <v-autocomplete
                               v-model="tzZone"
                               :items="tzItems"
@@ -1063,58 +1079,56 @@
                               :hint="tzHint"
                               persistent-hint
                               @focusin="selectTzSearch"
-                            ></v-autocomplete>
+                            >
+                              <template #append-inner>
+                                <v-btn
+                                  icon
+                                  variant="text"
+                                  size="x-small"
+                                  :aria-label="browserZoneLabel"
+                                  :disabled="
+                                    browserZoneRule === null ||
+                                    deviceConfig.timezone === browserZoneRule
+                                  "
+                                  @mousedown.stop
+                                  @keydown.stop
+                                  @click.stop="useBrowserZone"
+                                >
+                                  <v-icon>mdi-web</v-icon>
+                                  <v-tooltip activator="parent" location="top">
+                                    {{ browserZoneLabel }}
+                                  </v-tooltip>
+                                </v-btn>
+                                <v-btn
+                                  icon
+                                  variant="text"
+                                  size="x-small"
+                                  aria-label="Advanced: POSIX TZ rule"
+                                  :disabled="tzChoice.kind !== 'zone'"
+                                  @mousedown.stop
+                                  @keydown.stop
+                                  @click.stop="tzRuleShown = !tzRuleShown"
+                                >
+                                  <v-icon>mdi-pencil</v-icon>
+                                  <v-tooltip activator="parent" location="top">
+                                    Edit the POSIX TZ rule
+                                  </v-tooltip>
+                                </v-btn>
+                              </template>
+                            </v-autocomplete>
                             <div
                               v-if="tzCaveat !== null"
                               class="text-caption text-warning mt-1"
                             >
                               {{ tzCaveat }}
                             </div>
-                          </v-col>
-                          <v-col
-                            cols="12"
-                            md="6"
-                            class="d-flex flex-wrap align-center ga-2"
-                          >
-                            <v-btn
-                              size="small"
-                              variant="tonal"
-                              :disabled="
-                                browserZoneRule === null ||
-                                deviceConfig.timezone === browserZoneRule
-                              "
-                              @click="useBrowserZone"
-                            >
-                              Use this browser's time zone
-                            </v-btn>
-                            <span
-                              v-if="browserZone !== null"
-                              class="text-caption text-medium-emphasis"
-                            >
-                              {{ browserZone
-                              }}{{
-                                browserZoneRule === null
-                                  ? ' is not in the list'
-                                  : ''
-                              }}
-                            </span>
-                          </v-col>
-                        </v-row>
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <v-checkbox
-                              v-model="tzRuleShown"
-                              label="Advanced: POSIX TZ rule"
-                              density="compact"
-                              hide-details
-                              :disabled="tzChoice.kind !== 'zone'"
-                            ></v-checkbox>
                             <v-text-field
                               v-if="tzRuleShown"
                               v-model="deviceConfig.timezone"
                               label="POSIX TZ rule"
                               variant="outlined"
                               density="compact"
+                              class="mt-3"
                               spellcheck="false"
                               autocapitalize="off"
                               :error-messages="tzProblem ? [tzProblem] : []"
@@ -1317,234 +1331,233 @@
                           hide-details
                           class="mt-2 mb-2"
                         />
-                        <div class="ml-10">
+                        <!-- Nothing here applies while it is off -->
+                        <div v-if="deviceConfig.auto_rotate" class="ml-10">
                           <RotationSchedule
                             v-model="deviceConfig.rotate_cron"
                             :sleep="
                               deviceSupportsCron ? null : sleepPreviewWindow
                             "
-                            :disabled="!deviceConfig.auto_rotate"
                             :supports-cron="deviceSupportsCron"
                           />
-                          <v-select
-                            v-model="deviceConfig.rotation_mode"
-                            :items="[
-                              { title: 'Local Storage', value: 'storage' },
-                              { title: 'URL', value: 'url' },
-                            ]"
-                            label="Rotation Mode"
-                            variant="outlined"
-                            density="compact"
-                            class="mt-4 mb-2"
-                            :disabled="!deviceConfig.auto_rotate"
-                          />
-
-                          <!-- URL source config (shown when rotation mode is URL) -->
-                          <div v-if="deviceConfig.rotation_mode === 'url'">
-                            <v-checkbox
-                              v-model="useThisServer"
-                              label="Use this server as image source"
-                              color="primary"
-                              hide-details
-                              class="mb-2"
-                              :disabled="!deviceConfig.auto_rotate"
-                            />
-
-                            <!-- This server: source dropdown -->
-                            <v-select
-                              v-if="useThisServer"
-                              v-model="deviceSourceKey"
-                              :items="deviceSourceItems"
-                              item-title="title"
-                              item-value="value"
-                              label="Image Source"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                              class="mb-2 ml-8"
-                              :menu-props="{ maxHeight: 420 }"
-                              :disabled="!deviceConfig.auto_rotate"
+                          <!-- Grouped like the frame's own settings page -->
+                          <v-card variant="outlined" class="mt-4">
+                            <v-card-title class="text-subtitle-1"
+                              >Image source</v-card-title
                             >
-                              <template #selection="{ item }">
-                                <span class="text-truncate">{{
-                                  item.raw.title
-                                }}</span>
-                                <span
-                                  v-if="
-                                    item.raw.group &&
-                                    item.raw.group !== item.raw.title
-                                  "
-                                  class="text-caption text-grey ml-2"
-                                  >{{ item.raw.group }}</span
+                            <v-card-text class="pt-2">
+                              <v-select
+                                v-model="deviceConfig.rotation_mode"
+                                :items="[
+                                  { title: 'Local Storage', value: 'storage' },
+                                  { title: 'URL', value: 'url' },
+                                ]"
+                                label="Rotation Mode"
+                                variant="outlined"
+                                density="compact"
+                                class="mb-2"
+                              />
+
+                              <!-- URL source config (shown when rotation mode is URL) -->
+                              <div v-if="deviceConfig.rotation_mode === 'url'">
+                                <v-checkbox
+                                  v-model="useThisServer"
+                                  label="Use this server as image source"
+                                  color="primary"
+                                  hide-details
+                                  class="mb-2"
+                                />
+
+                                <!-- This server: source dropdown -->
+                                <v-select
+                                  v-if="useThisServer"
+                                  v-model="deviceSourceKey"
+                                  :items="deviceSourceItems"
+                                  item-title="title"
+                                  item-value="value"
+                                  label="Source on this server"
+                                  variant="outlined"
+                                  density="compact"
+                                  hide-details
+                                  class="mb-2 ml-8"
+                                  :menu-props="{ maxHeight: 420 }"
                                 >
-                              </template>
-                              <template #item="{ props: itemProps, item }">
-                                <v-list-item
-                                  v-bind="itemProps"
-                                  :title="item.raw.title"
-                                  :subtitle="item.raw.subtitle"
-                                  :prepend-icon="item.raw.icon"
-                                >
-                                  <template
-                                    v-if="item.raw.notConnected"
-                                    #append
-                                  >
-                                    <v-chip size="x-small" variant="tonal"
-                                      >Not connected</v-chip
+                                  <template #selection="{ item }">
+                                    <span class="text-truncate">{{
+                                      item.raw.title
+                                    }}</span>
+                                    <span
+                                      v-if="
+                                        item.raw.group &&
+                                        item.raw.group !== item.raw.title
+                                      "
+                                      class="text-caption text-grey ml-2"
+                                      >{{ item.raw.group }}</span
                                     >
                                   </template>
-                                </v-list-item>
-                              </template>
-                            </v-select>
+                                  <template #item="{ props: itemProps, item }">
+                                    <v-list-item
+                                      v-bind="itemProps"
+                                      :title="item.raw.title"
+                                      :subtitle="item.raw.subtitle"
+                                      :prepend-icon="item.raw.icon"
+                                    >
+                                      <template
+                                        v-if="item.raw.notConnected"
+                                        #append
+                                      >
+                                        <v-chip size="x-small" variant="tonal"
+                                          >Not connected</v-chip
+                                        >
+                                      </template>
+                                    </v-list-item>
+                                  </template>
+                                </v-select>
 
-                            <!-- Per-frame album selection for the chosen source -->
-                            <div
-                              v-if="
-                                useThisServer && selectedSource === 'gallery'
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Albums for this frame:
+                                <!-- Per-frame album selection for the chosen source -->
+                                <div
+                                  v-if="
+                                    useThisServer &&
+                                    selectedSource === 'gallery'
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Albums for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="deviceGalleryAlbumIds"
+                                    all-label="All gallery photos"
+                                    :albums="deviceGalleryAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No gallery albums yet. Create them under Settings → Gallery → Albums."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <div
+                                  v-if="
+                                    useThisServer &&
+                                    selectedSource === 'immich' &&
+                                    hasConnections('immich')
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Albums for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="deviceImmichAlbumIds"
+                                    all-label="All synced Immich photos"
+                                    :albums="deviceImmichAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No synced Immich albums. Add some in Data Sources → Immich first."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <div
+                                  v-if="
+                                    useThisServer &&
+                                    selectedSource === 'nextcloud_memories' &&
+                                    hasConnections('nextcloud_memories')
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Albums for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="deviceNextcloudAlbumIds"
+                                    all-label="All synced Nextcloud photos"
+                                    :albums="deviceNextcloudAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No synced Nextcloud albums. Add some in Data Sources → Nextcloud Memories first."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <div
+                                  v-if="
+                                    useThisServer &&
+                                    selectedSource === 'synology_photos' &&
+                                    hasConnections('synology_photos')
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Albums for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="deviceSynologyAlbumIds"
+                                    all-label="All synced Synology photos"
+                                    :albums="deviceSynologyAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No synced Synology albums. Add some in Data Sources → Synology first."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <div
+                                  v-if="
+                                    useThisServer &&
+                                    selectedSource === 'unsplash'
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Topics for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="deviceUnsplashAlbumIds"
+                                    all-label="All synced Unsplash photos"
+                                    :albums="deviceUnsplashAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No synced Unsplash topics. Add some in Data Sources → Unsplash first."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <div
+                                  v-if="
+                                    useThisServer && selectedSource === 'pexels'
+                                  "
+                                  class="mb-2 ml-8"
+                                >
+                                  <div class="text-caption text-grey mb-1">
+                                    Topics for this frame:
+                                  </div>
+                                  <AlbumPicker
+                                    v-model="devicePexelsAlbumIds"
+                                    all-label="All synced Pexels photos"
+                                    :albums="devicePexelsAlbumOptions"
+                                    label-field="name"
+                                    :max-height="220"
+                                    empty-text="No synced Pexels topics. Add some in Data Sources → Pexels first."
+                                  ></AlbumPicker>
+                                </div>
+
+                                <!-- Custom URL -->
+                                <v-text-field
+                                  v-if="!useThisServer"
+                                  v-model="deviceConfig.image_url"
+                                  label="Image URL"
+                                  variant="outlined"
+                                  density="compact"
+                                  hide-details
+                                  class="mb-2 ml-8"
+                                />
+
+                                <v-checkbox
+                                  v-model="deviceConfig.save_downloaded_images"
+                                  label="Save downloaded images to Downloads album"
+                                  color="primary"
+                                  hide-details
+                                  class="mb-2"
+                                />
                               </div>
-                              <AlbumPicker
-                                v-model="deviceGalleryAlbumIds"
-                                all-label="All gallery photos"
-                                :albums="deviceGalleryAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No gallery albums yet. Create them under Settings → Gallery → Albums."
-                              ></AlbumPicker>
-                            </div>
-
-                            <div
-                              v-if="
-                                useThisServer &&
-                                selectedSource === 'immich' &&
-                                hasConnections('immich')
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Albums for this frame:
-                              </div>
-                              <AlbumPicker
-                                v-model="deviceImmichAlbumIds"
-                                all-label="All synced Immich photos"
-                                :albums="deviceImmichAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No synced Immich albums. Add some in Data Sources → Immich first."
-                              ></AlbumPicker>
-                            </div>
-
-                            <div
-                              v-if="
-                                useThisServer &&
-                                selectedSource === 'nextcloud_memories' &&
-                                hasConnections('nextcloud_memories')
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Albums for this frame:
-                              </div>
-                              <AlbumPicker
-                                v-model="deviceNextcloudAlbumIds"
-                                all-label="All synced Nextcloud photos"
-                                :albums="deviceNextcloudAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No synced Nextcloud albums. Add some in Data Sources → Nextcloud Memories first."
-                              ></AlbumPicker>
-                            </div>
-
-                            <div
-                              v-if="
-                                useThisServer &&
-                                selectedSource === 'synology_photos' &&
-                                hasConnections('synology_photos')
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Albums for this frame:
-                              </div>
-                              <AlbumPicker
-                                v-model="deviceSynologyAlbumIds"
-                                all-label="All synced Synology photos"
-                                :albums="deviceSynologyAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No synced Synology albums. Add some in Data Sources → Synology first."
-                              ></AlbumPicker>
-                            </div>
-
-                            <div
-                              v-if="
-                                useThisServer && selectedSource === 'unsplash'
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Topics for this frame:
-                              </div>
-                              <AlbumPicker
-                                v-model="deviceUnsplashAlbumIds"
-                                all-label="All synced Unsplash photos"
-                                :albums="deviceUnsplashAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No synced Unsplash topics. Add some in Data Sources → Unsplash first."
-                              ></AlbumPicker>
-                            </div>
-
-                            <div
-                              v-if="
-                                useThisServer && selectedSource === 'pexels'
-                              "
-                              class="mb-2 ml-8"
-                            >
-                              <div class="text-caption text-grey mb-1">
-                                Topics for this frame:
-                              </div>
-                              <AlbumPicker
-                                v-model="devicePexelsAlbumIds"
-                                all-label="All synced Pexels photos"
-                                :albums="devicePexelsAlbumOptions"
-                                label-field="name"
-                                :max-height="220"
-                                :disabled="!deviceConfig.auto_rotate"
-                                empty-text="No synced Pexels topics. Add some in Data Sources → Pexels first."
-                              ></AlbumPicker>
-                            </div>
-
-                            <!-- Custom URL -->
-                            <v-text-field
-                              v-if="!useThisServer"
-                              v-model="deviceConfig.image_url"
-                              label="Image URL"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                              class="mb-2 ml-8"
-                              :disabled="!deviceConfig.auto_rotate"
-                            />
-
-                            <v-checkbox
-                              v-model="deviceConfig.save_downloaded_images"
-                              label="Save downloaded images to Downloads album"
-                              color="primary"
-                              hide-details
-                              class="mb-2"
-                              :disabled="!deviceConfig.auto_rotate"
-                            />
-                          </div>
+                            </v-card-text>
+                          </v-card>
                         </div>
 
                         <!-- Sleep Schedule: legacy quiet-hours, only for
@@ -2126,17 +2139,40 @@
                           label="OpenAI API Key"
                           variant="outlined"
                           type="password"
-                          hint="sk-..."
+                          placeholder="sk-..."
+                          hint="Get your API key at platform.openai.com"
                           persistent-hint
-                          class="mb-2"
-                        />
+                          class="mb-4"
+                        >
+                          <template #message>
+                            Get your API key at
+                            <a
+                              href="https://platform.openai.com/api-keys"
+                              target="_blank"
+                              class="text-primary text-decoration-none"
+                              >platform.openai.com</a
+                            >
+                          </template>
+                        </v-text-field>
                         <v-text-field
                           v-model="deviceConfig.google_api_key"
                           label="Google Gemini API Key"
                           variant="outlined"
                           type="password"
+                          hint="Get your API key at aistudio.google.com"
+                          persistent-hint
                           class="mb-4"
-                        />
+                        >
+                          <template #message>
+                            Get your API key at
+                            <a
+                              href="https://aistudio.google.com/app/apikey"
+                              target="_blank"
+                              class="text-primary text-decoration-none"
+                              >aistudio.google.com</a
+                            >
+                          </template>
+                        </v-text-field>
 
                         <v-divider class="mb-4" />
                         <div class="text-subtitle-2 mb-2">
@@ -2941,6 +2977,8 @@ const savingDeviceConfig = ref(false);
 const syncingFromDevice = ref(false);
 
 // Device config (synced remotely to device)
+// The frame's last reported WiFi mode is its standalone hotspot (#90)
+const deviceOnHotspot = ref(false);
 const deviceConfig = reactive<Record<string, any>>({
   auto_rotate: false,
   rotate_cron: ['0 */12 *'],
@@ -3024,6 +3062,13 @@ const tzRuleShown = computed({
     tzRuleOpened.value = shown;
   },
 });
+const browserZoneLabel = computed(() =>
+  browserZone === null
+    ? "Use this browser's time zone"
+    : `Use this browser's time zone (${browserZone}${
+        browserZoneRule === null ? ', not in the list' : ''
+      })`
+);
 const useBrowserZone = () => {
   if (browserZoneRule === null) return;
   tzPicked.value = browserZone;
@@ -3242,6 +3287,8 @@ const loadDeviceConfig = async (deviceId: number) => {
     });
     // Old firmware reports rotate_interval and no rotate_cron.
     deviceSupportsCron.value = Array.isArray(cfg.rotate_cron);
+    // Shown, never pushed back: the frame switches modes itself
+    deviceOnHotspot.value = cfg.wifi_mode === 'hotspot';
 
     // Prefer the device's persisted `source` field. Fall back to parsing the
     // image_url for back-compat with devices configured before `source` existed.
