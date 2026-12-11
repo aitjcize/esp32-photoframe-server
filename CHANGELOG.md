@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.23.0
 
 ### Added
 
@@ -15,6 +15,19 @@
 - **Shadow Boost goes negative.** In a frame's S-curve settings, Shadow
   Boost now runs from -1 to 1: below 0 it compresses (darkens) the shadows
   instead of lifting them (firmware #117).
+- **Frames in standalone hotspot mode.** A frame that last reported
+  firmware v2.24.0's hotspot mode (#90) has a notice in its settings: it
+  joins no network, so it can't reach the server until it is back on
+  WiFi.
+
+### Changed
+
+- **The frame settings dialog is laid out like the frame's own settings
+  page.** The dialog takes 80% of the window, so the Auto Rotate tab needs
+  less scrolling. The schedule and image source are hidden while Auto
+  Rotate is off, the image source settings are grouped in a card, and the
+  time zone's "use this browser's time zone" and POSIX rule buttons sit
+  inside the field. The AI key fields link to where you get a key.
 
 ## v1.22.0
 
