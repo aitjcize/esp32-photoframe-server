@@ -901,6 +901,7 @@
               <v-dialog
                 v-model="showEditDeviceDialog"
                 max-width="1100px"
+                :height="isAddingDevice || smAndDown ? undefined : '80vh'"
                 :fullscreen="smAndDown"
                 scrollable
               >
@@ -915,6 +916,7 @@
                     v-model="deviceDialogTab"
                     density="compact"
                     show-arrows
+                    class="flex-shrink-0"
                   >
                     <v-tab value="general">General</v-tab>
                     <v-tab value="autoRotate">Auto Rotate</v-tab>
@@ -930,13 +932,7 @@
                       >Grayscale</v-tab
                     >
                   </v-tabs>
-                  <v-card-text
-                    :style="
-                      isAddingDevice || smAndDown
-                        ? ''
-                        : 'height: 455px; overflow-y: auto'
-                    "
-                  >
+                  <v-card-text>
                     <!-- A frame on its own hotspot (#90) joins no network, so
                          it can't reach this server: what is saved here waits
                          until it is back on WiFi -->

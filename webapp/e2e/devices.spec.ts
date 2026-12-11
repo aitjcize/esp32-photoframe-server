@@ -68,6 +68,30 @@ test('saving pushes the edited name, schedule and processing to the frame', asyn
   await expect(deviceRow(app, 'Entry Hall')).toBeVisible();
 });
 
+test('the frame dialog takes 80% of the window whichever tab is open', async ({
+  app,
+  frame,
+}) => {
+  await app.setViewportSize({ width: 1280, height: 1000 });
+  const f = await frame({ name: 'Tall' });
+  await addFrame(app, f.host);
+  const card = dialog(app);
+  // Rounded: the dialog grows into place as it opens
+  const height = async () =>
+    Math.round((await card.boundingBox())!.height / 10) * 10;
+  await expect.poll(height).toBe(800);
+  // Power is a short tab: the dialog keeps its size
+  await card.getByRole('tab', { name: 'Power' }).click();
+  await expect.poll(height).toBe(800);
+  // A long tab scrolls inside; the tab bar keeps its height
+  await card.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await card.getByLabel('Enable Auto-Rotate').check();
+  await expect.poll(height).toBe(800);
+  const tab = card.getByRole('tab', { name: 'Auto Rotate' });
+  const bar = (await card.locator('.v-tabs').boundingBox())!;
+  expect(bar.height).toBeGreaterThanOrEqual((await tab.boundingBox())!.height);
+});
+
 test('palette calibration of a color frame is stored for the frame', async ({
   app,
   frame,
