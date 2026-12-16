@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.24.0
+
+### Fixed
+
+- **The server shuts down cleanly** (#82, thanks @eslevitt). Stopping the
+  container or service (docker stop, systemd, the Home Assistant add-on)
+  used to cut off requests in progress and leave the database's
+  write-ahead log behind, and systemd logged every stop as a failure. The
+  server now lets open requests finish for up to 8 seconds, closes the
+  database and exits cleanly.
+
 ## v1.23.0
 
 ### Added
