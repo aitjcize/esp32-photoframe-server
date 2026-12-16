@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"log"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
@@ -70,7 +73,20 @@ func main() {
 	e.Server.ReadHeaderTimeout = 10 * time.Second
 	e.Server.ReadTimeout = 5 * time.Minute
 	e.Server.IdleTimeout = 2 * time.Minute
-	e.Logger.Fatal(e.Start(":" + listenPort))
+
+	// Stop cleanly on SIGTERM (docker stop, systemd) and on Ctrl-C: finish
+	// open requests, then close the database. The grace period stays under docker's default 10 s stop
+	// timeout, after which the process would be killed anyway.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sqlDB, err := database.DB()
+	if err != nil {
+		log.Fatal("Failed to get the database handle:", err)
+	}
+	if err := runServer(ctx, e, ":"+listenPort, 8*time.Second, sqlDB.Close); err != nil {
+		log.Fatal(err)
+	}
+	log.Println("Server stopped cleanly")
 }
 
 // newApp builds the services on an initialized, migrated database and returns
