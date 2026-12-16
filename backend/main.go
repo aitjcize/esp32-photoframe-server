@@ -74,9 +74,8 @@ func main() {
 	e.Server.ReadTimeout = 5 * time.Minute
 	e.Server.IdleTimeout = 2 * time.Minute
 
-	// Stop cleanly on SIGTERM (docker stop, systemd) and on Ctrl-C: finish
-	// open requests, then close the database. The grace period stays under docker's default 10 s stop
-	// timeout, after which the process would be killed anyway.
+	// Stop cleanly on SIGTERM (docker stop, systemd) and Ctrl-C: finish open
+	// requests, then close the database. 8 s stays under docker's 10 s default.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	sqlDB, err := database.DB()

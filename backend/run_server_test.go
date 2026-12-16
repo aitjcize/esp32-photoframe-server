@@ -98,6 +98,38 @@ func TestRunServerLetsOpenRequestsFinish(t *testing.T) {
 	}
 }
 
+func TestRunServerCutsOffARequestPastTheGracePeriod(t *testing.T) {
+	e := echo.New()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	e.GET("/stuck", func(c echo.Context) error {
+		close(started)
+		<-release
+		return nil
+	})
+	defer close(release)
+	var closed atomic.Bool
+	ctx, cancel := context.WithCancel(context.Background())
+	url, done := startServe(t, ctx, e, 100*time.Millisecond,
+		func() error { closed.Store(true); return nil })
+
+	go func() {
+		if resp, err := http.Get(url + "/stuck"); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-started
+	cancel()
+
+	// Still a requested stop: exiting 1 would have systemd record a failure
+	if err := waitServe(t, done); err != nil {
+		t.Fatalf("a stop past the grace period must return nil, got %v", err)
+	}
+	if !closed.Load() {
+		t.Error("closers must run after the server stops")
+	}
+}
+
 func TestRunServerReportsAStartFailureAndStillCloses(t *testing.T) {
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

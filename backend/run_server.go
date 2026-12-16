@@ -26,15 +26,14 @@ func runServer(ctx context.Context, e *echo.Echo, addr string, grace time.Durati
 	case <-ctx.Done():
 		log.Printf("Shutting down: waiting up to %s for open requests", grace)
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), grace)
-		err = e.Shutdown(shutdownCtx)
-		cancel()
-		if err != nil {
-			log.Printf("Graceful shutdown incomplete (%v); closing open connections", err)
+		// A request still open after the grace period (a frame downloading over
+		// a slow link) is cut off; the stop was still asked for, so not an error
+		if shutdownErr := e.Shutdown(shutdownCtx); shutdownErr != nil {
+			log.Printf("Graceful shutdown incomplete (%v); closing open connections", shutdownErr)
 			_ = e.Close()
 		}
-		if serveErr := <-startErr; err == nil {
-			err = serveErr
-		}
+		cancel()
+		err = <-startErr
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
