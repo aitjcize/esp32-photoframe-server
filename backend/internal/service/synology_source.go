@@ -30,8 +30,8 @@ func (s *synologyPhotosSource) Name() string { return model.SourceSynologyPhotos
 func (s *synologyPhotosSource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
 	// Restrict to the device's bound connection and albums; neither bound →
 	// the whole Synology pool.
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(s.db, model.SourceSynologyPhotos, req.Device, orientation, exclude)
+	pick := func(q PickQuery) (model.Image, error) {
+		return PickDBPhotoForDevice(s.db, model.SourceSynologyPhotos, req.Device, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		svc, err := s.conns.SynologyForImage(item)

@@ -378,6 +378,9 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 		// Calendar events the layout shows (0: the layout's default; nil:
 		// unchanged, for clients that predate the setting).
 		MaxCalendarEvents *int `json:"max_calendar_events"`
+		// One of the model.Rotation* orders (nil: unchanged, for clients
+		// that predate the setting).
+		RotationOrder *string `json:"rotation_order"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -386,6 +389,10 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 		if err := validateMaxCalendarEvents(*req.MaxCalendarEvents); err != nil {
 			return respondError(c, http.StatusBadRequest, err.Error())
 		}
+	}
+	if req.RotationOrder != nil && model.KnownRotationOrder(*req.RotationOrder) == "" {
+		return respondError(c, http.StatusBadRequest,
+			"rotation_order must be random, oldest_first or newest_first")
 	}
 
 	if req.Layout == "" {
@@ -416,11 +423,17 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	if req.MaxCalendarEvents != nil {
 		fields["max_calendar_events"] = *req.MaxCalendarEvents
 	}
+	if req.RotationOrder != nil {
+		fields["rotation_order"] = *req.RotationOrder
+	}
 	if err := h.db.Model(device).Updates(fields).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
 	if req.MaxCalendarEvents != nil {
 		device.MaxCalendarEvents = *req.MaxCalendarEvents
+	}
+	if req.RotationOrder != nil {
+		device.RotationOrder = *req.RotationOrder
 	}
 	device.Source = req.Source
 	device.ImageConnectionID = imageConn

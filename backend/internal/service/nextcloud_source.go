@@ -27,18 +27,20 @@ func NewNextcloudSource(db *gorm.DB, conns *ConnectionManager) imagesource.Sourc
 func (s *nextcloudSource) Name() string { return model.SourceNextcloudMemories }
 
 func (s *nextcloudSource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
+	pick := func(q PickQuery) (model.Image, error) {
 		dev := req.Device
 		if dev != nil && dev.ImageConnectionID != nil {
-			return PickRandomDBPhotoForDevice(s.db, model.SourceNextcloudMemories, dev, orientation, exclude)
+			return PickDBPhotoForDevice(s.db, model.SourceNextcloudMemories, dev, q)
 		}
 		// From any connection: only signed-in ones, whose photos can be downloaded.
 		var albumIDs []uint
+		order := model.RotationRandom
 		if dev != nil {
 			albumIDs = DeviceAlbumIDs(s.db, dev.ID, model.SourceNextcloudMemories)
+			order = dev.RotationOrder
 		}
 		pool := s.db.Where("images.connection_id IN ?", signedInNextcloud(s.db))
-		return pickRandomDBPhoto(pool, model.SourceNextcloudMemories, orientation, albumIDs, exclude)
+		return pickDBPhoto(pool, model.SourceNextcloudMemories, albumIDs, order, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		svc, err := s.conns.NextcloudForImage(item)

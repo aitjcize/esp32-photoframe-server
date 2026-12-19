@@ -387,6 +387,48 @@ describe('Settings device dialog', () => {
     });
   });
 
+  it('asks for the rotation order of a synced photo source and saves it', async () => {
+    await mountSettings({
+      'GET devices': {
+        data: [
+          { ...colorFrame, source: 'gallery', rotation_order: 'newest_first' },
+        ],
+      },
+      'GET devices/1/config': {
+        data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    const shown = () =>
+      inputByLabel('Rotation order')
+        .closest('.v-field')!
+        .querySelector('.v-select__selection-text')?.textContent;
+    expect(shown()).toBe('By date taken, newest first');
+
+    const vm = wrapper.vm as any;
+    vm.$.setupState.editingDevice.rotation_order = 'random';
+    await flushPromises();
+    expect(shown()).toBe('Random, every photo once before any repeats');
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
+      source: 'gallery',
+      rotation_order: 'random',
+    });
+  });
+
+  it('has no rotation order for a generated source', async () => {
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, source: 'fractal' }] },
+      'GET devices/1/config': {
+        data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    expect(() => inputByLabel('Rotation order')).toThrow();
+  });
+
   it('renaming a .local frame renames its host', async () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },

@@ -405,8 +405,8 @@ type topicSourcePlugin struct {
 func (p *topicSourcePlugin) Name() string { return p.source }
 
 func (p *topicSourcePlugin) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(p.db, p.source, req.Device, orientation, exclude)
+	pick := func(q PickQuery) (model.Image, error) {
+		return PickDBPhotoForDevice(p.db, p.source, req.Device, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		resp, err := imageops.Download.Get(item.FilePath)

@@ -1533,6 +1533,20 @@
                                   ></AlbumPicker>
                                 </div>
 
+                                <v-select
+                                  v-if="
+                                    useThisServer &&
+                                    orderedSources.includes(selectedSource)
+                                  "
+                                  v-model="editingDevice.rotation_order"
+                                  :items="rotationOrderItems"
+                                  label="Rotation order"
+                                  variant="outlined"
+                                  density="compact"
+                                  hide-details
+                                  class="mb-2 ml-8"
+                                ></v-select>
+
                                 <!-- Custom URL -->
                                 <v-text-field
                                   v-if="!useThisServer"
@@ -2794,6 +2808,21 @@ async function turnOffFramePassword() {
 // ('any:<source>'). The device record stores it as source +
 // image_connection_id (null = any).
 const deviceSourceKey = ref('gallery');
+// Sources that step through synced photos in the frame's rotation order
+const orderedSources = [
+  'gallery',
+  'immich',
+  'nextcloud_memories',
+  'synology_photos',
+  'google_photos',
+  'unsplash',
+  'pexels',
+];
+const rotationOrderItems = [
+  { value: 'random', title: 'Random, every photo once before any repeats' },
+  { value: 'oldest_first', title: 'By date taken, oldest first' },
+  { value: 'newest_first', title: 'By date taken, newest first' },
+];
 const deviceSourceKeyFor = (
   source: string,
   connectionId: number | null | undefined
@@ -3566,6 +3595,7 @@ const openAddDeviceDialog = () => {
     calendar_connection_id: null,
     date_format: '',
     max_calendar_events: 0,
+    rotation_order: 'random',
     source: '',
   });
   Object.assign(deviceConfig, {
@@ -3824,7 +3854,8 @@ const saveDevice = async () => {
         deviceProcessing.backgroundColor || '',
         editingDevice.calendar_connection_id || null,
         deviceSource ? selectedConnectionId.value : null,
-        editingDevice.max_calendar_events || 0
+        editingDevice.max_calendar_events || 0,
+        editingDevice.rotation_order
       );
 
       // Write-only: only send when the field was filled in. Blank leaves any

@@ -112,6 +112,8 @@ type Device struct {
 	DateFormat           string `json:"date_format"` // Go time format string, empty = default "Mon, Jan 02"
 	// Calendar events the layout shows; 0 = the layout's default for the panel.
 	MaxCalendarEvents int `json:"max_calendar_events" gorm:"default:0"`
+	// How the frame steps through its photo pool: one of the Rotation* orders.
+	RotationOrder string `json:"rotation_order" gorm:"default:'random'"`
 	// Password for the frame's own HTTP API when its owner enabled the
 	// optional authentication. Empty = open, the firmware default. Never
 	// serialized outward -- the UI posts it and only learns whether one is
@@ -207,6 +209,24 @@ const (
 	LayoutSidePanel    = "side_panel"
 )
 
+// How a frame steps through its photo pool (Device.RotationOrder).
+const (
+	// Shuffled: every photo once before any repeats
+	RotationRandom = "random"
+	// By date taken (the date the photo was added when it has none)
+	RotationOldestFirst = "oldest_first"
+	RotationNewestFirst = "newest_first"
+)
+
+// KnownRotationOrder returns o if it is a rotation order, and "" otherwise.
+func KnownRotationOrder(o string) string {
+	switch o {
+	case RotationRandom, RotationOldestFirst, RotationNewestFirst:
+		return o
+	}
+	return ""
+}
+
 // MaxCalendarEventsLimit caps Device.MaxCalendarEvents.
 const MaxCalendarEventsLimit = 10
 
@@ -292,6 +312,14 @@ type ImageAlbumMembership struct {
 type DeviceAlbumMapping struct {
 	DeviceID uint `gorm:"primaryKey" json:"device_id"`
 	AlbumID  uint `gorm:"primaryKey" json:"album_id"`
+}
+
+// DeviceRoundImage is a photo a frame has shown in its current random round,
+// and when it last did.
+type DeviceRoundImage struct {
+	DeviceID uint `gorm:"primaryKey"`
+	ImageID  uint `gorm:"primaryKey"`
+	ServedAt time.Time
 }
 
 // GenerativeState persists the rolling state for a procedural image source

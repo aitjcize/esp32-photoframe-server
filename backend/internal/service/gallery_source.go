@@ -26,8 +26,8 @@ func (s *gallerySource) Name() string { return model.SourceGallery }
 func (s *gallerySource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
 	// A frame bound to gallery albums draws from those; one without a
 	// binding draws from the whole gallery, unfiled photos included.
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(s.db, model.SourceGallery, req.Device, orientation, exclude)
+	pick := func(q PickQuery) (model.Image, error) {
+		return PickDBPhotoForDevice(s.db, model.SourceGallery, req.Device, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		return LoadLocalPhoto(s.dataDir, item)

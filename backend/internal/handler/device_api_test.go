@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
 
 // fakeFrame is a frame's HTTP API: system info, its settings, and the image
@@ -231,6 +232,40 @@ func TestUpdateDeviceSetsTheCalendarEventCount(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local", "max_calendar_events": 0}))
 	assert.Equal(t, 0, a.reload(d).MaxCalendarEvents, "0 is back to automatic")
+}
+
+func TestUpdateDeviceSetsTheRotationOrder(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Host: "hall.local"})
+	assert.Equal(t, model.RotationRandom, a.reload(d).RotationOrder, "the default")
+	put := func(body map[string]any) int {
+		return a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), body).Code
+	}
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local", "rotation_order": model.RotationNewestFirst}))
+	assert.Equal(t, model.RotationNewestFirst, a.reload(d).RotationOrder)
+
+	// A client that does not send the field leaves it alone.
+	require.Equal(t, http.StatusOK, put(map[string]any{"host": "hall.local"}))
+	assert.Equal(t, model.RotationNewestFirst, a.reload(d).RotationOrder)
+
+	for _, bad := range []string{"", "sequential", "RANDOM"} {
+		assert.Equal(t, http.StatusBadRequest, put(map[string]any{"host": "hall.local", "rotation_order": bad}), "%q", bad)
+	}
+	assert.Equal(t, model.RotationNewestFirst, a.reload(d).RotationOrder, "a rejected value changes nothing")
+}
+
+func TestDeleteDeviceDropsItsRound(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Gone"})
+	img := model.Image{Source: model.SourceGallery}
+	require.NoError(t, a.db.Create(&img).Error)
+	require.NoError(t, service.RecordServed(a.db, d.ID, []uint{img.ID}))
+
+	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil).Code)
+	var n int64
+	a.db.Model(&model.DeviceRoundImage{}).Count(&n)
+	assert.Zero(t, n)
 }
 
 func TestDeleteDeviceUnbindsItsTokens(t *testing.T) {

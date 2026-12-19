@@ -27,8 +27,8 @@ func mkOrientedImage(t *testing.T, db *gorm.DB, ext, orientation string) model.I
 }
 
 func dbPicker(db *gorm.DB) PhotoPicker {
-	return func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhoto(db, model.SourceImmich, orientation, exclude)
+	return func(q PickQuery) (model.Image, error) {
+		return PickRandomDBPhoto(db, model.SourceImmich, q.Orientation, q.ExcludeIDs)
 	}
 }
 
@@ -44,11 +44,12 @@ type pickCall struct {
 // The requested orientation must reach the picker on the first attempt.
 func TestPickRandomWithFallback_PassesOrientation(t *testing.T) {
 	var seen []pickCall
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
+	pick := func(q PickQuery) (model.Image, error) {
+		orientation, exclude := q.Orientation, q.ExcludeIDs
 		seen = append(seen, pickCall{orientation, len(exclude)})
 		return model.Image{ID: 1, Orientation: orientation}, nil
 	}
-	item, err := pickRandomWithFallback(pick, "portrait", []uint{2, 3}, nil)
+	item, err := rotation{}.next(pick, orientationsFor("portrait"), []uint{2, 3}, nil, true)
 	assert.NoError(t, err)
 	assert.Equal(t, "portrait", item.Orientation)
 	assert.Equal(t, []pickCall{{"portrait", 2}}, seen)
@@ -58,14 +59,15 @@ func TestPickRandomWithFallback_PassesOrientation(t *testing.T) {
 // exclusions before ever relaxing the orientation.
 func TestPickRandomWithFallback_DropsExclusionsBeforeOrientation(t *testing.T) {
 	var seen []pickCall
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
+	pick := func(q PickQuery) (model.Image, error) {
+		orientation, exclude := q.Orientation, q.ExcludeIDs
 		seen = append(seen, pickCall{orientation, len(exclude)})
 		if orientation == "portrait" && len(exclude) == 0 {
 			return model.Image{ID: 5, Orientation: "portrait"}, nil
 		}
 		return model.Image{}, gorm.ErrRecordNotFound
 	}
-	item, err := pickRandomWithFallback(pick, "portrait", []uint{1, 2}, nil)
+	item, err := rotation{}.next(pick, orientationsFor("portrait"), []uint{1, 2}, nil, true)
 	assert.NoError(t, err)
 	assert.Equal(t, uint(5), item.ID)
 	assert.Equal(t, "portrait", item.Orientation)
@@ -76,18 +78,19 @@ func TestPickRandomWithFallback_DropsExclusionsBeforeOrientation(t *testing.T) {
 // any orientation.
 func TestPickRandomWithFallback_FallsBackToAnyOrientation(t *testing.T) {
 	var seen []pickCall
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
+	pick := func(q PickQuery) (model.Image, error) {
+		orientation, exclude := q.Orientation, q.ExcludeIDs
 		seen = append(seen, pickCall{orientation, len(exclude)})
 		if orientation == "" {
 			return model.Image{ID: 9, Orientation: "landscape"}, nil
 		}
 		return model.Image{}, gorm.ErrRecordNotFound
 	}
-	item, err := pickRandomWithFallback(pick, "portrait", []uint{1}, nil)
+	item, err := rotation{}.next(pick, orientationsFor("portrait"), []uint{1}, nil, true)
 	assert.NoError(t, err)
 	assert.Equal(t, uint(9), item.ID)
-	// portrait+exclude → portrait+none → any(none).
-	assert.Equal(t, []pickCall{{"portrait", 1}, {"portrait", 0}, {"", 0}}, seen)
+	// portrait+exclude → portrait+none → any+exclude.
+	assert.Equal(t, []pickCall{{"portrait", 1}, {"portrait", 0}, {"", 1}}, seen)
 }
 
 // End-to-end via RunDBPhotoFlow: a portrait device is never served a landscape
@@ -152,7 +155,8 @@ func failingLoader(broken map[string]bool, loaded *[]string) PhotoLoader {
 // failing the whole request (issue #61).
 func TestRunDBPhotoFlow_RetriesAnotherPhotoOnLoadFailure(t *testing.T) {
 	var seen [][]uint
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
+	pick := func(q PickQuery) (model.Image, error) {
+		exclude := q.ExcludeIDs
 		seen = append(seen, append([]uint(nil), exclude...))
 		for _, id := range exclude {
 			if id == 1 {

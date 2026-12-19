@@ -21,10 +21,20 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
-// PhotoPicker selects one DB photo record matching the given orientation
-// (empty string = any) and excluding the given IDs. Different sources use
-// different filter clauses, but the contract is the same.
-type PhotoPicker func(orientationFilter string, excludeIDs []uint) (model.Image, error)
+// PickQuery narrows one pick from a frame's photo pool.
+type PickQuery struct {
+	// "landscape" or "portrait" ("auto" photos always match); empty: any
+	Orientation string
+	ExcludeIDs  []uint
+	// Random order: skip the photos this device showed in its current round
+	SkipShownBy uint
+	// Date order: the photo to continue after; 0 starts from the first
+	After uint
+}
+
+// PhotoPicker selects one DB photo record for a PickQuery. Different sources
+// use different filter clauses, but the contract is the same.
+type PhotoPicker func(q PickQuery) (model.Image, error)
 
 // PhotoLoader decodes the underlying photo bytes for a DB record into an
 // image. Synology / Immich call out to their services; gallery and Google
@@ -44,13 +54,15 @@ func RunDBPhotoFlow(
 ) (*imagesource.Response, error) {
 	var img image.Image
 	var ids []uint
+	var cursor uint
 	var err error
 
+	rot := newRotation(db, req.Device, req.Source)
 	if req.Device != nil && req.Device.EnableCollage {
-		img, ids, err = smartCollage(req.Orientation, req.Width, req.Height, req.ExcludeIDs, pick, load)
+		img, ids, cursor, err = smartCollage(rot, req.Orientation, req.Width, req.Height, req.ExcludeIDs, pick, load)
 	} else {
 		var item model.Image
-		item, img, err = pickAndLoad(pick, load, req.Orientation, req.ExcludeIDs, nil)
+		item, img, err = pickAndLoad(rot, pick, load, req.Orientation, req.ExcludeIDs, nil)
 		if err == nil {
 			ids = []uint{item.ID}
 		}
@@ -59,7 +71,7 @@ func RunDBPhotoFlow(
 		return nil, err
 	}
 
-	resp := &imagesource.Response{Image: img, ImageIDs: ids}
+	resp := &imagesource.Response{Image: img, ImageIDs: ids, CursorID: cursor}
 	if req.Device != nil && req.Device.ShowPhotoDate && len(ids) > 0 && ids[0] != 0 {
 		var stored model.Image
 		if e := db.Select("photo_taken_at", "photo_date_local").First(&stored, ids[0]).Error; e == nil {
@@ -70,21 +82,112 @@ func RunDBPhotoFlow(
 	return resp, nil
 }
 
-// PickRandomDBPhoto returns a random model.Image for the given source,
+// PickRandomDBPhoto returns a random model.Image of the whole source pool,
 // optionally filtered by orientation ("landscape" / "portrait" — "auto" is
-// always matched alongside) and excluding ids. Generic over the four sources
-// that follow the source = ? filter shape (gallery, immich, synology, google).
+// always matched alongside) and excluding ids.
 func PickRandomDBPhoto(db *gorm.DB, source, orientationFilter string, excludeIDs []uint) (model.Image, error) {
-	query := db.Order("RANDOM()").Where("source = ?", source)
-	if len(excludeIDs) > 0 {
-		query = query.Where("id NOT IN ?", excludeIDs)
+	return pickDBPhoto(db, source, nil, model.RotationRandom,
+		PickQuery{Orientation: orientationFilter, ExcludeIDs: excludeIDs})
+}
+
+// rotation is how one request steps through a frame's pool (#81).
+type rotation struct {
+	db       *gorm.DB
+	deviceID uint // 0: no frame, so a plain random pick
+	order    string
+	// The round's photos: this source's, of the bound connection if any
+	pool *gorm.DB
+	// The photo of this pool the frame showed last
+	last uint
+}
+
+func newRotation(db *gorm.DB, device *model.Device, source string) rotation {
+	if device == nil {
+		return rotation{order: model.RotationRandom}
 	}
-	if orientationFilter != "" {
-		query = query.Where("orientation IN ?", []string{orientationFilter, "auto"})
+	pool := db.Model(&model.Image{}).Unscoped().Select("id").Where("source = ?", source)
+	if device.ImageConnectionID != nil {
+		pool = pool.Where("connection_id = ?", *device.ImageConnectionID)
 	}
-	var item model.Image
-	err := query.First(&item).Error
+	r := rotation{db: db, deviceID: device.ID, order: device.RotationOrder, pool: pool}
+	var last []uint
+	db.Model(&model.DeviceRoundImage{}).
+		Where("device_id = ? AND image_id IN (?)", device.ID, pool).
+		Order("served_at DESC").Limit(1).Pluck("image_id", &last)
+	if len(last) > 0 {
+		r.last = last[0]
+	}
+	return r
+}
+
+func (r rotation) dateOrder() bool {
+	return r.order == model.RotationOldestFirst || r.order == model.RotationNewestFirst
+}
+
+// next picks the photo to show, trying each orientation in turn. In date
+// order it is the one after the last shown, wrapping to the first. In random
+// order it is one the frame hasn't shown this round, avoiding recent ones
+// while it can; once the round has shown them all, a new round starts if
+// newRound allows it. failed photos are never picked.
+func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed []uint, newRound bool) (model.Image, error) {
+	both := append(append([]uint(nil), recent...), failed...)
+	item, err := model.Image{}, gorm.ErrRecordNotFound
+	for _, o := range orientations {
+		var tries []PickQuery
+		switch {
+		case r.dateOrder():
+			tries = []PickQuery{
+				{Orientation: o, ExcludeIDs: failed, After: r.last},
+				{Orientation: o, ExcludeIDs: failed},
+			}
+		case r.deviceID == 0:
+			tries = []PickQuery{{Orientation: o, ExcludeIDs: both}}
+			if len(recent) > 0 {
+				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed})
+			}
+		default:
+			tries = []PickQuery{{Orientation: o, ExcludeIDs: both, SkipShownBy: r.deviceID}}
+			if len(recent) > 0 {
+				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed, SkipShownBy: r.deviceID})
+			}
+		}
+		for _, q := range tries {
+			if item, err = pick(q); err == nil {
+				return item, nil
+			}
+		}
+		if r.deviceID == 0 || r.dateOrder() {
+			continue
+		}
+		// The round has shown every photo: not the last one again straight away
+		if item, err = pick(PickQuery{Orientation: o, ExcludeIDs: append(append([]uint(nil), failed...), r.last)}); err != nil {
+			item, err = pick(PickQuery{Orientation: o, ExcludeIDs: failed})
+		}
+		if err == nil {
+			if newRound {
+				r.newRound()
+			}
+			return item, nil
+		}
+	}
 	return item, err
+}
+
+// newRound forgets what the frame showed this round of the pool, but not the
+// rounds of its other sources and connections.
+func (r rotation) newRound() {
+	if err := r.db.Where("device_id = ? AND image_id IN (?)", r.deviceID, r.pool).
+		Delete(&model.DeviceRoundImage{}).Error; err != nil {
+		log.Printf("device %d: starting a new round: %v", r.deviceID, err)
+	}
+}
+
+// orientationsFor is the device orientation, then any.
+func orientationsFor(orientation string) []string {
+	if orientation == "" {
+		return []string{""}
+	}
+	return []string{orientation, ""}
 }
 
 // maxPhotoLoadAttempts bounds how many different photos one request tries
@@ -92,40 +195,13 @@ func PickRandomDBPhoto(db *gorm.DB, source, orientationFilter string, excludeIDs
 // upstream, NAS 404, corrupt file) doesn't fail the whole refresh — issue #61.
 const maxPhotoLoadAttempts = 3
 
-// pickRandomWithFallback prefers the device orientation, then relaxes the
-// exclusion list, then relaxes the orientation — so a portrait device draws
-// portrait photos but still shows something when its library is small or has
-// no matching-orientation photos. Pass orientation="" (e.g. the collage path,
-// which composes across orientations) for the original any-orientation pick.
-// failedIDs are photos that already failed to load in this request; unlike
-// excludeIDs they are never relaxed.
-func pickRandomWithFallback(pick PhotoPicker, orientation string, excludeIDs, failedIDs []uint) (model.Image, error) {
-	// 1. Device orientation, excluding recently shown photos.
-	item, err := pick(orientation, append(append([]uint(nil), excludeIDs...), failedIDs...))
-	if err == nil {
-		return item, nil
-	}
-	// 2. Same orientation, but allow recently shown photos (small library).
-	if len(excludeIDs) > 0 {
-		if item, err = pick(orientation, failedIDs); err == nil {
-			return item, nil
-		}
-	}
-	// 3. No photo matches the orientation at all — fall back to any.
-	if orientation != "" {
-		if item, err = pick("", failedIDs); err == nil {
-			return item, nil
-		}
-	}
-	return item, err
-}
-
-// pickAndLoad picks a photo with pickRandomWithFallback and loads it. When a
+// pickAndLoad picks a photo with rotation.next and loads it. When a
 // load fails, that photo is appended to *failedIDs and another one is picked,
 // up to maxPhotoLoadAttempts. If the pool runs dry after a load failure, the
 // load error is returned rather than the picker's "record not found", since
 // photos do exist — they just can't be loaded.
 func pickAndLoad(
+	rot rotation,
 	pick PhotoPicker,
 	load PhotoLoader,
 	orientation string,
@@ -137,7 +213,7 @@ func pickAndLoad(
 	}
 	var lastErr error
 	for attempt := 1; attempt <= maxPhotoLoadAttempts; attempt++ {
-		item, err := pickRandomWithFallback(pick, orientation, excludeIDs, *failedIDs)
+		item, err := rot.next(pick, orientationsFor(orientation), excludeIDs, *failedIDs, true)
 		if err != nil {
 			if lastErr != nil {
 				return model.Image{}, nil, fmt.Errorf("%d photo(s) failed to load and no other photo is available: %w", len(*failedIDs), lastErr)
@@ -162,14 +238,17 @@ func logPhotoLoadFailure(item model.Image, attempt int, err error) {
 
 // smartCollage fetches one or two photos and composes them into a collage
 // when the first photo's orientation doesn't match the device's. The
-// callbacks let each source pick / load through its own backend.
+// callbacks let each source pick / load through its own backend. In date
+// order it also returns the photo to continue after when that isn't the
+// second one (0 otherwise).
 func smartCollage(
+	rot rotation,
 	orientation string,
 	screenW, screenH int,
 	excludeIDs []uint,
 	pick PhotoPicker,
 	load PhotoLoader,
-) (image.Image, []uint, error) {
+) (image.Image, []uint, uint, error) {
 	// Prefer the explicit device orientation; fall back to the aspect ratio.
 	devicePortrait := screenH > screenW
 	if orientation == "portrait" {
@@ -181,16 +260,16 @@ func smartCollage(
 	// The collage composes across orientations, so the first pick stays
 	// orientation-agnostic — its shape decides single vs. collage.
 	var failedIDs []uint
-	item1, img1, err := pickAndLoad(pick, load, "", excludeIDs, &failedIDs)
+	item1, img1, err := pickAndLoad(rot, pick, load, "", excludeIDs, &failedIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	servedIDs := []uint{item1.ID}
 
 	bounds := img1.Bounds()
 	isPhotoPortrait := bounds.Dy() > bounds.Dx()
 	if isPhotoPortrait == devicePortrait {
-		return img1, servedIDs, nil
+		return img1, servedIDs, 0, nil
 	}
 
 	// Each collage slot has the *opposite* shape of the device: a
@@ -209,13 +288,10 @@ func smartCollage(
 	var img2 image.Image
 	for attempt := 1; attempt <= maxPhotoLoadAttempts && img2 == nil; attempt++ {
 		skip := append([]uint{item1.ID}, failedIDs...)
-		// 1. Exclude history + the first photo.
-		item2, err := pick(targetType, append(append([]uint(nil), excludeIDs...), skip...))
-		if err != nil || item2.ID == item1.ID {
-			log.Printf("smartCollage: %s query with history exclusion failed: %v, retrying without history", targetType, err)
-			// 2. Just exclude the first photo, ignore history.
-			item2, err = pick(targetType, skip)
-		}
+		// The next photo of that orientation after the first; never a new round
+		second := rot
+		second.last = item1.ID
+		item2, err := second.next(pick, []string{targetType}, excludeIDs, skip, false)
 		if err != nil || item2.ID == item1.ID {
 			break
 		}
@@ -227,16 +303,24 @@ func smartCollage(
 		}
 		servedIDs = append(servedIDs, item2.ID)
 	}
+	var cursor uint
 	if img2 == nil {
 		log.Printf("smartCollage: no different %s photo found, using same photo twice", targetType)
 		img2 = img1
 		servedIDs = append(servedIDs, item1.ID)
+	} else if rot.dateOrder() {
+		// Not past photos skipped only to fill the second slot
+		after := rot
+		after.last = item1.ID
+		if next, err := after.next(pick, []string{""}, excludeIDs, failedIDs, false); err != nil || next.ID != servedIDs[1] {
+			cursor = item1.ID
+		}
 	}
 
 	if devicePortrait {
-		return createVerticalCollage(img1, img2, screenW, screenH), servedIDs, nil
+		return createVerticalCollage(img1, img2, screenW, screenH), servedIDs, cursor, nil
 	}
-	return createHorizontalCollage(img1, img2, screenW, screenH), servedIDs, nil
+	return createHorizontalCollage(img1, img2, screenW, screenH), servedIDs, cursor, nil
 }
 
 func createVerticalCollage(img1, img2 image.Image, width, height int) image.Image {

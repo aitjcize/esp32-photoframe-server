@@ -107,6 +107,9 @@ export interface Device {
   date_format?: string;
   // Calendar events the layout shows; 0 means the layout's own default.
   max_calendar_events?: number;
+  // How the frame steps through its photos: 'random', 'oldest_first' or
+  // 'newest_first'.
+  rotation_order?: string;
   source?: string;
   // The connection of `source` the frame draws from; null means every
   // connection of that source.
@@ -228,7 +231,8 @@ export const updateDevice = async (
   backgroundColor?: string,
   calendarConnectionId?: number | null,
   imageConnectionId?: number | null,
-  maxCalendarEvents?: number
+  maxCalendarEvents?: number,
+  rotationOrder?: string
 ) => {
   const response = await api.put(`/devices/${id}`, {
     name,
@@ -256,6 +260,7 @@ export const updateDevice = async (
     ...(maxCalendarEvents !== undefined && {
       max_calendar_events: maxCalendarEvents,
     }),
+    ...(rotationOrder !== undefined && { rotation_order: rotationOrder }),
   });
   return response.data;
 };

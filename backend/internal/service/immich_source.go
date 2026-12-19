@@ -29,8 +29,8 @@ func (s *immichSource) Name() string { return model.SourceImmich }
 func (s *immichSource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
 	// Restrict to the device's bound connection and albums; neither bound →
 	// the whole Immich pool.
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(s.db, model.SourceImmich, req.Device, orientation, exclude)
+	pick := func(q PickQuery) (model.Image, error) {
+		return PickDBPhotoForDevice(s.db, model.SourceImmich, req.Device, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		svc, err := s.conns.ImmichForImage(item)

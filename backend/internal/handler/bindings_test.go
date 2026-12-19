@@ -182,7 +182,7 @@ func TestFrameKeepsAlbumSelectionAcrossSwitches(t *testing.T) {
 	r.bindAlbums(t, frame, model.SourceSynologyPhotos, n.ID)
 	assert.ElementsMatch(t, []uint{a.ID, cc.ID}, r.boundAlbums(t, frame, model.SourceImmich), "remembered while on Synology")
 	d := r.device(t, frame)
-	got, err := service.PickRandomDBPhotoForDevice(r.db, model.SourceSynologyPhotos, &d, "", nil)
+	got, err := service.PickDBPhotoForDevice(r.db, model.SourceSynologyPhotos, &d, service.PickQuery{})
 	require.NoError(t, err)
 	assert.Equal(t, &nas.ID, got.ConnectionID)
 
@@ -192,7 +192,7 @@ func TestFrameKeepsAlbumSelectionAcrossSwitches(t *testing.T) {
 	assert.Equal(t, []uint{n.ID}, r.boundAlbums(t, frame, model.SourceSynologyPhotos), "the Synology one is kept too")
 	d = r.device(t, frame)
 	for i := 0; i < 30; i++ {
-		got, err := service.PickRandomDBPhotoForDevice(r.db, model.SourceImmich, &d, "", nil)
+		got, err := service.PickDBPhotoForDevice(r.db, model.SourceImmich, &d, service.PickQuery{})
 		require.NoError(t, err)
 		var in []uint
 		r.db.Model(&model.ImageAlbumMembership{}).Where("image_id = ?", got.ID).Pluck("album_id", &in)
@@ -207,7 +207,7 @@ func TestFrameKeepsAlbumSelectionAcrossSwitches(t *testing.T) {
 	assert.ElementsMatch(t, []uint{a.ID, cc.ID}, r.boundAlbums(t, frame, model.SourceImmich), "remembered while on Parents")
 	d = r.device(t, frame)
 	for i := 0; i < 10; i++ {
-		got, err := service.PickRandomDBPhotoForDevice(r.db, model.SourceImmich, &d, "", nil)
+		got, err := service.PickDBPhotoForDevice(r.db, model.SourceImmich, &d, service.PickQuery{})
 		require.NoError(t, err)
 		assert.Equal(t, &parents.ID, got.ConnectionID)
 	}
@@ -216,7 +216,7 @@ func TestFrameKeepsAlbumSelectionAcrossSwitches(t *testing.T) {
 	r.updateDevice(t, frame, model.SourceImmich, &home)
 	d = r.device(t, frame)
 	for i := 0; i < 10; i++ {
-		got, err := service.PickRandomDBPhotoForDevice(r.db, model.SourceImmich, &d, "", nil)
+		got, err := service.PickDBPhotoForDevice(r.db, model.SourceImmich, &d, service.PickQuery{})
 		require.NoError(t, err)
 		assert.Equal(t, &home.ID, got.ConnectionID)
 	}

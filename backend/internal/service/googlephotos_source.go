@@ -25,8 +25,8 @@ func NewGooglePhotosSource(db *gorm.DB, dataDir string) imagesource.Source {
 func (s *googlePhotosSource) Name() string { return model.SourceGooglePhotos }
 
 func (s *googlePhotosSource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
-	pick := func(orientation string, exclude []uint) (model.Image, error) {
-		return PickRandomDBPhotoForDevice(s.db, model.SourceGooglePhotos, req.Device, orientation, exclude)
+	pick := func(q PickQuery) (model.Image, error) {
+		return PickDBPhotoForDevice(s.db, model.SourceGooglePhotos, req.Device, q)
 	}
 	load := func(item model.Image) (image.Image, error) {
 		return LoadLocalPhoto(s.dataDir, item)

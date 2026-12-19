@@ -60,6 +60,9 @@ type Response struct {
 	// by the handler to write device-history rows. Empty for synthetic
 	// sources that don't store images in the DB.
 	ImageIDs []uint
+	// CursorID is the photo date order continues after when it is not the
+	// last of ImageIDs (a collage's second photo skipped others); 0 for that.
+	CursorID uint
 
 	// PhotoTakenAt is the original capture time of the served photo,
 	// surfaced so the handler can render the photo-date overlay. Nil for

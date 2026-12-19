@@ -119,7 +119,7 @@ func TestPickRandomDBPhotoForDeviceHonoursTheConnectionBinding(t *testing.T) {
 	// Unbound: any connection.
 	seen := map[uint]bool{}
 	for i := 0; i < 40; i++ {
-		got, err := PickRandomDBPhotoForDevice(db, model.SourceImmich, &model.Device{ID: 1}, "", nil)
+		got, err := PickDBPhotoForDevice(db, model.SourceImmich, &model.Device{ID: 1}, PickQuery{})
 		assert.NoError(t, err)
 		seen[got.ID] = true
 	}
@@ -127,10 +127,10 @@ func TestPickRandomDBPhotoForDeviceHonoursTheConnectionBinding(t *testing.T) {
 
 	// Bound to the NAS: only its photo, even with no album bound.
 	bound := &model.Device{ID: 2, ImageConnectionID: &nas.ID}
-	got, err := PickRandomDBPhotoForDevice(db, model.SourceImmich, bound, "", nil)
+	got, err := PickDBPhotoForDevice(db, model.SourceImmich, bound, PickQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, imgNas.ID, got.ID)
-	_, err = PickRandomDBPhotoForDevice(db, model.SourceImmich, bound, "", []uint{imgNas.ID})
+	_, err = PickDBPhotoForDevice(db, model.SourceImmich, bound, PickQuery{ExcludeIDs: []uint{imgNas.ID}})
 	assert.Error(t, err, "the other connection's photos are not a fallback")
 
 	// Bound to Home with a Home album: only that album's photo, even with a
@@ -139,14 +139,14 @@ func TestPickRandomDBPhotoForDeviceHonoursTheConnectionBinding(t *testing.T) {
 	db.Create(&model.DeviceAlbumMapping{DeviceID: 3, AlbumID: albumNas.ID})
 	homeFrame := &model.Device{ID: 3, ImageConnectionID: &home.ID}
 	for i := 0; i < 10; i++ {
-		got, err = PickRandomDBPhotoForDevice(db, model.SourceImmich, homeFrame, "", nil)
+		got, err = PickDBPhotoForDevice(db, model.SourceImmich, homeFrame, PickQuery{})
 		assert.NoError(t, err)
 		assert.Equal(t, imgHome.ID, got.ID)
 	}
 	// Only a remembered selection on the other connection: that plays no
 	// part here, so the frame gets its whole bound connection.
 	db.Create(&model.DeviceAlbumMapping{DeviceID: 4, AlbumID: albumNas.ID})
-	got, err = PickRandomDBPhotoForDevice(db, model.SourceImmich, &model.Device{ID: 4, ImageConnectionID: &home.ID}, "", nil)
+	got, err = PickDBPhotoForDevice(db, model.SourceImmich, &model.Device{ID: 4, ImageConnectionID: &home.ID}, PickQuery{})
 	assert.NoError(t, err)
 	assert.Equal(t, &home.ID, got.ConnectionID)
 
