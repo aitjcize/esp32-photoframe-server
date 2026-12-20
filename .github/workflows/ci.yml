@@ -19,6 +19,22 @@ jobs:
     - name: ShellCheck and test
       run: make test-lxc
 
+  model-check:
+    name: TLA+ Model Check
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Java
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    # Model-checks the config sync in specs/
+    - name: Run TLC
+      run: make check-tla
+
   build-go:
     name: Build Go Backend
     runs-on: ubuntu-latest

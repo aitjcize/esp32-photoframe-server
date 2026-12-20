@@ -42,3 +42,6 @@ yarn-error.log*
 
 # App
 bin
+
+# TLA+ tools and TLC state (scripts/check_tla.sh)
+specs/.tools/

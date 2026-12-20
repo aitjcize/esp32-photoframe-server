@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live
+.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live check-tla
 
 format:
 	@echo "Formatting Go code..."
@@ -30,6 +30,10 @@ install-hooks:
 # without a local Chrome/Chromium.
 test:
 	cd backend && go test ./...
+
+# Model-checks specs/ with TLC (needs Java 11+; fetches the TLA+ tools).
+check-tla:
+	@scripts/check_tla.sh
 
 # The Proxmox LXC installer in an Alpine container (needs Docker). The live
 # test installs for real, from Alpine's mirrors and Docker Hub.
