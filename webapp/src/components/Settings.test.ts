@@ -635,6 +635,28 @@ describe('Settings frame schedules', () => {
   const savedConfig = () =>
     backend.calls('PUT devices/1/config')[0].body.config;
 
+  it("starts a frame without a source on Gallery, not the last frame's", async () => {
+    const fresh = { ...colorFrame, id: 2, name: 'Hall', source: '' };
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [boundFrame, fresh] },
+      'GET devices/2/config': {
+        data: deviceConfig({
+          auto_rotate: true,
+          rotate_cron: ['0 8 *'],
+          rotate_schedules: [morning],
+        }),
+      },
+      'PUT devices/2/config': { data: {} },
+      'PUT devices/2': { data: {} },
+    });
+    await click(editButton(0));
+    expect((wrapper.vm as any).$.setupState.deviceSourceKey).toBe('fractal');
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    expect((wrapper.vm as any).$.setupState.deviceSourceKey).toBe('gallery');
+  });
+
   it('sends rotate_schedules, without the device-wide source settings', async () => {
     await mountSettings(scheduleRoutes());
     await click(editButton(0));

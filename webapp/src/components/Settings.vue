@@ -3565,6 +3565,8 @@ const loadDeviceConfig = async (deviceId: number) => {
         editingDevice.image_connection_id
       );
     } else {
+      // Not the last frame's: a frame without one starts on the gallery
+      deviceSourceKey.value = 'gallery';
       // Detect if image_url points to this server
       const imgUrl = cfg.image_url || '';
       let isThisServer = false;
