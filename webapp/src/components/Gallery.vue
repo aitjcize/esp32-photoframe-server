@@ -506,7 +506,9 @@ const activeConnection = computed(() =>
 const galleryTitle = computed(() =>
   activeConnection.value
     ? activeConnection.value.name
-    : `${galleryStore.source.replace('_', ' ')} Gallery`
+    : galleryStore.source === 'gallery'
+      ? 'Gallery'
+      : `${galleryStore.source.replace('_', ' ')} Gallery`
 );
 
 // Google: import into the account being viewed.

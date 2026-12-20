@@ -52,7 +52,7 @@
           <v-window v-model="sourceKey" :touch="false">
             <!-- URL Proxy -->
             <v-window-item value="url">
-              <v-card-text>
+              <v-card-text class="px-0">
                 <v-alert
                   type="info"
                   variant="tonal"
@@ -178,7 +178,7 @@
 
             <!-- Gallery -->
             <v-window-item value="gallery">
-              <v-card-text>
+              <v-card-text class="px-0">
                 <h3 class="text-subtitle-1 font-weight-bold mb-1">Albums</h3>
                 <div class="text-caption text-grey mb-3">
                   Folders inside the gallery. Select an album above to upload
@@ -387,6 +387,7 @@
                     label="Telegram Bot Token"
                     placeholder="Enter Bot Token"
                     variant="outlined"
+                    density="compact"
                     hint="Send photos to your bot to add them to the gallery."
                     persistent-hint
                   ></v-text-field>
@@ -400,7 +401,7 @@
 
             <!-- AI Generation -->
             <v-window-item value="ai_generation">
-              <v-card-text>
+              <v-card-text class="px-0">
                 <v-alert
                   type="info"
                   variant="tonal"
@@ -626,6 +627,7 @@
                 v-model="form.google_client_id"
                 label="Client ID"
                 variant="outlined"
+                density="compact"
                 class="mb-2"
               ></v-text-field>
 
@@ -634,6 +636,7 @@
                 label="Client Secret"
                 type="password"
                 variant="outlined"
+                density="compact"
                 :placeholder="secretPlaceholder('google_client_secret')"
                 :persistent-placeholder="hasSecret('google_client_secret')"
                 :append-inner-icon="
@@ -1040,6 +1043,7 @@
                               label="Display Orientation"
                               variant="outlined"
                               density="compact"
+                              hide-details
                             ></v-select>
                           </v-col>
                           <v-col cols="12" md="6">
@@ -1054,6 +1058,7 @@
                               label="Display Rotation (deg)"
                               variant="outlined"
                               density="compact"
+                              hide-details
                             ></v-select>
                           </v-col>
                         </v-row>
@@ -1328,7 +1333,7 @@
                           class="mt-2 mb-2"
                         />
                         <!-- Nothing here applies while it is off -->
-                        <div v-if="deviceConfig.auto_rotate" class="ml-10">
+                        <div v-if="deviceConfig.auto_rotate" class="ml-sm-10">
                           <RotationSchedule
                             v-model="deviceConfig.rotate_schedules"
                             :sleep="
@@ -1622,7 +1627,7 @@
                           />
                           <div
                             v-if="deviceConfig.sleep_schedule_enabled"
-                            class="ml-10"
+                            class="ml-sm-10"
                           >
                             <v-row dense>
                               <v-col cols="12" sm="6">
@@ -1655,7 +1660,7 @@
                         <div class="text-body-1 font-weight-medium mb-4">
                           Display Settings
                         </div>
-                        <div class="ml-10">
+                        <div class="ml-sm-10">
                           <v-checkbox
                             v-model="editingDevice.enable_collage"
                             label="Enable Collage Mode"
@@ -1671,7 +1676,7 @@
                         <div class="text-body-1 font-weight-medium mb-4">
                           Overlay
                         </div>
-                        <div class="ml-10">
+                        <div class="ml-sm-10">
                           <div class="d-flex ga-4 flex-wrap">
                             <v-checkbox
                               v-model="editingDevice.show_date"
@@ -1820,7 +1825,7 @@
                         <div class="text-body-1 font-weight-medium mb-4">
                           Layout
                         </div>
-                        <div class="ml-10">
+                        <div class="ml-sm-10">
                           <div class="d-flex flex-wrap ga-3 mb-3">
                             <v-card
                               v-for="opt in filteredLayoutOptions"
@@ -1870,17 +1875,21 @@
                           class="mt-2"
                           hide-details
                         />
-                        <v-alert
-                          type="info"
-                          variant="tonal"
-                          density="compact"
-                          class="mt-4"
-                        >
-                          <strong>Power Consumption Notice</strong><br />
-                          When deep sleep is enabled, the device sleeps between
-                          image rotations to save power. WiFi is only active
-                          during image fetch.
-                        </v-alert>
+                        <v-expand-transition>
+                          <v-alert
+                            v-if="!deviceConfig.deep_sleep_enabled"
+                            type="warning"
+                            variant="tonal"
+                            density="compact"
+                            class="mt-4"
+                          >
+                            <strong>Power Consumption Notice</strong><br />
+                            Disabling deep sleep keeps the HTTP server
+                            accessible but significantly increases power
+                            consumption. Only disable if permanently powered via
+                            USB.
+                          </v-alert>
+                        </v-expand-transition>
 
                         <v-divider class="my-4" />
 
@@ -1922,6 +1931,7 @@
                                   mandatory
                                   color="primary"
                                   variant="outlined"
+                                  class="wrap-toggle"
                                   @update:model-value="applyProcessingPreset"
                                 >
                                   <v-btn
@@ -2009,6 +2019,7 @@
                               label="Exposure"
                               thumb-label
                               color="primary"
+                              class="proc-slider"
                             >
                               <template #append>
                                 <span class="text-body-2">{{
@@ -2026,6 +2037,7 @@
                               label="Saturation"
                               thumb-label
                               color="primary"
+                              class="proc-slider"
                             >
                               <template #append>
                                 <span class="text-body-2">{{
@@ -2041,6 +2053,7 @@
                               hint="Map brightness to display's actual white point"
                               persistent-hint
                               color="primary"
+                              density="compact"
                             />
                           </v-col>
                         </v-row>
@@ -2071,6 +2084,7 @@
                               label="Contrast"
                               thumb-label
                               color="primary"
+                              class="proc-slider"
                             >
                               <template #append>
                                 <span class="text-body-2">{{
@@ -2186,6 +2200,7 @@
                           v-model="deviceConfig.openai_api_key"
                           label="OpenAI API Key"
                           variant="outlined"
+                          density="compact"
                           type="password"
                           placeholder="sk-..."
                           hint="Get your API key at platform.openai.com"
@@ -2206,6 +2221,7 @@
                           v-model="deviceConfig.google_api_key"
                           label="Google Gemini API Key"
                           variant="outlined"
+                          density="compact"
                           type="password"
                           hint="Get your API key at aistudio.google.com"
                           persistent-hint
@@ -2222,8 +2238,8 @@
                           </template>
                         </v-text-field>
 
-                        <v-divider class="mb-4" />
-                        <div class="text-subtitle-2 mb-2">
+                        <v-divider class="my-4" />
+                        <div class="text-body-1 font-weight-medium mb-4">
                           Server-Side AI Generation
                         </div>
 
@@ -4787,6 +4803,18 @@ const getImageUrl = (source?: string) =>
 </script>
 
 <style scoped>
+/* Button groups wrap onto more rows on a narrow screen, each row full height */
+.wrap-toggle {
+  flex-wrap: wrap;
+  height: auto !important;
+}
+.wrap-toggle :deep(.v-btn) {
+  height: 48px !important;
+}
+/* One label width, so the processing sliders' tracks line up */
+.proc-slider :deep(.v-input__prepend) {
+  min-width: 84px;
+}
 .color-swatch {
   height: 60px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);

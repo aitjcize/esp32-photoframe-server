@@ -65,7 +65,8 @@ const card = (i: number) =>
 describe('Gallery', () => {
   it('shows the gallery photos and its albums, empty ones included', async () => {
     await mountGallery(galleryRoutes());
-    expect(bodyText()).toContain('gallery Gallery');
+    // Named once, not "Gallery Gallery"
+    expect(document.querySelector('h2')?.textContent?.trim()).toBe('Gallery');
     expect(bodyText()).toContain('2 photos total');
     expect(document.querySelectorAll('.photo-card')).toHaveLength(2);
     expect(bodyText()).toContain('Family(0)');

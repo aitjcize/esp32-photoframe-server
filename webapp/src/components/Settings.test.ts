@@ -168,6 +168,16 @@ describe('Settings device list', () => {
 });
 
 describe('Settings device dialog', () => {
+  it('warns about power only while deep sleep is off', async () => {
+    await mountSettings();
+    await click(editButton(0));
+    await click(tab('Power')!);
+    expect(document.body.textContent).not.toContain('Power Consumption Notice');
+    (wrapper.vm as any).$.setupState.deviceConfig.deep_sleep_enabled = false;
+    await flushPromises();
+    expect(document.body.textContent).toContain('Power Consumption Notice');
+  });
+
   it('a color frame offers the palette and saves the six colors', async () => {
     await mountSettings();
     await click(editButton(0));
