@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -370,6 +371,34 @@ func TestUpdateDeviceConfigRetryReplaysAllPendingSettings(t *testing.T) {
 	before := processingPushes.Load()
 	assert.Equal(t, "synced", putDeviceConfig(t, h, id, `{"config":{"device_name":"Frame"}}`)["push_result"])
 	assert.Equal(t, before+1, processingPushes.Load(), "the pending processing settings were replayed")
+	assert.False(t, configUndelivered(t, h, id))
+}
+
+// A direct push delivers the palette too, before the config, whose push
+// advances the frame's version: only then is it confirmed.
+func TestUpdateDeviceConfigPushesThePalette(t *testing.T) {
+	var mu sync.Mutex
+	var posts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			mu.Lock()
+			posts = append(posts, r.URL.Path)
+			mu.Unlock()
+		}
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	db, id := frameAt(t, srv, "")
+	require.NoError(t, db.Model(&model.Device{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"device_config": `{"device_name":"Frame"}`, "config_last_updated": 100,
+	}).Error)
+	h := &ImageHandler{db: db}
+
+	assert.Equal(t, "synced", putDeviceConfig(t, h, id,
+		`{"config":{"device_name":"Frame"},"color_palette":{"black":{"r":1,"g":2,"b":3}}}`)["push_result"])
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"/api/settings/palette", "/api/config"}, posts)
 	assert.False(t, configUndelivered(t, h, id))
 }
 

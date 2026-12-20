@@ -642,6 +642,29 @@ func (c *Client) PushProcessingSettings(settings []byte) error {
 	return nil
 }
 
+// PushPalette POSTs a color palette in the form FetchPalette returns.
+func (c *Client) PushPalette(palette []byte) error {
+	ip, err := c.resolveHost(c.host)
+	if err != nil {
+		return fmt.Errorf("failed to resolve device %s: %w", c.host, err)
+	}
+	req, err := http.NewRequest("POST", fmt.Sprintf("http://%s/api/settings/palette", ip), bytes.NewBuffer(palette))
+	if err != nil {
+		return err
+	}
+	req.Host = c.host
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return newStatusError(resp)
+	}
+	return nil
+}
+
 func (c *Client) PushConfig(config map[string]interface{}) error {
 	ip, err := c.resolveHost(c.host)
 	if err != nil {

@@ -207,6 +207,9 @@ export async function startFakeFrame(
         return json(res, 200, { status: 'ok' });
       case 'GET /api/settings/palette':
         return json(res, 200, state.palette);
+      case 'POST /api/settings/palette':
+        state.palette = parseJSON(req.body);
+        return json(res, 200, { status: 'ok' });
       case 'POST /api/display-image':
         return json(res, 200, { status: 'ok' });
     }

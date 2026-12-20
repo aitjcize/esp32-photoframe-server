@@ -698,7 +698,8 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 	}
 	pushResult := "synced"
 	if canPush {
-		pushResult = h.pushDeviceConfig(device, configLastUpdated, stored[0], pushProcessing, pushConfig)
+		pushResult = h.pushDeviceConfig(device, configLastUpdated, stored[0], pushProcessing,
+			storedPalette(stored[2]), pushConfig)
 		if pushResult == "synced" {
 			confirmDelivered(h.db, device.ID, device.Host, configLastUpdated, stored, 0)
 		}
@@ -717,10 +718,15 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 // reaches the frame with its next image fetch (that channel is the frame's
 // own, not password-gated), but the webapp should ask for the password.
 func (h *ImageHandler) pushDeviceConfig(device model.Device, version int64, storedConfig string,
-	processingSettings json.RawMessage, configMap map[string]interface{}) string {
+	processingSettings, palette json.RawMessage, configMap map[string]interface{}) string {
 	err := h.pushIfCurrent(device, version, storedConfig, func(client *photoframe.Client) error {
 		if len(processingSettings) > 0 {
 			if err := client.PushProcessingSettings(processingSettings); err != nil {
+				return err
+			}
+		}
+		if len(palette) > 0 {
+			if err := client.PushPalette(palette); err != nil {
 				return err
 			}
 		}
@@ -733,15 +739,28 @@ func (h *ImageHandler) pushDeviceConfig(device model.Device, version int64, stor
 	return "synced"
 }
 
-// pushStored pushes the stored processing settings, then cfg: the config
-// push advances the frame's version, so it goes last.
+// pushStored pushes the stored processing settings and palette, then cfg:
+// the config push advances the frame's version, so it goes last.
 func pushStored(client *photoframe.Client, device model.Device, cfg map[string]interface{}) error {
 	if p := strings.TrimSpace(device.DeviceProcessingSettings); p != "" && p != "{}" {
 		if err := client.PushProcessingSettings(json.RawMessage(p)); err != nil {
 			return err
 		}
 	}
+	if p := storedPalette(device.DeviceColorPalette); len(p) > 0 {
+		if err := client.PushPalette(p); err != nil {
+			return err
+		}
+	}
 	return client.PushConfig(service.ConfigForFrame(cfg))
+}
+
+// storedPalette is a stored palette to push, or nil for none.
+func storedPalette(stored string) json.RawMessage {
+	if p := strings.TrimSpace(stored); p != "" && p != "{}" {
+		return json.RawMessage(p)
+	}
+	return nil
 }
 
 // errSuperseded: the config to push is no longer the stored one.

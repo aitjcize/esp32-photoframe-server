@@ -28,9 +28,10 @@ const frameSchedules = `{"rotate_schedules":[` +
 // scheduleFrame is a frame with rotate_schedules that records the config
 // pushed to it.
 type scheduleFrame struct {
-	srv    *httptest.Server
-	mu     sync.Mutex
-	pushed []map[string]any
+	srv      *httptest.Server
+	mu       sync.Mutex
+	pushed   []map[string]any
+	palettes []string
 }
 
 func newScheduleFrame(t *testing.T) *scheduleFrame {
@@ -48,6 +49,12 @@ func newScheduleFrame(t *testing.T) *scheduleFrame {
 			f.pushed = append(f.pushed, cfg)
 			f.mu.Unlock()
 			w.Write([]byte(`{"status":"success"}`))
+		case r.URL.Path == "/api/settings/palette" && r.Method == http.MethodPost:
+			body, _ := io.ReadAll(r.Body)
+			f.mu.Lock()
+			f.palettes = append(f.palettes, string(body))
+			f.mu.Unlock()
+			w.Write([]byte(`{}`))
 		case r.URL.Path == "/api/settings/processing" || r.URL.Path == "/api/settings/palette":
 			w.Write([]byte(`{}`))
 		case r.URL.Path == "/api/system-info":
@@ -149,7 +156,8 @@ func TestConfigSyncPushesAnEditToAFrameWithoutASource(t *testing.T) {
 	f := newScheduleFrame(t)
 	const edit = `{"rotate_schedules":[{"id":"aaaaaaaa","cron":["0 8 *"],"source":"storage"}]}`
 	d, tok := a.device(model.Device{Width: 40, Height: 24, Host: hostOf(f.srv),
-		DeviceConfig: edit, ConfigLastUpdated: 200, ConfigUndelivered: true})
+		DeviceConfig: edit, DeviceColorPalette: `{"black":{"r":1,"g":2,"b":3}}`,
+		ConfigLastUpdated: 200, ConfigUndelivered: true})
 
 	rec := a.request(http.MethodGet, "/image", nil, tok, "X-Config-Last-Updated", "100", "X-Config-Format", "2")
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -157,6 +165,9 @@ func TestConfigSyncPushesAnEditToAFrameWithoutASource(t *testing.T) {
 	eventually(t, func() bool { return len(f.pushes()) == 1 }, "the edit pushed")
 	assert.Equal(t, []any{map[string]any{"id": "aaaaaaaa", "cron": []any{"0 8 *"}, "source": "storage"}},
 		f.pushes()[0]["rotate_schedules"])
+	f.mu.Lock()
+	assert.Equal(t, []string{`{"black":{"r":1,"g":2,"b":3}}`}, f.palettes, "the palette goes along")
+	f.mu.Unlock()
 	eventually(t, func() bool { return !a.reload(d).ConfigUndelivered }, "delivered")
 
 	// A frame that has it is only refused
