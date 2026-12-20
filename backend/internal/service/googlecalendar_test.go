@@ -25,7 +25,7 @@ func setupCalendarDB(t *testing.T) *gorm.DB {
 		fmt.Sprintf("file:calendar_test_%d?mode=memory&cache=shared", n)), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, db.AutoMigrate(&model.Connection{}, &model.Image{}, &model.Album{},
-		&model.ImageAlbumMembership{}, &model.Device{}, &model.DeviceAlbumMapping{}))
+		&model.ImageAlbumMembership{}, &model.Device{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.DeviceScheduleAlbumMapping{}))
 	return db
 }
 

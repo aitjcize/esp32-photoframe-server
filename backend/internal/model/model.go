@@ -114,6 +114,12 @@ type Device struct {
 	MaxCalendarEvents int `json:"max_calendar_events" gorm:"default:0"`
 	// How the frame steps through its photo pool: one of the Rotation* orders.
 	RotationOrder string `json:"rotation_order" gorm:"default:'random'"`
+	// Schedules of the frame that draw from their own source; filled by
+	// ListDevices, not stored here.
+	ScheduleBindings []DeviceScheduleBinding `json:"schedule_bindings" gorm:"-"`
+	// The bound schedule a request is served for ("" for the frame's own
+	// settings); set per request by ApplyScheduleBinding.
+	ScheduleID string `json:"-" gorm:"-"`
 	// Password for the frame's own HTTP API when its owner enabled the
 	// optional authentication. Empty = open, the firmware default. Never
 	// serialized outward -- the UI posts it and only learns whether one is
@@ -139,8 +145,19 @@ type Device struct {
 	// ConfigUndelivered: the stored settings above have not reached the
 	// frame yet (the direct push after an edit failed, and the frame has not
 	// picked them up since). Saving them unchanged then retries the push.
-	ConfigUndelivered bool      `json:"-" gorm:"default:false"`
-	CreatedAt         time.Time `json:"created_at"`
+	ConfigUndelivered bool `json:"-" gorm:"default:false"`
+	// ScheduleEditPending: the stored edit's schedule hasn't reached a
+	// format-2 frame that got the rest of it: one in the older form until
+	// moved onto the frame's rotate_schedules, or one too large for the
+	// config payload until pushed.
+	ScheduleEditPending bool `json:"-" gorm:"default:false"`
+	// FrameConfig is the config the frame last reported or confirmed, so a
+	// config payload sends only the schedule fields that differ from it.
+	FrameConfig string `json:"-" gorm:"default:''"`
+	// FrameConfigVersion is the frame's config version FrameConfig is of, 0
+	// when not known.
+	FrameConfigVersion int64     `json:"-" gorm:"default:0"`
+	CreatedAt          time.Time `json:"created_at"`
 }
 
 // AfterFind reports whether a device HTTP password is stored without ever
@@ -315,11 +332,59 @@ type DeviceAlbumMapping struct {
 }
 
 // DeviceRoundImage is a photo a frame has shown in its current random round,
-// and when it last did.
+// and when it last did. ScheduleID "" is the frame's own round.
 type DeviceRoundImage struct {
-	DeviceID uint `gorm:"primaryKey"`
-	ImageID  uint `gorm:"primaryKey"`
-	ServedAt time.Time
+	DeviceID   uint   `gorm:"primaryKey"`
+	ScheduleID string `gorm:"primaryKey;default:''"`
+	ImageID    uint   `gorm:"primaryKey"`
+	ServedAt   time.Time
+}
+
+// DeviceScheduleBinding points one schedule of a frame (its rotate_schedules
+// id) at its own photo source; schedules without one use the frame's.
+type DeviceScheduleBinding struct {
+	DeviceID          uint   `gorm:"primaryKey" json:"device_id"`
+	ScheduleID        string `gorm:"primaryKey" json:"schedule_id"`
+	Source            string `json:"source"`
+	ImageConnectionID *uint  `json:"image_connection_id"`
+	RotationOrder     string `json:"rotation_order" gorm:"default:'random'"`
+	// The schedule's URL when bound: kept while the schedule still has it
+	URL string `json:"url" gorm:"default:''"`
+}
+
+// DeviceScheduleAlbumMapping is a bound schedule's album selection, kept per
+// source like DeviceAlbumMapping.
+type DeviceScheduleAlbumMapping struct {
+	DeviceID   uint   `gorm:"primaryKey" json:"device_id"`
+	ScheduleID string `gorm:"primaryKey" json:"schedule_id"`
+	AlbumID    uint   `gorm:"primaryKey" json:"album_id"`
+}
+
+// ValidScheduleID reports whether id is a frame schedule id: 8 lowercase hex.
+func ValidScheduleID(id string) bool {
+	if len(id) != 8 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// ImageSources are the sources a frame or a schedule can draw from.
+var ImageSources = []string{SourceGallery, SourceImmich, SourceNextcloudMemories, SourceSynologyPhotos,
+	SourceGooglePhotos, SourceUnsplash, SourcePexels, SourceURLProxy, SourceAIGeneration, SourceFractal, SourceDLA}
+
+// KnownImageSource reports whether s is one of ImageSources.
+func KnownImageSource(s string) bool {
+	for _, v := range ImageSources {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 // GenerativeState persists the rolling state for a procedural image source

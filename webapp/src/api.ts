@@ -114,6 +114,8 @@ export interface Device {
   // The connection of `source` the frame draws from; null means every
   // connection of that source.
   image_connection_id?: number | null;
+  // Schedules of the frame that draw from their own source on this server
+  schedule_bindings?: ScheduleBinding[];
   board_name?: string;
   // Display color model reported by the device: "gc16" (16-level grayscale),
   // "gc4" (4-level grayscale), "bw" (black and white), "spectra6" (6-color),
@@ -282,6 +284,56 @@ export const pushToDevice = async (deviceID: number, imageID: number) => {
     image_id: imageID,
   });
   return response.data;
+};
+
+// One schedule's own photo source (the frame's rotate_schedules id).
+export interface ScheduleBinding {
+  schedule_id: string;
+  source: string;
+  image_connection_id: number | null;
+  rotation_order: string;
+}
+
+// Binds a schedule to a source, or back to the frame's settings with ''.
+export const setScheduleBinding = async (
+  deviceId: number,
+  scheduleId: string,
+  source: string,
+  imageConnectionId: number | null = null,
+  rotationOrder = 'random'
+) => {
+  const response = await api.put(
+    `/devices/${deviceId}/schedules/${scheduleId}`,
+    {
+      source,
+      image_connection_id: imageConnectionId,
+      rotation_order: rotationOrder,
+    }
+  );
+  return response.data;
+};
+
+export const getScheduleAlbums = async (
+  deviceId: number,
+  scheduleId: string,
+  source: string
+): Promise<number[]> => {
+  const response = await api.get(
+    `/devices/${deviceId}/schedules/${scheduleId}/albums?source=${source}`
+  );
+  return response.data?.album_ids || [];
+};
+
+export const setScheduleAlbums = async (
+  deviceId: number,
+  scheduleId: string,
+  source: string,
+  albumIds: number[]
+) => {
+  await api.put(`/devices/${deviceId}/schedules/${scheduleId}/albums`, {
+    source,
+    album_ids: albumIds,
+  });
 };
 
 export const getDeviceConfig = async (id: number) => {

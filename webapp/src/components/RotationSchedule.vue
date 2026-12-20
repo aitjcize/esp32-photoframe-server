@@ -1,32 +1,65 @@
 <script setup lang="ts">
+// The frame's rotation schedules as a list; each is edited in a dialog with
+// its times, where its pictures come from and, from this server, its own
+// photo source.
 import { ref, computed, watch } from 'vue';
+import ScheduleCardEditor from './ScheduleCardEditor.vue';
 import {
-  newCard,
-  cardsFromCron,
-  cardFromCron,
-  compileCards,
   compileCard,
-  describeCard,
-  nextRuns,
-  isValidCron,
   cronToInterval,
-  DAY_LABELS,
+  describeCard,
+  isValidCron,
+  newCard,
   type ScheduleCard,
   type QuietHours,
 } from '../utils/cron';
+import {
+  MAX_SCHEDULE_RULES,
+  cardFromSchedule,
+  copyBinding,
+  fetchesFromServer,
+  serverOf,
+  shareManageConfig,
+  isServerImageUrl,
+  newSchedule,
+  nextScheduleRuns,
+  scheduleConflict,
+  type ScheduleBindingDraft,
+  type ScheduleItem,
+  type ScheduleSettings,
+} from '../utils/schedules';
 
 const props = withDefaults(
   defineProps<{
-    modelValue: string[];
+    modelValue: ScheduleItem[];
     sleep?: QuietHours | null;
     disabled?: boolean;
     // False for pre-cron firmware, which only understands a single every-day
     // interval. Switches this editor to a simplified interval-only form.
     supportsCron?: boolean;
+    // The frame takes rotate_schedules: the source settings per schedule
+    supportsSources?: boolean;
+    // The image URL this server gives frames ('' for none)
+    serverImageUrl?: string;
+    // The configured device-facing base URL of this server ('' for none)
+    serverBaseUrl?: string;
+    // URLs the server knows fetch from it (they send the frame's token)
+    serverUrls?: string[];
+    // Names a schedule's own photo source for the list
+    bindingLabel?: (b: ScheduleBindingDraft) => string;
   }>(),
-  { sleep: null, disabled: false, supportsCron: true }
+  {
+    sleep: null,
+    disabled: false,
+    supportsCron: true,
+    supportsSources: false,
+    serverImageUrl: '',
+    serverBaseUrl: '',
+    serverUrls: () => [],
+    bindingLabel: () => '',
+  }
 );
-const emit = defineEmits<{ 'update:modelValue': [string[]] }>();
+const emit = defineEmits<{ 'update:modelValue': [ScheduleItem[]] }>();
 
 // A single every-day interval card derived from a number of seconds.
 function intervalCard(seconds: number): ScheduleCard {
@@ -45,158 +78,212 @@ function intervalCard(seconds: number): ScheduleCard {
   return c;
 }
 
-function buildCards(val: string[]): ScheduleCard[] {
-  // Pre-cron firmware: collapse to a single interval so the user can't build a
-  // schedule the device can't run.
+function cardOf(item: ScheduleItem): ScheduleCard {
+  // Pre-cron firmware: an interval, so the user can't build a schedule the
+  // device can't run.
   if (!props.supportsCron) {
-    return [intervalCard(cronToInterval(val) ?? 3600)];
+    return intervalCard(cronToInterval(item.cron) ?? 3600);
   }
-  return cardsFromCron(val);
+  return cardFromSchedule(item.cron);
 }
 
-const cards = ref<ScheduleCard[]>(buildCards(props.modelValue));
-
-// The syncing flag swallows the watcher firing caused by re-deriving cards from
-// an external modelValue change, so loading a non-canonical stored rule doesn't
-// emit a normalized copy and flag the settings as modified with no user edits.
-let syncing = false;
-watch(
-  cards,
-  () => {
-    if (syncing) {
-      syncing = false;
-      return;
-    }
-    emit('update:modelValue', compileCards(cards.value));
-  },
-  { deep: true }
+const items = computed(() => props.modelValue || []);
+const totalRules = computed(() =>
+  items.value.reduce((n, s) => n + s.cron.length, 0)
 );
-watch(
-  () => props.modelValue,
-  (val) => {
-    if (
-      JSON.stringify(compileCards(cards.value)) !== JSON.stringify(val || [])
-    ) {
-      syncing = true;
-      cards.value = buildCards(val || []);
+const overBudget = computed(() => totalRules.value > MAX_SCHEDULE_RULES);
+
+const sourceItems = [
+  { value: 'storage', title: 'Frame storage' },
+  { value: 'url', title: 'URL' },
+];
+const orderItems = [
+  { value: 'random', title: 'Random' },
+  { value: 'sequential', title: 'In order' },
+];
+
+const isServerUrl = (url: string) =>
+  isServerImageUrl(url, props.serverBaseUrl, window.location.hostname) ||
+  props.serverUrls.includes(url.trim());
+const fromServer = (s: Pick<ScheduleItem, 'source' | 'url'>) =>
+  props.supportsSources && fetchesFromServer(s, isServerUrl);
+
+// What a schedule shows, short: for the list, the chips and the overlap note.
+function sourceLabel(s: ScheduleItem): string {
+  if (fromServer(s)) {
+    return (s.binding.key && props.bindingLabel(s.binding)) || 'This server';
+  }
+  if (s.source === 'url') {
+    try {
+      return `URL: ${new URL(s.url.trim()).host}`;
+    } catch {
+      return 'URL';
     }
   }
-);
+  return 'Storage';
+}
+function summary(s: ScheduleItem): string {
+  const when = describeCard(cardOf(s));
+  return props.supportsSources ? `${when} · ${sourceLabel(s)}` : when;
+}
 
-const totalRules = computed(() => compileCards(cards.value).length);
-const overBudget = computed(() => totalRules.value > 7);
+const mixed = computed(
+  () => props.supportsSources && new Set(items.value.map(sourceLabel)).size > 1
+);
 
 const upcoming = computed(() => {
   const sleep = props.sleep?.enabled
     ? { enabled: true, start: props.sleep.start, end: props.sleep.end }
     : null;
-  return nextRuns(compileCards(cards.value), new Date(), 4, sleep).map((d) =>
-    d.toLocaleString([], {
+  return nextScheduleRuns(items.value, new Date(), 4, sleep).map((r) => {
+    const when = r.at.toLocaleString([], {
       weekday: 'short',
       hour: '2-digit',
       minute: '2-digit',
-    })
+    });
+    return mixed.value
+      ? `${when} · ${sourceLabel(items.value[r.index])}`
+      : when;
+  });
+});
+
+const conflict = computed(() => {
+  if (!mixed.value) return null;
+  const c = scheduleConflict(
+    items.value.map((s) => ({ cron: s.cron, label: sourceLabel(s) }))
+  );
+  if (!c) return null;
+  const at = c.at.toLocaleString([], {
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return (
+    `Schedules ${c.first + 1} and ${c.second + 1} both rotate at ${at} ` +
+    `with different sources; Schedule ${c.first + 1} wins.`
   );
 });
 
-const dayChips = [1, 2, 3, 4, 5, 6, 0].map((v) => ({
-  value: v,
-  label: DAY_LABELS[v],
-}));
+// The schedule being edited: a copy, applied with Done.
+type Draft = ScheduleSettings & {
+  id: string;
+  card: ScheduleCard;
+  binding: ScheduleBindingDraft;
+  raw: Record<string, any>;
+};
+const dialog = ref(false);
+const editIndex = ref(-1);
+const draft = ref<Draft | null>(null);
 
-const daysOptions = [
-  { value: 'everyday', title: 'Every day' },
-  { value: 'weekdays', title: 'Weekdays' },
-  { value: 'weekends', title: 'Weekends' },
-  { value: 'custom', title: 'Custom' },
-];
-
-const hourItems = Array.from({ length: 24 }, (_, h) => ({
-  value: h,
-  title: `${String(h).padStart(2, '0')}:00`,
-}));
-
-// The device can't express an hour window that wraps past midnight, so "To"
-// never offers hours before "From" (use two schedules for overnight windows).
-function toHourItems(card: ScheduleCard) {
-  return hourItems.filter((h) => h.value >= card.fromHour);
-}
-function setFromHour(card: ScheduleCard, v: number) {
-  card.fromHour = v;
-  if (card.toHour < v) card.toHour = v;
-}
-
-function everyItems(unit: string, current?: number) {
-  const base = unit === 'hours' ? [1, 2, 3, 4, 6, 8, 12] : [5, 10, 15, 20, 30];
-  // A device-derived interval may not be one of the presets; keep it selectable.
-  const vals =
-    current != null && !base.includes(current)
-      ? [...base, current].sort((a, b) => a - b)
-      : base;
-  return vals.map((v) => ({ value: v, title: `${v}` }));
+function openEditor(index: number) {
+  // A new schedule starts with the settings of the one before it
+  const base =
+    index >= 0
+      ? items.value[index]
+      : newSchedule(
+          props.supportsSources && props.supportsCron,
+          props.supportsSources
+            ? items.value[items.value.length - 1]
+            : undefined
+        );
+  editIndex.value = index;
+  const { cron: _cron, ...rest } = base;
+  draft.value = {
+    ...rest,
+    card: cardOf(base),
+    binding: copyBinding(base.binding),
+  };
+  dialog.value = true;
 }
 
-function daysModel(card: ScheduleCard): string {
-  return Array.isArray(card.days) ? 'custom' : card.days;
+const draftRules = computed(() =>
+  draft.value ? compileCard(draft.value.card) : []
+);
+const draftRulesValid = computed(() => draftRules.value.every(isValidCron));
+// The rules every schedule would use with this one saved
+const draftTotal = computed(
+  () =>
+    totalRules.value -
+    (editIndex.value >= 0 ? items.value[editIndex.value].cron.length : 0) +
+    draftRules.value.length
+);
+const draftFromServer = computed(
+  () => !!draft.value && fromServer(draft.value)
+);
+const draftUrlValid = computed(
+  () =>
+    !draft.value ||
+    draft.value.source !== 'url' ||
+    /^https?:\/\/\S+$/.test(draft.value.url.trim())
+);
+
+// "Use this server" points the schedule at it, managed by it
+function setUseServer(on: boolean | null) {
+  const d = draft.value;
+  if (!d) return;
+  d.url = on ? props.serverImageUrl : '';
+  if (on) d.manage_config = true;
 }
-function setDaysMode(card: ScheduleCard, mode: string) {
-  if (mode === 'custom') {
-    card.days = Array.isArray(card.days) ? card.days : [1, 2, 3, 4, 5];
-  } else {
-    card.days = mode as ScheduleCard['days'];
+
+// The server's token and management never go to another URL: leaving this
+// server brings back the token the schedule had for its own URL, if any.
+let ownToken = '';
+watch([draft, draftFromServer], ([d, server], [before, wasServer]) => {
+  if (!d) return;
+  if (d !== before) {
+    ownToken = server ? '' : d.access_token;
+  } else if (server && !wasServer) {
+    ownToken = d.access_token;
+  } else if (!server && wasServer) {
+    d.access_token = ownToken;
+    d.manage_config = false;
   }
-}
-function toggleDay(card: ScheduleCard, value: number) {
-  if (!Array.isArray(card.days)) card.days = [];
-  const i = card.days.indexOf(value);
-  if (i >= 0) {
-    // Keep at least one day selected — an empty selection compiles to "every
-    // day", the opposite of what deselecting everything suggests.
-    if (card.days.length > 1) card.days.splice(i, 1);
-  } else {
-    card.days.push(value);
+});
+
+// Other schedules on the draft's server share its manage switch, which stays
+// on while any of them fetches from this server
+const draftServerOthers = computed(() => {
+  const server = draft.value && serverOf(draft.value.url);
+  return server
+    ? items.value.filter(
+        (s, i) => i !== editIndex.value && serverOf(s.url) === server
+      )
+    : [];
+});
+const draftManageForced = computed(
+  () => draftFromServer.value || draftServerOthers.value.some(fromServer)
+);
+
+function saveDraft() {
+  const d = draft.value;
+  if (
+    !d ||
+    !draftRulesValid.value ||
+    !draftUrlValid.value ||
+    draftTotal.value > MAX_SCHEDULE_RULES
+  ) {
+    return;
   }
+  const { card: _card, ...rest } = d;
+  const item: ScheduleItem = {
+    ...rest,
+    url: d.url.trim(),
+    // The server needs it to keep sending the frame's settings
+    manage_config: draftManageForced.value || d.manage_config,
+    cron: draftRules.value,
+  };
+  const next = [...items.value];
+  if (editIndex.value >= 0) next[editIndex.value] = item;
+  else next.push(item);
+  emit('update:modelValue', shareManageConfig(next, item));
+  dialog.value = false;
 }
 
-function addTime(card: ScheduleCard) {
-  card.times = [...card.times, '12:00'].sort();
-}
-function removeTime(card: ScheduleCard, idx: number) {
-  card.times.splice(idx, 1);
-  if (card.times.length === 0) card.times.push('12:00');
-}
-
-function addCard() {
-  cards.value.push(newCard());
-}
-function removeCard(idx: number) {
-  cards.value.splice(idx, 1);
-  if (cards.value.length === 0) cards.value.push(newCard());
-}
-
-function toggleAdvanced(card: ScheduleCard) {
-  if (card.raw === null) {
-    const rules = compileCard(card);
-    card.raw = rules[0] || '0 */12 *';
-    // A times card with several distinct minutes compiles to several rules;
-    // split the extras into their own advanced cards so none are lost.
-    if (rules.length > 1) {
-      const idx = cards.value.indexOf(card);
-      const extras = rules.slice(1).map((r) => {
-        const c = newCard();
-        c.raw = r;
-        return c;
-      });
-      cards.value.splice(idx + 1, 0, ...extras);
-    }
-  } else {
-    // Re-derive the builder state from the edited expression when possible;
-    // unmappable or invalid expressions stay in advanced mode.
-    Object.assign(card, cardFromCron(card.raw));
-  }
-}
-function rawValid(card: ScheduleCard): boolean {
-  return card.raw === null || isValidCron(card.raw);
+function removeSchedule(index: number) {
+  emit(
+    'update:modelValue',
+    items.value.filter((_, i) => i !== index)
+  );
 }
 </script>
 
@@ -213,213 +300,48 @@ function rawValid(card: ScheduleCard): boolean {
       the firmware for day-of-week and specific-time schedules.
     </v-alert>
 
-    <div v-for="(card, idx) in cards" :key="idx" class="mb-4">
-      <v-card variant="outlined" :disabled="disabled">
-        <v-card-text>
-          <div class="d-flex align-center mb-2">
-            <span class="text-subtitle-2">Schedule {{ idx + 1 }}</span>
-            <v-spacer />
-            <v-btn
-              v-if="cards.length > 1"
-              icon="mdi-delete"
-              variant="text"
-              size="small"
-              @click="removeCard(idx)"
-            />
-          </div>
-
-          <template v-if="card.raw !== null">
-            <v-text-field
-              v-model="card.raw"
-              label="Cron expression"
-              variant="outlined"
-              density="compact"
-              hint="minute hour day-of-week"
-              persistent-hint
-              :error="!rawValid(card)"
-              :error-messages="
-                rawValid(card) ? [] : ['Invalid cron expression']
-              "
-            />
-          </template>
-
-          <template v-else>
-            <template v-if="supportsCron">
-              <v-btn-toggle
-                :model-value="daysModel(card)"
-                color="primary"
-                density="compact"
-                variant="outlined"
-                divided
-                class="mb-3 me-4 flex-wrap"
-                @update:model-value="(v: string) => v && setDaysMode(card, v)"
-              >
-                <v-btn
-                  v-for="o in daysOptions"
-                  :key="o.value"
-                  :value="o.value"
-                  size="small"
-                >
-                  {{ o.title }}
-                </v-btn>
-              </v-btn-toggle>
-
-              <div v-if="Array.isArray(card.days)" class="mb-3">
-                <v-chip
-                  v-for="d in dayChips"
-                  :key="d.value"
-                  :color="card.days.includes(d.value) ? 'primary' : undefined"
-                  :variant="card.days.includes(d.value) ? 'flat' : 'outlined'"
-                  size="small"
-                  class="mr-1 mb-1"
-                  @click="toggleDay(card, d.value)"
-                >
-                  {{ d.label }}
-                </v-chip>
-              </div>
-
-              <v-btn-toggle
-                v-model="card.mode"
-                color="primary"
-                density="compact"
-                variant="outlined"
-                divided
-                mandatory
-                class="mb-3"
-              >
-                <v-btn value="interval" size="small">Throughout the day</v-btn>
-                <v-btn value="times" size="small">At specific times</v-btn>
-              </v-btn-toggle>
-
-              <v-row v-if="card.mode === 'interval'" dense align="center">
-                <v-col cols="6" sm="2">
-                  <v-select
-                    v-model="card.every"
-                    :items="everyItems(card.unit, card.every)"
-                    label="Every"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="6" sm="3">
-                  <v-select
-                    v-model="card.unit"
-                    :items="[
-                      { value: 'minutes', title: 'minutes' },
-                      { value: 'hours', title: 'hours' },
-                    ]"
-                    label="Unit"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="6" sm="3">
-                  <v-select
-                    :model-value="card.fromHour"
-                    :items="hourItems"
-                    label="From"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                    @update:model-value="(v: number) => setFromHour(card, v)"
-                  />
-                </v-col>
-                <v-col cols="6" sm="3">
-                  <v-select
-                    v-model="card.toHour"
-                    :items="toHourItems(card)"
-                    label="To"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-              </v-row>
-
-              <div v-else>
-                <div class="d-flex flex-wrap align-center ga-2">
-                  <v-text-field
-                    v-for="(_t, ti) in card.times"
-                    :key="ti"
-                    v-model="card.times[ti]"
-                    type="time"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                    style="max-width: 130px"
-                    append-inner-icon="mdi-close"
-                    @click:append-inner="removeTime(card, ti)"
-                  />
-                  <v-btn
-                    variant="text"
-                    size="small"
-                    prepend-icon="mdi-plus"
-                    @click="addTime(card)"
-                  >
-                    Add time
-                  </v-btn>
-                </div>
-              </div>
+    <v-card variant="outlined" :disabled="disabled" class="mb-4">
+      <v-list class="py-0">
+        <template v-for="(s, idx) in items" :key="s.id || idx">
+          <v-divider v-if="idx > 0" />
+          <v-list-item class="schedule-row py-3">
+            <v-list-item-title class="text-body-1">
+              Schedule {{ idx + 1 }}
+            </v-list-item-title>
+            <v-list-item-subtitle class="schedule-summary text-body-2 mt-1">
+              {{ summary(s) }}
+            </v-list-item-subtitle>
+            <template #append>
+              <v-btn
+                icon="mdi-pencil"
+                variant="text"
+                size="small"
+                :title="`Edit schedule ${idx + 1}`"
+                @click="openEditor(idx)"
+              />
+              <v-btn
+                v-if="items.length > 1"
+                icon="mdi-delete"
+                variant="text"
+                size="small"
+                :title="`Delete schedule ${idx + 1}`"
+                @click="removeSchedule(idx)"
+              />
             </template>
-
-            <!-- Pre-cron firmware: interval only, no window/days/times -->
-            <template v-else>
-              <v-row dense align="center">
-                <v-col cols="6" sm="3">
-                  <v-select
-                    v-model="card.every"
-                    :items="everyItems(card.unit, card.every)"
-                    label="Every"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-                <v-col cols="6" sm="3">
-                  <v-select
-                    v-model="card.unit"
-                    :items="[
-                      { value: 'minutes', title: 'minutes' },
-                      { value: 'hours', title: 'hours' },
-                    ]"
-                    label="Unit"
-                    variant="outlined"
-                    density="compact"
-                    hide-details
-                  />
-                </v-col>
-              </v-row>
-            </template>
-          </template>
-
-          <div class="text-caption text-medium-emphasis mt-3">
-            {{ describeCard(card) }}
-          </div>
-
-          <v-btn
-            v-if="supportsCron"
-            variant="text"
-            size="x-small"
-            class="mt-1 px-0"
-            @click="toggleAdvanced(card)"
-          >
-            {{ card.raw !== null ? 'Use builder' : 'Advanced (cron)' }}
-          </v-btn>
-        </v-card-text>
-      </v-card>
-    </div>
+          </v-list-item>
+        </template>
+      </v-list>
+    </v-card>
 
     <v-btn
       v-if="supportsCron"
       variant="outlined"
       size="small"
       prepend-icon="mdi-plus"
-      :disabled="disabled || totalRules >= 7"
-      @click="addCard"
+      :disabled="disabled || totalRules >= MAX_SCHEDULE_RULES"
+      @click="openEditor(-1)"
     >
-      Add another schedule
+      Add schedule
     </v-btn>
 
     <v-alert
@@ -433,16 +355,25 @@ function rawValid(card: ScheduleCard): boolean {
       Remove a schedule or simplify the specific times.
     </v-alert>
 
-    <div class="mt-4">
-      <div class="text-caption text-medium-emphasis mb-1">
+    <v-alert
+      v-if="conflict"
+      type="info"
+      variant="tonal"
+      density="compact"
+      class="mt-3"
+    >
+      {{ conflict }}
+    </v-alert>
+
+    <div class="mt-6">
+      <div class="text-body-2 text-medium-emphasis mb-2">
         Upcoming rotations
       </div>
       <template v-if="upcoming.length">
         <v-chip
           v-for="(r, i) in upcoming"
           :key="i"
-          size="small"
-          class="mr-1 mb-1"
+          class="mr-2 mb-2 upcoming-chip"
           variant="tonal"
         >
           {{ r }}
@@ -456,5 +387,183 @@ function rawValid(card: ScheduleCard): boolean {
         No upcoming rotations for this schedule.
       </div>
     </div>
+
+    <v-dialog
+      v-model="dialog"
+      max-width="640"
+      scrollable
+      :fullscreen="$vuetify.display.xs"
+    >
+      <v-card v-if="draft" class="schedule-dialog">
+        <v-card-title>
+          {{ editIndex >= 0 ? `Schedule ${editIndex + 1}` : 'New schedule' }}
+        </v-card-title>
+        <v-card-text>
+          <ScheduleCardEditor
+            :card="draft.card"
+            :supports-cron="supportsCron"
+          />
+
+          <template v-if="supportsSources">
+            <v-divider class="my-4" />
+            <v-select
+              v-model="draft.source"
+              :items="sourceItems"
+              item-title="title"
+              item-value="value"
+              label="Source"
+              variant="outlined"
+              density="compact"
+              hide-details
+              class="mb-3"
+            />
+            <v-select
+              v-if="draft.source === 'storage'"
+              v-model="draft.order"
+              :items="orderItems"
+              item-title="title"
+              item-value="value"
+              label="Order"
+              variant="outlined"
+              density="compact"
+              hide-details
+              class="mb-3"
+            />
+            <template v-if="draft.source === 'url'">
+              <v-checkbox
+                v-if="serverImageUrl"
+                :model-value="draftFromServer"
+                label="Use this server as image source"
+                color="primary"
+                density="compact"
+                hide-details
+                class="mb-2"
+                @update:model-value="setUseServer"
+              />
+              <!-- The box fills in this server's URL -->
+              <v-text-field
+                v-if="!draftFromServer"
+                v-model="draft.url"
+                label="Image URL"
+                variant="outlined"
+                density="compact"
+                placeholder="https://example.com/image"
+                :error-messages="
+                  draftUrlValid ? [] : ['An http:// or https:// URL']
+                "
+                :hide-details="draftUrlValid"
+                class="mb-3"
+              />
+              <slot
+                v-if="draftFromServer"
+                name="binding"
+                :binding="draft.binding"
+                :schedule-id="draft.id"
+              />
+              <template v-else>
+                <v-text-field
+                  v-model="draft.access_token"
+                  label="Access token"
+                  variant="outlined"
+                  density="compact"
+                  hint="Sent as Authorization: Bearer to this URL only"
+                  persistent-hint
+                  autocomplete="off"
+                  class="mb-3"
+                />
+                <v-row dense>
+                  <v-col cols="12" sm="6">
+                    <v-text-field
+                      v-model="draft.http_header_key"
+                      label="Custom header name"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      autocomplete="off"
+                    />
+                  </v-col>
+                  <v-col cols="12" sm="6">
+                    <v-text-field
+                      v-model="draft.http_header_value"
+                      label="Custom header value"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      autocomplete="off"
+                    />
+                  </v-col>
+                </v-row>
+              </template>
+              <v-checkbox
+                v-model="draft.save_downloaded_images"
+                label="Save downloaded images to Downloads album"
+                color="primary"
+                density="compact"
+                hide-details
+              />
+              <v-checkbox
+                :model-value="draftManageForced || draft.manage_config"
+                :disabled="draftManageForced"
+                label="Let this server manage the frame's settings"
+                color="primary"
+                density="compact"
+                :hint="
+                  (draftManageForced
+                    ? 'Needed for this server to send the frame its settings'
+                    : 'Its responses may change this frame\'s settings, as the PhotoFrame server does. Only for a server you trust.') +
+                  (draftServerOthers.length
+                    ? '. Applies to every schedule using this server.'
+                    : '')
+                "
+                persistent-hint
+                @update:model-value="
+                  (v: boolean | null) => (draft!.manage_config = !!v)
+                "
+              />
+            </template>
+          </template>
+
+          <v-alert
+            v-if="draftTotal > MAX_SCHEDULE_RULES"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mt-3"
+          >
+            The schedules would use {{ draftTotal }} rules, but the device
+            supports at most 7.
+          </v-alert>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="dialog = false">Cancel</v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :disabled="
+              !draftRulesValid ||
+              !draftUrlValid ||
+              draftTotal > MAX_SCHEDULE_RULES
+            "
+            @click="saveDraft"
+          >
+            Done
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
+
+<style scoped>
+/* A long upcoming-rotation label wraps instead of being cut off */
+.upcoming-chip {
+  height: auto !important;
+  min-height: 32px;
+  white-space: normal;
+}
+.schedule-summary {
+  white-space: normal;
+  -webkit-line-clamp: unset;
+}
+</style>

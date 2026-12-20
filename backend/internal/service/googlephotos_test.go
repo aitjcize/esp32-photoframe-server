@@ -29,7 +29,7 @@ func setupGoogleDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	serialiseTestDB(t, db)
 	require.NoError(t, db.AutoMigrate(&model.Connection{}, &model.Image{}, &model.Album{}, &model.ImageAlbumMembership{},
-		&model.Device{}, &model.DeviceAlbumMapping{}))
+		&model.Device{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.DeviceScheduleAlbumMapping{}))
 	return db
 }
 

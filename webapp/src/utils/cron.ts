@@ -102,13 +102,13 @@ export function isValidCron(expr: string): boolean {
   return parseCron(expr) !== null;
 }
 
-function matches(r: CronRule, d: Date): boolean {
+export function matches(r: CronRule, d: Date): boolean {
   if (!r.minute.has(d.getMinutes())) return false;
   if (!r.hour.has(d.getHours())) return false;
   return r.dow.has(d.getDay());
 }
 
-function inQuietWindow(d: Date, sleep: QuietHours | null): boolean {
+export function inQuietWindow(d: Date, sleep: QuietHours | null): boolean {
   if (!sleep || !sleep.enabled) return false;
   const cur = d.getHours() * 60 + d.getMinutes();
   if (sleep.start > sleep.end) return cur >= sleep.start || cur < sleep.end;
@@ -171,10 +171,20 @@ function hourRange(fromHour: number, toHour: number): string {
   return fromHour === toHour ? `${fromHour}` : `${fromHour}-${toHour}`;
 }
 
+// An advanced card's expressions: a rule per line (';' works too). An
+// emptied field is one (invalid) empty rule.
+export function rawRules(raw: string): string[] {
+  const parts = raw
+    .split(/[\n;]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.length ? parts : [''];
+}
+
 export function compileCard(card: ScheduleCard): string[] {
   // Advanced mode owns the card whenever raw is non-null — an emptied field
   // must compile to an (invalid) empty rule, not the hidden builder state.
-  if (card.raw !== null) return [card.raw.trim()];
+  if (card.raw !== null) return rawRules(card.raw);
   const dow = daysToCron(card.days);
 
   if (card.mode === 'interval') {
@@ -365,7 +375,7 @@ function timeLabel(hhmm: string): string {
 }
 
 export function describeCard(card: ScheduleCard): string {
-  if (card.raw) return `Custom: ${card.raw}`;
+  if (card.raw) return `Custom: ${rawRules(card.raw).join('; ')}`;
   const days = daysLabel(card.days);
   if (card.mode === 'interval') {
     const unit = card.unit === 'hours' ? 'hours' : 'minutes';

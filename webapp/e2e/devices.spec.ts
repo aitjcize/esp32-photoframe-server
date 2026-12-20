@@ -50,10 +50,16 @@ test('saving pushes the edited name, schedule and processing to the frame', asyn
   await d.getByLabel('Device Name').fill('Entry Hall');
   await d.getByRole('tab', { name: 'Auto Rotate' }).click();
   await d.getByLabel('Enable Auto-Rotate').check();
-  await d.getByRole('button', { name: 'Weekdays' }).click();
+  // Each schedule is edited in a dialog of its own
+  const schedule = app.locator('.schedule-dialog');
+  await d.getByTitle('Edit schedule 1').click();
+  await schedule.getByRole('button', { name: 'Weekdays' }).click();
+  await schedule.getByRole('button', { name: 'Done' }).click();
   await expect(d.getByText('Rotate every 12 hours, weekdays')).toBeVisible();
-  await d.getByRole('button', { name: 'Add another schedule' }).click();
-  await d.getByRole('button', { name: 'At specific times' }).nth(1).click();
+  await d.getByRole('button', { name: 'Add schedule' }).click();
+  await schedule.getByRole('button', { name: 'At specific times' }).click();
+  await schedule.getByRole('button', { name: 'Done' }).click();
+  await expect(schedule).toBeHidden();
   await d.getByRole('tab', { name: 'Processing' }).click();
   await choose(app, d.getByLabel('Tone Mapping'), 'S-Curve');
   await save(app);
@@ -66,6 +72,98 @@ test('saving pushes the edited name, schedule and processing to the frame', asyn
   expect(f.state.config.rotate_cron).toEqual(['0 */12 1-5', '0 8 *']);
   expect(f.state.processing.toneMode).toBe('scurve');
   await expect(deviceRow(app, 'Entry Hall')).toBeVisible();
+});
+
+test('a schedule fetches from this server with a photo source of its own', async ({
+  app,
+  server,
+  frame,
+}) => {
+  const morning = {
+    id: '0a1b2c3d',
+    cron: ['0 */12 *'],
+    source: 'storage',
+    order: 'random',
+    url: '',
+    access_token: '',
+    http_header_key: '',
+    http_header_value: '',
+    save_downloaded_images: true,
+    manage_config: false,
+  };
+  const f = await frame({
+    name: 'Kitchen',
+    config: {
+      auto_rotate: true,
+      rotate_cron: ['0 */12 *'],
+      rotate_schedules: [morning],
+    },
+  });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await expect(d.locator('.v-card-title')).toHaveText('Kitchen');
+  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await expect(d.getByText('every day · Storage')).toBeVisible();
+  // The source settings are the schedules' own
+  await expect(d.getByLabel('Rotation Mode')).toHaveCount(0);
+
+  const schedule = app.locator('.schedule-dialog');
+  await d.getByTitle('Edit schedule 1').click();
+  await choose(app, schedule.getByLabel('Source'), 'URL');
+  await schedule.getByLabel('Use this server as image source').check();
+  await choose(
+    app,
+    schedule.getByLabel('Photos from this server'),
+    'Fractal (Mandelbrot zoom)'
+  );
+  await schedule.getByRole('button', { name: 'Done' }).click();
+  await expect(schedule).toBeHidden();
+  await expect(
+    d.getByText('every day · Fractal (Mandelbrot zoom)')
+  ).toBeVisible();
+
+  // A new schedule starts with the settings of the one before
+  await d.getByRole('button', { name: 'Add schedule' }).click();
+  await expect(
+    schedule.getByLabel('Use this server as image source')
+  ).toBeChecked();
+  await schedule.getByRole('button', { name: 'Cancel' }).click();
+  await save(app);
+
+  await expect(snackbar(app)).toHaveText(
+    'Device saved and config pushed to device.'
+  );
+  const [pushed] = f.state.config.rotate_schedules;
+  expect(pushed).toMatchObject({
+    ...morning,
+    source: 'url',
+    url: expect.stringContaining('/image'),
+    access_token: expect.stringMatching(/.+/),
+    manage_config: true,
+  });
+  // Nothing device-wide was sent
+  expect(f.state.config.image_url).toBe('');
+  expect(f.state.config.rotation_mode).toBe('storage');
+  const [device] = await server.api('GET', 'devices');
+  expect(device.schedule_bindings).toEqual([
+    expect.objectContaining({ schedule_id: '0a1b2c3d', source: 'fractal' }),
+  ]);
+
+  // At another address than the dashboard's, its token still names this
+  // server
+  f.state.config.rotate_schedules[0].url = pushed.url.replace(
+    '127.0.0.1',
+    'localhost'
+  );
+  await deviceRow(app, 'Kitchen').getByTitle('Edit Device').click();
+  await app.getByRole('button', { name: 'Sync from Device' }).click();
+  await expect(snackbar(app)).toHaveText('Settings synced from device');
+  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await d.getByTitle('Edit schedule 1').click();
+  await expect(
+    schedule.getByLabel('Use this server as image source')
+  ).toBeChecked();
+  await expect(schedule.getByLabel('Access token')).toHaveCount(0);
 });
 
 test('the frame dialog takes 80% of the window whichever tab is open', async ({

@@ -1,134 +1,482 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { h } from 'vue';
 import RotationSchedule from './RotationSchedule.vue';
 import {
   bodyText,
   click,
   findButton,
   flushPromises,
+  inputByLabel,
   mountWithVuetify,
   typeInto,
 } from '../test/helpers';
+import {
+  SCHEDULE_DEFAULTS,
+  emptyBinding,
+  schedulesFromCron,
+  type ScheduleItem,
+} from '../utils/schedules';
 
 let wrapper: ReturnType<typeof mountWithVuetify>;
 afterEach(() => wrapper?.unmount());
 
-function mountSchedule(props: Record<string, any>) {
+function mountSchedule(props: Record<string, any>, slots: any = {}) {
   wrapper = mountWithVuetify(RotationSchedule, {
     props: {
       ...props,
-      'onUpdate:modelValue': (v: string[]) =>
+      'onUpdate:modelValue': (v: ScheduleItem[]) =>
         wrapper.setProps({ modelValue: v }),
     } as any,
+    slots,
   });
   return wrapper;
 }
 
+const schedule = (
+  id: string,
+  cron: string[],
+  source: 'storage' | 'url' = 'storage',
+  url = '',
+  more: Partial<ScheduleItem> = {}
+): ScheduleItem => ({
+  ...SCHEDULE_DEFAULTS,
+  id,
+  cron,
+  source,
+  url,
+  binding: emptyBinding(),
+  raw: {},
+  ...more,
+});
+
 const emitted = () =>
-  (wrapper.emitted('update:modelValue') || []).map((e) => e[0] as string[]);
+  (wrapper.emitted('update:modelValue') || []).map(
+    (e) => e[0] as ScheduleItem[]
+  );
 const last = () => emitted()[emitted().length - 1];
+const crons = () => last().map((s) => s.cron);
+const state = () => (wrapper.vm as any).$.setupState;
+const edit = (n: number) =>
+  click(document.querySelector(`button[title="Edit schedule ${n}"]`)!);
+const done = () => click(findButton('Done', '.v-dialog'));
 
 describe('RotationSchedule', () => {
-  it('describes the loaded rules without emitting a normalized copy', async () => {
-    mountSchedule({ modelValue: ['0 */12 *', '30 8,18 1-5'] });
+  it('lists the schedules without emitting a normalized copy', async () => {
+    mountSchedule({
+      modelValue: schedulesFromCron(['0 */12 *', '30 8,18 1-5']),
+    });
     await flushPromises();
+    expect(bodyText()).toContain('Schedule 1');
     expect(bodyText()).toContain('Rotate every 12 hours, every day');
     expect(bodyText()).toContain('Rotate at 8:30 AM, 6:30 PM, weekdays');
     expect(emitted()).toEqual([]);
   });
 
-  it('adds a schedule card and emits both rules', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await click(findButton('Add another schedule'));
-    expect(last()).toEqual(['0 */12 *', '0 */12 *']);
+  it('adds a schedule from the dialog, and Cancel adds nothing', async () => {
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+    await click(findButton('Add schedule'));
+    expect(bodyText()).toContain('New schedule');
+    await click(findButton('Cancel', '.v-dialog'));
+    expect(emitted()).toEqual([]);
+
+    await click(findButton('Add schedule'));
+    await done();
+    expect(crons()).toEqual([['0 */12 *'], ['0 */12 *']]);
     expect(bodyText()).toContain('Schedule 2');
   });
 
-  it('removing the only other card leaves one schedule', async () => {
-    mountSchedule({ modelValue: ['0 */12 *', '0 */6 *'] });
-    const del = document.querySelector('.mdi-delete')!.closest('button')!;
-    await click(del);
-    expect(last()).toEqual(['0 */6 *']);
+  it('edits a schedule in place and keeps its id', async () => {
+    mountSchedule({
+      modelValue: [schedule('0a1b2c3d', ['0 */12 *'], 'storage')],
+      supportsSources: true,
+    });
+    await edit(1);
+    await click(findButton('Weekdays', '.v-dialog'));
+    expect(emitted()).toEqual([]);
+    await done();
+    expect(last()).toEqual([schedule('0a1b2c3d', ['0 */12 1-5'], 'storage')]);
+  });
+
+  it('deletes a schedule but never the last one', async () => {
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *', '0 */6 *']) });
+    await click(document.querySelector('button[title="Delete schedule 1"]')!);
+    expect(crons()).toEqual([['0 */6 *']]);
     expect(document.querySelector('.mdi-delete')).toBeNull();
   });
 
-  it('switches a card to weekdays', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await click(findButton('Weekdays'));
-    expect(last()).toEqual(['0 */12 1-5']);
-  });
-
   it('custom days start on Mon-Fri and keep at least one day', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await click(findButton('Custom'));
-    expect(last()).toEqual(['0 */12 1,2,3,4,5']);
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+    await edit(1);
+    await click(findButton('Custom', '.v-dialog'));
     const chip = (label: string) =>
-      Array.from(document.querySelectorAll('.v-chip')).find(
+      Array.from(document.querySelectorAll('.v-dialog .v-chip')).find(
         (c) => (c.textContent || '').trim() === label
       ) as HTMLElement;
-    for (const d of ['Tue', 'Wed', 'Thu', 'Fri']) await click(chip(d));
-    expect(last()).toEqual(['0 */12 1']);
-    await click(chip('Mon'));
-    // Mon is the last day left: it stays.
-    expect(last()).toEqual(['0 */12 1']);
+    for (const d of ['Tue', 'Wed', 'Thu', 'Fri', 'Mon']) await click(chip(d));
     await click(chip('Sun'));
-    expect(last()).toEqual(['0 */12 0,1']);
+    await done();
+    // Mon was the last day left: it stayed.
+    expect(crons()).toEqual([['0 */12 0,1']]);
   });
 
-  it('specific times compile one rule per distinct minute', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await click(findButton('At specific times'));
-    expect(last()).toEqual(['0 8 *']);
-    await click(findButton('Add time'));
-    expect(last()).toEqual(['0 8,12 *']);
-    const times = document.querySelectorAll('input[type="time"]');
+  it('specific times at different minutes stay one schedule', async () => {
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+    await edit(1);
+    await click(findButton('At specific times', '.v-dialog'));
+    await click(findButton('Add time', '.v-dialog'));
+    const times = document.querySelectorAll('.v-dialog input[type="time"]');
     await typeInto(times[1] as HTMLInputElement, '12:30');
-    expect(last()).toEqual(['0 8 *', '30 12 *']);
+    await done();
+    expect(crons()).toEqual([['0 8 *', '30 12 *']]);
+    expect(bodyText()).toContain('Rotate at 8:00 AM, 12:30 PM, every day');
   });
 
-  it('edits a rule as a raw cron expression and flags an invalid one', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await click(findButton('Advanced (cron)'));
+  it('edits raw cron expressions, a rule per line or separated by ;', async () => {
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+    await edit(1);
+    await click(findButton('Advanced (cron)', '.v-dialog'));
     const raw = document.querySelector(
-      'input[type="text"]'
-    ) as HTMLInputElement;
+      '.v-dialog textarea'
+    ) as HTMLTextAreaElement;
     expect(raw.value).toBe('0 */12 *');
-    await typeInto(raw, '15 9 *');
-    expect(last()).toEqual(['15 9 *']);
-    expect(bodyText()).toContain('Custom: 15 9 *');
     await typeInto(raw, '99 * *');
     expect(bodyText()).toContain('Invalid cron expression');
-    await typeInto(raw, '15 9 *');
-    await click(findButton('Use builder'));
-    expect(bodyText()).toContain('Rotate at 9:15 AM, every day');
+    expect(findButton('Done', '.v-dialog').disabled).toBe(true);
+    await typeInto(raw, '15 9 *\n0 */3 0,6; 0 20 *');
+    await done();
+    expect(crons()).toEqual([['15 9 *', '0 */3 0,6', '0 20 *']]);
+    expect(bodyText()).toContain('Custom: 15 9 *; 0 */3 0,6; 0 20 *');
   });
 
   it('warns when the schedules need more rules than the device takes', async () => {
     const eight = Array.from({ length: 8 }, (_, i) => `${i} 9 *`);
-    mountSchedule({ modelValue: eight });
+    mountSchedule({ modelValue: schedulesFromCron(eight) });
     await flushPromises();
     expect(bodyText()).toContain(
       'This uses 8 rules, but the device supports at most 7.'
     );
-    expect(findButton('Add another schedule').disabled).toBe(true);
+    expect(findButton('Add schedule').disabled).toBe(true);
+  });
+
+  it('refuses a schedule that would go over the rule budget', async () => {
+    const six = Array.from({ length: 6 }, (_, i) => `${i} 9 *`);
+    mountSchedule({ modelValue: schedulesFromCron(six) });
+    await click(findButton('Add schedule'));
+    await click(findButton('At specific times', '.v-dialog'));
+    await click(findButton('Add time', '.v-dialog'));
+    const times = document.querySelectorAll('.v-dialog input[type="time"]');
+    await typeInto(times[1] as HTMLInputElement, '12:30');
+    expect(bodyText()).toContain('The schedules would use 8 rules');
+    expect(findButton('Done', '.v-dialog').disabled).toBe(true);
   });
 
   it('follows a new modelValue from the parent', async () => {
-    mountSchedule({ modelValue: ['0 */12 *'] });
-    await wrapper.setProps({ modelValue: ['0 */3 0,6'] });
+    mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+    await wrapper.setProps({ modelValue: schedulesFromCron(['0 */3 0,6']) });
     await flushPromises();
     expect(bodyText()).toContain('Rotate every 3 hours, weekends');
     expect(emitted()).toEqual([]);
   });
 
   it('offers only an interval on firmware without cron support', async () => {
-    mountSchedule({ modelValue: ['*/30 * *'], supportsCron: false });
+    mountSchedule({
+      modelValue: schedulesFromCron(['*/30 * *']),
+      supportsCron: false,
+    });
     await flushPromises();
     expect(bodyText()).toContain(
       "This device's firmware only supports a simple repeating interval."
     );
     expect(bodyText()).toContain('Rotate every 30 minutes, every day');
-    expect(() => findButton('Add another schedule')).toThrow();
-    expect(() => findButton('Advanced (cron)')).toThrow();
+    expect(() => findButton('Add schedule')).toThrow();
+    await edit(1);
+    expect(() => findButton('Advanced (cron)', '.v-dialog')).toThrow();
+    expect(() => findButton('Weekdays', '.v-dialog')).toThrow();
+  });
+
+  describe('sources', () => {
+    it('has no source picker on firmware without schedule sources', async () => {
+      mountSchedule({ modelValue: schedulesFromCron(['0 */12 *']) });
+      await edit(1);
+      expect(document.querySelector('.v-dialog')!.textContent).not.toContain(
+        'Source'
+      );
+    });
+
+    it('gives a new schedule its own id', async () => {
+      mountSchedule({
+        modelValue: [schedule('0a1b2c3d', ['0 */12 *'])],
+        supportsSources: true,
+      });
+      await click(findButton('Add schedule'));
+      await done();
+      expect(last()[1].id).toMatch(/^[0-9a-f]{8}$/);
+      expect(last()[1].id).not.toBe('0a1b2c3d');
+    });
+
+    it("saves a schedule's source settings", async () => {
+      mountSchedule({
+        modelValue: [schedule('0a1b2c3d', ['0 */12 *'])],
+        supportsSources: true,
+      });
+      expect(bodyText()).toContain('every day · Storage');
+      await edit(1);
+      expect(inputByLabel('Order')).toBeTruthy();
+      state().draft.source = 'url';
+      await flushPromises();
+      expect(() => inputByLabel('Order')).toThrow();
+      await typeInto(inputByLabel('Image URL'), 'ftp://x');
+      expect(findButton('Done', '.v-dialog').disabled).toBe(true);
+      await typeInto(inputByLabel('Image URL'), ' http://ha.local/dash.png ');
+      await typeInto(inputByLabel('Access token'), 'tok');
+      await typeInto(inputByLabel('Custom header name'), 'X-Key');
+      await typeInto(inputByLabel('Custom header value'), 'v');
+      await click(
+        document.querySelector(
+          '.v-dialog input[type="checkbox"]'
+        ) as HTMLInputElement
+      );
+      state().draft.manage_config = true;
+      await done();
+      expect(last()[0]).toEqual(
+        schedule('0a1b2c3d', ['0 */12 *'], 'url', 'http://ha.local/dash.png', {
+          access_token: 'tok',
+          http_header_key: 'X-Key',
+          http_header_value: 'v',
+          save_downloaded_images: true,
+          manage_config: true,
+        })
+      );
+      expect(bodyText()).toContain('every day · URL: ha.local');
+    });
+
+    it('starts a new schedule with the settings of the one before', async () => {
+      const first = schedule('0a1b2c3d', ['0 8 *'], 'url', 'https://x/pic', {
+        access_token: 'secret',
+        raw: { id: '0a1b2c3d', future: 1 },
+      });
+      first.binding.key = 'gallery';
+      mountSchedule({ modelValue: [first], supportsSources: true });
+      await click(findButton('Add schedule'));
+      expect(inputByLabel('Access token').value).toBe('secret');
+      await done();
+      const added = last()[1];
+      expect(added).toMatchObject({
+        source: 'url',
+        url: 'https://x/pic',
+        access_token: 'secret',
+        raw: {},
+      });
+      expect(added.id).not.toBe('0a1b2c3d');
+      expect(added.binding.key).toBe('gallery');
+    });
+
+    it('offers the photo source only to schedules that fetch from this server', async () => {
+      const slots = {
+        binding: ({ binding }: any) =>
+          h('div', { class: 'binding-slot' }, `binding:${binding.key}`),
+      };
+      mountSchedule(
+        {
+          modelValue: [schedule('0a1b2c3d', ['0 */12 *'])],
+          supportsSources: true,
+          serverImageUrl: 'http://photos.lan:9607/image',
+          serverBaseUrl: 'http://photos.lan:9607',
+        },
+        slots
+      );
+      await edit(1);
+      const slot = () => document.querySelector('.v-dialog .binding-slot');
+      expect(slot()).toBeNull();
+      state().draft.source = 'url';
+      await flushPromises();
+      expect(slot()).toBeNull();
+      // This server: its URL, managed by it, no token to type
+      const useServer = () =>
+        document.querySelector(
+          '.v-dialog input[type="checkbox"]'
+        ) as HTMLInputElement;
+      await click(useServer());
+      expect(slot()).not.toBeNull();
+      expect(state().draft.url).toBe('http://photos.lan:9607/image');
+      expect(() => inputByLabel('Access token')).toThrow();
+      expect(() => inputByLabel('Image URL')).toThrow();
+      state().draft.manage_config = false;
+      await done();
+      expect(last()[0]).toMatchObject({
+        url: 'http://photos.lan:9607/image',
+        manage_config: true,
+      });
+      expect(bodyText()).toContain('every day · This server');
+
+      await edit(1);
+      state().draft.url = 'http://elsewhere/img.png';
+      await flushPromises();
+      expect(slot()).toBeNull();
+      expect(inputByLabel('Access token')).toBeTruthy();
+    });
+
+    it('knows a schedule at another address sending its token', async () => {
+      // The dashboard is at photos.lan; the frame fetches from the IP
+      const ip = 'http://192.168.1.5:9607/image';
+      const props = {
+        modelValue: [
+          schedule('0a1b2c3d', ['0 */12 *'], 'url', ip, {
+            access_token: 'device-token',
+            manage_config: true,
+          }),
+        ],
+        supportsSources: true,
+        serverImageUrl: 'http://photos.lan:9607/image',
+        serverBaseUrl: 'http://photos.lan:9607',
+      };
+      mountSchedule(props);
+      expect(bodyText()).toContain('URL: 192.168.1.5:9607');
+      wrapper.unmount();
+
+      mountSchedule(
+        { ...props, serverUrls: [ip] },
+        { binding: () => h('div', { class: 'binding-slot' }) }
+      );
+      expect(bodyText()).toContain('every day · This server');
+      await edit(1);
+      expect(document.querySelector('.v-dialog .binding-slot')).not.toBeNull();
+      expect(() => inputByLabel('Access token')).toThrow();
+      await done();
+      expect(last()[0]).toMatchObject({
+        url: ip,
+        access_token: 'device-token',
+        manage_config: true,
+      });
+    });
+
+    it("never takes this server's token or management to another URL", async () => {
+      const server = 'http://photos.lan:9607/image';
+      const ours = () =>
+        schedule('0a1b2c3d', ['0 */12 *'], 'url', server, {
+          access_token: 'device-token',
+          manage_config: true,
+        });
+      const useServer = () =>
+        document.querySelector(
+          '.v-dialog input[type="checkbox"]'
+        ) as HTMLInputElement;
+
+      // Unticking "Use this server"
+      mountSchedule({
+        modelValue: [ours()],
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      });
+      await edit(1);
+      await click(useServer());
+      expect(inputByLabel('Access token').value).toBe('');
+      await typeInto(inputByLabel('Image URL'), 'https://other.example/image');
+      await done();
+      expect(last()[0]).toMatchObject({
+        url: 'https://other.example/image',
+        access_token: '',
+        manage_config: false,
+      });
+      wrapper.unmount();
+
+      // Another URL put over this server's
+      mountSchedule({
+        modelValue: [ours()],
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      });
+      await edit(1);
+      state().draft.url = 'https://other.example/image';
+      await flushPromises();
+      await done();
+      expect(last()[0]).toMatchObject({
+        access_token: '',
+        manage_config: false,
+      });
+      wrapper.unmount();
+
+      // A token typed for the schedule's own URL comes back
+      mountSchedule({
+        modelValue: [
+          schedule('0a1b2c3d', ['0 */12 *'], 'url', 'https://x/pic', {
+            access_token: 'mine',
+          }),
+        ],
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      });
+      await edit(1);
+      await click(useServer());
+      await click(useServer());
+      expect(inputByLabel('Access token').value).toBe('mine');
+    });
+
+    it('one manage switch per server, on while any schedule uses this one', async () => {
+      const server = 'http://photos.lan:9607/image';
+      mountSchedule({
+        modelValue: [
+          schedule('00000001', ['0 8 *'], 'url', 'http://ha.local:8123/a.png'),
+          schedule('00000002', ['0 9 *'], 'url', 'http://ha.local:8123/b.png'),
+          schedule('00000003', ['0 10 *'], 'url', 'http://ha.local/c.png'),
+        ],
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      });
+      await edit(2);
+      expect(bodyText()).toContain(
+        'Applies to every schedule using this server.'
+      );
+      state().draft.manage_config = true;
+      await done();
+      expect(last().map((s) => s.manage_config)).toEqual([true, true, false]);
+      await edit(1);
+      expect(state().draft.manage_config).toBe(true);
+      state().draft.manage_config = false;
+      await done();
+      expect(last().map((s) => s.manage_config)).toEqual([false, false, false]);
+      wrapper.unmount();
+
+      // Another URL on this server can't turn it off for the schedule on it
+      mountSchedule({
+        modelValue: [
+          schedule('00000001', ['0 8 *'], 'url', server, {
+            manage_config: true,
+          }),
+          schedule(
+            '00000002',
+            ['0 9 *'],
+            'url',
+            'http://photos.lan:9607/other'
+          ),
+        ],
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      });
+      await edit(2);
+      expect(state().draftManageForced).toBe(true);
+      await done();
+      expect(last().map((s) => s.manage_config)).toEqual([true, true]);
+    });
+
+    it('names a bound schedule by its photo source', async () => {
+      const bound = schedule('0a1b2c3d', ['0 */12 *'], 'url', 'http://s/image');
+      bound.binding.key = 'conn:3';
+      mountSchedule({
+        modelValue: [bound],
+        supportsSources: true,
+        serverImageUrl: 'http://s/image',
+        serverBaseUrl: 'http://s',
+        bindingLabel: (b: any) => `Immich ${b.key}`,
+      });
+      await flushPromises();
+      expect(bodyText()).toContain('every day · Immich conn:3');
+    });
   });
 
   describe('upcoming rotations', () => {
@@ -152,7 +500,7 @@ describe('RotationSchedule', () => {
     afterEach(() => vi.useRealTimers());
 
     it('lists the next four runs after now', async () => {
-      mountSchedule({ modelValue: ['0 * *'] });
+      mountSchedule({ modelValue: schedulesFromCron(['0 * *']) });
       await flushPromises();
       expect(bodyText()).toContain('Upcoming rotations');
       expect(chips()).toEqual(
@@ -163,7 +511,7 @@ describe('RotationSchedule', () => {
     it('skips runs inside the quiet hours', async () => {
       // Quiet 22:00-07:00: after 21:00 the next runs are the next morning's.
       mountSchedule({
-        modelValue: ['0 * *'],
+        modelValue: schedulesFromCron(['0 * *']),
         sleep: { enabled: true, start: 22 * 60, end: 7 * 60 },
       });
       await flushPromises();
@@ -177,11 +525,45 @@ describe('RotationSchedule', () => {
 
     it('ignores quiet hours that are switched off', async () => {
       mountSchedule({
-        modelValue: ['0 * *'],
+        modelValue: schedulesFromCron(['0 * *']),
         sleep: { enabled: false, start: 22 * 60, end: 7 * 60 },
       });
       await flushPromises();
       expect(chips()[1]).toBe(label(new Date(2026, 0, 5, 22, 0)));
+    });
+
+    it('tags each run with its source, and notes a shared minute', async () => {
+      mountSchedule({
+        modelValue: [
+          schedule('0a1b2c3d', ['0 21 *'], 'url'),
+          schedule('e4f5a6b7', ['0 */3 *'], 'storage'),
+        ],
+        supportsSources: true,
+      });
+      await flushPromises();
+      expect(chips()).toEqual([
+        `${label(new Date(2026, 0, 5, 21, 0))} · URL`,
+        `${label(new Date(2026, 0, 6, 0, 0))} · Storage`,
+        `${label(new Date(2026, 0, 6, 3, 0))} · Storage`,
+        `${label(new Date(2026, 0, 6, 6, 0))} · Storage`,
+      ]);
+      expect(bodyText()).toContain(
+        `Schedules 1 and 2 both rotate at ${label(new Date(2026, 0, 5, 21, 0))} with different sources; Schedule 1 wins.`
+      );
+    });
+
+    it('needs no note when the schedules show the same', async () => {
+      mountSchedule({
+        modelValue: [
+          schedule('0a1b2c3d', ['0 21 *'], 'storage'),
+          schedule('e4f5a6b7', ['0 */3 *']),
+        ],
+        supportsSources: true,
+        defaultSource: 'storage',
+      });
+      await flushPromises();
+      expect(bodyText()).not.toContain('both rotate');
+      expect(chips()[0]).toBe(label(new Date(2026, 0, 5, 21, 0)));
     });
   });
 });

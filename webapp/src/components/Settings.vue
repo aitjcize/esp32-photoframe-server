@@ -1330,19 +1330,54 @@
                         <!-- Nothing here applies while it is off -->
                         <div v-if="deviceConfig.auto_rotate" class="ml-10">
                           <RotationSchedule
-                            v-model="deviceConfig.rotate_cron"
+                            v-model="deviceConfig.rotate_schedules"
                             :sleep="
                               deviceSupportsCron ? null : sleepPreviewWindow
                             "
                             :supports-cron="deviceSupportsCron"
-                          />
-                          <!-- Grouped like the frame's own settings page -->
-                          <v-card variant="outlined" class="mt-4">
-                            <v-card-title class="text-subtitle-1"
-                              >Image source</v-card-title
-                            >
+                            :supports-sources="deviceSupportsSchedules"
+                            :server-image-url="serverImageUrl"
+                            :server-base-url="form.device_image_base_url"
+                            :server-urls="serverUrls"
+                            :binding-label="scheduleBindingLabel"
+                          >
+                            <template #binding="{ binding, scheduleId }">
+                              <ScheduleBindingEditor
+                                :binding="binding"
+                                :load-albums="
+                                  (src: string) =>
+                                    loadScheduleAlbums(scheduleId, src)
+                                "
+                                :source-items="deviceSourceItems"
+                                :source-of="scheduleSourceOf"
+                                :album-options="scheduleAlbumOptions"
+                                :ordered-sources="orderedSources"
+                                :rotation-order-items="rotationOrderItems"
+                              />
+                            </template>
+                          </RotationSchedule>
+                          <!-- Grouped like the frame's own settings page;
+                               a frame with schedules sets them per schedule -->
+                          <v-card
+                            v-if="!deviceSupportsSchedules || serverSource"
+                            variant="outlined"
+                            class="mt-4"
+                          >
+                            <v-card-title class="text-subtitle-1">{{
+                              deviceSupportsSchedules
+                                ? 'Photos from this server'
+                                : 'Image source'
+                            }}</v-card-title>
                             <v-card-text class="pt-2">
+                              <div
+                                v-if="deviceSupportsSchedules"
+                                class="text-caption text-medium-emphasis mb-2"
+                              >
+                                For the schedules that use this frame's photo
+                                source.
+                              </div>
                               <v-select
+                                v-if="!deviceSupportsSchedules"
                                 v-model="deviceConfig.rotation_mode"
                                 :items="[
                                   { title: 'Local Storage', value: 'storage' },
@@ -1355,8 +1390,9 @@
                               />
 
                               <!-- URL source config (shown when rotation mode is URL) -->
-                              <div v-if="deviceConfig.rotation_mode === 'url'">
+                              <div v-if="deviceUsesUrl">
                                 <v-checkbox
+                                  v-if="!deviceSupportsSchedules"
                                   v-model="useThisServer"
                                   label="Use this server as image source"
                                   color="primary"
@@ -1366,7 +1402,7 @@
 
                                 <!-- This server: source dropdown -->
                                 <v-select
-                                  v-if="useThisServer"
+                                  v-if="serverSource"
                                   v-model="deviceSourceKey"
                                   :items="deviceSourceItems"
                                   item-title="title"
@@ -1413,8 +1449,7 @@
                                 <!-- Per-frame album selection for the chosen source -->
                                 <div
                                   v-if="
-                                    useThisServer &&
-                                    selectedSource === 'gallery'
+                                    serverSource && selectedSource === 'gallery'
                                   "
                                   class="mb-2 ml-8"
                                 >
@@ -1433,7 +1468,7 @@
 
                                 <div
                                   v-if="
-                                    useThisServer &&
+                                    serverSource &&
                                     selectedSource === 'immich' &&
                                     hasConnections('immich')
                                   "
@@ -1454,7 +1489,7 @@
 
                                 <div
                                   v-if="
-                                    useThisServer &&
+                                    serverSource &&
                                     selectedSource === 'nextcloud_memories' &&
                                     hasConnections('nextcloud_memories')
                                   "
@@ -1475,7 +1510,7 @@
 
                                 <div
                                   v-if="
-                                    useThisServer &&
+                                    serverSource &&
                                     selectedSource === 'synology_photos' &&
                                     hasConnections('synology_photos')
                                   "
@@ -1496,7 +1531,7 @@
 
                                 <div
                                   v-if="
-                                    useThisServer &&
+                                    serverSource &&
                                     selectedSource === 'unsplash'
                                   "
                                   class="mb-2 ml-8"
@@ -1516,7 +1551,7 @@
 
                                 <div
                                   v-if="
-                                    useThisServer && selectedSource === 'pexels'
+                                    serverSource && selectedSource === 'pexels'
                                   "
                                   class="mb-2 ml-8"
                                 >
@@ -1535,7 +1570,7 @@
 
                                 <v-select
                                   v-if="
-                                    useThisServer &&
+                                    serverSource &&
                                     orderedSources.includes(selectedSource)
                                   "
                                   v-model="editingDevice.rotation_order"
@@ -1549,7 +1584,9 @@
 
                                 <!-- Custom URL -->
                                 <v-text-field
-                                  v-if="!useThisServer"
+                                  v-if="
+                                    !deviceSupportsSchedules && !useThisServer
+                                  "
                                   v-model="deviceConfig.image_url"
                                   label="Image URL"
                                   variant="outlined"
@@ -1559,6 +1596,7 @@
                                 />
 
                                 <v-checkbox
+                                  v-if="!deviceSupportsSchedules"
                                   v-model="deviceConfig.save_downloaded_images"
                                   label="Save downloaded images to Downloads album"
                                   color="primary"
@@ -2459,6 +2497,9 @@ import {
   deleteURLSource,
   getDeviceConfig,
   updateDeviceConfig,
+  getScheduleAlbums,
+  setScheduleAlbums,
+  setScheduleBinding,
 } from '../api';
 import Gallery from './Gallery.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
@@ -2471,7 +2512,19 @@ import { getApiError } from '../utils/errors';
 import AlbumPicker from './AlbumPicker.vue';
 import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
+import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
+import {
+  fetchesFromServer,
+  isServerImageUrl,
+  flattenCron,
+  scheduleValid,
+  schedulesForFrame,
+  schedulesFromConfig,
+  schedulesFromCron,
+  type ScheduleBindingDraft,
+  type ScheduleItem,
+} from '../utils/schedules';
 import {
   albumOptionsForDevice,
   aiModelOptionsForProvider,
@@ -2839,6 +2892,163 @@ const deviceSourceItems = computed<DeviceSourceItem[]>(() =>
   buildDeviceSourceItems(connectionsStore.connections, deviceSourceKey.value)
 );
 
+// The frame rotates from a URL: by its mode, or by a schedule's source.
+const deviceUsesUrl = computed(() =>
+  deviceSupportsSchedules.value
+    ? (deviceConfig.rotate_schedules as ScheduleItem[]).some(
+        (s) => s.source === 'url'
+      )
+    : deviceConfig.rotation_mode === 'url'
+);
+// The image URL this server gives frames
+const serverImageUrl = computed(() => getImageUrl());
+// URLs the server knows the frame fetches from it at, whatever the host
+const serverUrls = ref<string[]>([]);
+const isServerUrl = (url: string) =>
+  isServerImageUrl(url, form.device_image_base_url, window.location.hostname) ||
+  serverUrls.value.includes(url.trim());
+// The frame fetches from this server: a schedule does, or its URL is this
+// server's
+const serverSource = computed(() =>
+  deviceSupportsSchedules.value
+    ? (deviceConfig.rotate_schedules as ScheduleItem[]).some((s) =>
+        scheduleFromServer(s)
+      )
+    : useThisServer.value && deviceUsesUrl.value
+);
+
+// A schedule's own photo source, edited in its dialog.
+const scheduleSourceOf = (key: string) =>
+  sourceOfKey(key, connectionsStore.connections);
+const syncedAlbumsBySource: Record<string, { value: any[] }> = {
+  gallery: deviceGallerySyncedAlbums,
+  immich: deviceImmichSyncedAlbums,
+  nextcloud_memories: deviceNextcloudSyncedAlbums,
+  synology_photos: deviceSynologySyncedAlbums,
+  unsplash: deviceUnsplashSyncedAlbums,
+  pexels: devicePexelsSyncedAlbums,
+};
+const scheduleAlbumOptions = (key: string, selected: number[]) => {
+  const source = scheduleSourceOf(key);
+  const bound = connectionIdOfKey(key);
+  return albumOptionsForDevice(
+    syncedAlbumsBySource[source]?.value || [],
+    selected,
+    bound,
+    !bound && connectionsStore.hasSeveral(source)
+  );
+};
+const scheduleBindingLabel = (b: ScheduleBindingDraft) => {
+  const item = deviceSourceItems.value.find((i) => i.value === b.key);
+  if (!item) return scheduleSourceOf(b.key) || b.key;
+  return item.group && item.group !== item.title
+    ? `${item.group} · ${item.title}`
+    : item.title;
+};
+const scheduleFromServer = (s: ScheduleItem) =>
+  deviceSupportsSchedules.value && fetchesFromServer(s, isServerUrl);
+
+// Each schedule's binding, with its albums, as the server has it.
+const loadScheduleBindings = async (device: Device) => {
+  loadedScheduleBindings = new Set();
+  if (!deviceSupportsSchedules.value) return;
+  const bindings = device.schedule_bindings || [];
+  await Promise.all(
+    (deviceConfig.rotate_schedules as ScheduleItem[]).map(async (s) => {
+      const b = bindings.find((x) => x.schedule_id === s.id);
+      if (!s.id || !b) return;
+      loadedScheduleBindings.add(s.id);
+      // null when they can't be loaded, so a save leaves them alone
+      let albumIds: number[] | null = [];
+      if (orderedSources.includes(b.source)) {
+        try {
+          albumIds = await getScheduleAlbums(device.id, s.id, b.source);
+        } catch {
+          albumIds = null;
+        }
+      }
+      s.binding = {
+        key: deviceSourceKeyFor(b.source, b.image_connection_id),
+        rotation_order: b.rotation_order || 'random',
+        album_ids: albumIds,
+        albums: orderedSources.includes(b.source)
+          ? { [b.source]: albumIds }
+          : {},
+      };
+    })
+  );
+};
+
+// A schedule's album selection for a source; [] when it has none stored,
+// null when it can't be read.
+const loadScheduleAlbums = async (
+  scheduleId: string,
+  source: string
+): Promise<number[] | null> => {
+  if (!editingDevice.id || !loadedScheduleBindings.has(scheduleId)) return [];
+  try {
+    return await getScheduleAlbums(editingDevice.id, scheduleId, source);
+  } catch {
+    return null;
+  }
+};
+
+// Albums that didn't load are kept as they are, but a new binding (one
+// copied from such a schedule) has none to keep: it would show everything.
+const unresolvedCopiedAlbums = () =>
+  deviceSupportsSchedules.value &&
+  (deviceConfig.rotate_schedules as ScheduleItem[]).some(
+    (s) =>
+      s.id &&
+      scheduleFromServer(s) &&
+      s.binding.key &&
+      !loadedScheduleBindings.has(s.id) &&
+      orderedSources.includes(scheduleSourceOf(s.binding.key)) &&
+      s.binding.album_ids === null
+  );
+
+// Stores the bindings of the schedules that fetch from this server, and
+// clears those set back to the frame's photo source. A schedule that stops
+// fetching from here keeps its binding: the frame may use it until it has
+// the edit, and the server drops it then. False when one failed, said so.
+const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
+  if (!deviceSupportsSchedules.value) return true;
+  try {
+    for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
+      if (!s.id || !scheduleFromServer(s)) continue;
+      const b = s.binding;
+      if (!b.key) {
+        if (loadedScheduleBindings.has(s.id)) {
+          await setScheduleBinding(deviceId, s.id, '');
+          loadedScheduleBindings.delete(s.id);
+        }
+        continue;
+      }
+      const source = scheduleSourceOf(b.key);
+      await setScheduleBinding(
+        deviceId,
+        s.id,
+        source,
+        connectionIdOfKey(b.key),
+        b.rotation_order
+      );
+      loadedScheduleBindings.add(s.id);
+      if (orderedSources.includes(source) && b.album_ids !== null) {
+        await setScheduleAlbums(deviceId, s.id, source, b.album_ids);
+      }
+    }
+  } catch (e: unknown) {
+    showMessage(
+      "Device saved, but failed to save the schedules' photo sources: " +
+        getApiError(e, 'unknown error') +
+        '. Save again to retry.',
+      true
+    );
+    return false;
+  }
+  return true;
+};
+
 // URL Proxy State
 const urlSources = ref<any[]>([]); // Renamed from urlImages
 const showAddURLDialog = ref(false);
@@ -3006,7 +3216,7 @@ const syncingFromDevice = ref(false);
 const deviceOnHotspot = ref(false);
 const deviceConfig = reactive<Record<string, any>>({
   auto_rotate: false,
-  rotate_cron: ['0 */12 *'],
+  rotate_schedules: schedulesFromCron(['0 */12 *']) as ScheduleItem[],
   rotation_mode: 'storage',
   image_url: '',
   save_downloaded_images: true,
@@ -3111,6 +3321,11 @@ const selectTzSearch = (e: FocusEvent) => {
 // only rotate_interval and silently ignores a cron schedule. Best-effort:
 // derived from the loaded config, which is the server's stored copy.
 const deviceSupportsCron = ref(true);
+// Whether it takes rotate_schedules: a source per schedule, and from this
+// server a photo source per schedule
+const deviceSupportsSchedules = ref(false);
+// The schedules bound when the dialog opened, to clear those unbound since
+let loadedScheduleBindings = new Set<string>();
 
 // Installing firmware releases unattended exists only on firmware reporting
 // auto_update
@@ -3292,26 +3507,36 @@ const loadDeviceConfig = async (deviceId: number) => {
 
     // Config
     const cfg = parse(data.config);
+    serverUrls.value = Array.isArray(data.server_urls) ? data.server_urls : [];
     // Update device name from device config if available
     if (cfg.device_name) {
       editingDevice.name = cfg.device_name;
     }
+    const schedules = schedulesFromConfig(cfg);
     Object.assign(deviceConfig, {
       auto_rotate: cfg.auto_rotate ?? false,
-      // Prefer rotate_cron; fall back to a legacy rotate_interval (older
-      // firmware) so the schedule still shows correctly, else the default.
-      rotate_cron:
-        Array.isArray(cfg.rotate_cron) && cfg.rotate_cron.length
-          ? cfg.rotate_cron
-          : typeof cfg.rotate_interval === 'number'
-            ? [intervalToCron(cfg.rotate_interval)]
-            : ['0 */12 *'],
+      // Prefer rotate_schedules, then rotate_cron; fall back to a legacy
+      // rotate_interval (older firmware) so the schedule still shows
+      // correctly, else the default.
+      rotate_schedules:
+        schedules && schedules.length
+          ? schedules
+          : schedulesFromCron(
+              Array.isArray(cfg.rotate_cron) && cfg.rotate_cron.length
+                ? cfg.rotate_cron
+                : typeof cfg.rotate_interval === 'number'
+                  ? [intervalToCron(cfg.rotate_interval)]
+                  : ['0 */12 *']
+            ),
       rotation_mode: cfg.rotation_mode ?? 'storage',
       image_url: cfg.image_url ?? '',
       save_downloaded_images: cfg.save_downloaded_images ?? true,
     });
-    // Old firmware reports rotate_interval and no rotate_cron.
-    deviceSupportsCron.value = Array.isArray(cfg.rotate_cron);
+    // Old firmware reports rotate_interval and no rotate_cron; a config this
+    // server saved for newer firmware has only rotate_schedules.
+    deviceSupportsSchedules.value = schedules !== null;
+    deviceSupportsCron.value =
+      Array.isArray(cfg.rotate_cron) || deviceSupportsSchedules.value;
     // Shown, never pushed back: the frame switches modes itself
     deviceOnHotspot.value = cfg.wifi_mode === 'hotspot';
 
@@ -3443,8 +3668,10 @@ const syncFromDevice = async () => {
       (d: Device) => d.id === editingDevice.id
     );
     if (updated) Object.assign(editingDevice, updated);
-    // Reload device config to reflect synced values
+    // Reload device config to reflect synced values, and the schedules'
+    // photo sources, which a save would otherwise clear
     await loadDeviceConfig(editingDevice.id!);
+    await loadScheduleBindings(editingDevice as Device);
     showMessage('Settings synced from device');
   } catch (e: any) {
     if (isFrameAuthRefusal(e)) {
@@ -3600,7 +3827,7 @@ const openAddDeviceDialog = () => {
   });
   Object.assign(deviceConfig, {
     auto_rotate: false,
-    rotate_cron: ['0 */12 *'],
+    rotate_schedules: schedulesFromCron(['0 */12 *']),
     rotation_mode: 'storage',
     image_url: '',
     save_downloaded_images: true,
@@ -3660,6 +3887,7 @@ const editDevice = async (device: Device) => {
   }
   // Load device remote config
   await loadDeviceConfig(device.id);
+  await loadScheduleBindings(device);
   // Load the synced albums of every connection plus this device's bindings
   // (best-effort).
   const connectionBindings: [
@@ -3762,10 +3990,19 @@ const saveDevice = async () => {
       if (!editingDevice.id) return;
       // Per-device source: stored on the device record when this server is the
       // URL image source; empty otherwise.
-      const deviceSource =
-        useThisServer.value && deviceConfig.rotation_mode === 'url'
+      // A frame with schedules may still fetch from the source it has until
+      // the edit reaches it; the server clears it then
+      const keepSource = deviceSupportsSchedules.value && !serverSource.value;
+      const deviceSource = keepSource
+        ? editingDevice.source || ''
+        : serverSource.value
           ? selectedSource.value
           : '';
+      const deviceConnection = keepSource
+        ? (editingDevice.image_connection_id ?? null)
+        : deviceSource
+          ? selectedConnectionId.value
+          : null;
 
       // Save device remote config (config + processing + palette)
       const [startH, startM] = deviceConfig.sleep_start_time
@@ -3778,7 +4015,7 @@ const saveDevice = async () => {
       // the ESP32 reaches the server straight (ingress port 8123 cannot serve
       // /image/*).
       let imageUrl = deviceConfig.image_url;
-      if (useThisServer.value && deviceConfig.rotation_mode === 'url') {
+      if (useThisServer.value && deviceUsesUrl.value) {
         imageUrl = getImageUrl();
       }
 
@@ -3792,11 +4029,13 @@ const saveDevice = async () => {
       //   reduced to an interval instead of losing the edit.
       // The device rejects the whole config request on any invalid rule or a
       // set over the 7-rule budget — refuse to save one it won't accept.
-      const cronRules: string[] = deviceConfig.rotate_cron || [];
+      const schedules: ScheduleItem[] = deviceConfig.rotate_schedules || [];
+      const cronRules = flattenCron(schedules);
       if (
         cronRules.length < 1 ||
         cronRules.length > 7 ||
-        !cronRules.every((r: string) => isValidCron(r))
+        !cronRules.every((r: string) => isValidCron(r)) ||
+        !schedules.every(scheduleValid)
       ) {
         showMessage(
           'The rotation schedule is invalid (a rule is malformed or there are ' +
@@ -3805,7 +4044,17 @@ const saveDevice = async () => {
         );
         return;
       }
-      const legacyInterval = cronToInterval(deviceConfig.rotate_cron);
+      // Checked before anything is saved, so the frame never gets the
+      // schedule without its albums
+      if (unresolvedCopiedAlbums()) {
+        showMessage(
+          "A new schedule's albums couldn't be loaded from the one it was " +
+            'copied from. Choose its albums and save again.',
+          true
+        );
+        return;
+      }
+      const legacyInterval = cronToInterval(cronRules);
       if (!deviceSupportsCron.value && legacyInterval === null) {
         showMessage(
           "This device's firmware only supports a simple repeating interval. " +
@@ -3814,9 +4063,12 @@ const saveDevice = async () => {
         );
         return;
       }
-      const rotateFields = deviceSupportsCron.value
-        ? { rotate_cron: deviceConfig.rotate_cron }
-        : { rotate_interval: legacyInterval };
+      const framed = schedulesForFrame(schedules);
+      const rotateFields = deviceSupportsSchedules.value
+        ? { rotate_schedules: framed }
+        : deviceSupportsCron.value
+          ? { rotate_cron: cronRules }
+          : { rotate_interval: legacyInterval };
 
       // Quiet hours only exist on pre-cron firmware; cron firmware bounds the
       // active hours in the rules instead, so don't send these to it.
@@ -3853,7 +4105,7 @@ const saveDevice = async () => {
         deviceSource,
         deviceProcessing.backgroundColor || '',
         editingDevice.calendar_connection_id || null,
-        deviceSource ? selectedConnectionId.value : null,
+        deviceConnection,
         editingDevice.max_calendar_events || 0,
         editingDevice.rotation_order
       );
@@ -3898,9 +4150,14 @@ const saveDevice = async () => {
           device_name: editingDevice.name,
           auto_rotate: deviceConfig.auto_rotate,
           ...rotateFields,
-          rotation_mode: deviceConfig.rotation_mode,
-          image_url: imageUrl,
-          save_downloaded_images: deviceConfig.save_downloaded_images,
+          // A frame with schedules keeps these per schedule
+          ...(deviceSupportsSchedules.value
+            ? {}
+            : {
+                rotation_mode: deviceConfig.rotation_mode,
+                image_url: imageUrl,
+                save_downloaded_images: deviceConfig.save_downloaded_images,
+              }),
           ...sleepFields,
           display_orientation: deviceConfig.display_orientation,
           display_rotation_deg: deviceConfig.display_rotation_deg,
@@ -3930,6 +4187,15 @@ const saveDevice = async () => {
               }
             : { ...devicePalette },
       });
+
+      // What was saved is the baseline a retry compares with, so a setting
+      // changed back to its default is still sent
+      if (deviceSupportsSchedules.value) {
+        schedules.forEach((s, i) => (s.raw = { ...framed[i] }));
+      }
+
+      // After the config, which drops the bindings of deleted schedules
+      const bindingsSaved = await saveScheduleBindings(editingDevice.id);
 
       // Persist per-device gallery album bindings (best-effort).
       try {
@@ -4014,6 +4280,11 @@ const saveDevice = async () => {
         }
       }
 
+      // The dialog stays open with the error, to save again
+      if (!bindingsSaved) {
+        await loadDevices();
+        return;
+      }
       if (result.push_result === 'synced') {
         showMessage('Device saved and config pushed to device.' + passwordNote);
       } else if (result.push_result === 'unchanged') {

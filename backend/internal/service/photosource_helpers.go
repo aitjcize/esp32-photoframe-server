@@ -13,8 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -27,7 +29,9 @@ type PickQuery struct {
 	Orientation string
 	ExcludeIDs  []uint
 	// Random order: skip the photos this device showed in its current round
+	// (of the bound schedule Schedule, "" for the frame's own)
 	SkipShownBy uint
+	Schedule    string
 	// Date order: the photo to continue after; 0 starts from the first
 	After uint
 }
@@ -94,6 +98,7 @@ func PickRandomDBPhoto(db *gorm.DB, source, orientationFilter string, excludeIDs
 type rotation struct {
 	db       *gorm.DB
 	deviceID uint // 0: no frame, so a plain random pick
+	schedule string
 	order    string
 	// The round's photos: this source's, of the bound connection if any
 	pool *gorm.DB
@@ -109,10 +114,10 @@ func newRotation(db *gorm.DB, device *model.Device, source string) rotation {
 	if device.ImageConnectionID != nil {
 		pool = pool.Where("connection_id = ?", *device.ImageConnectionID)
 	}
-	r := rotation{db: db, deviceID: device.ID, order: device.RotationOrder, pool: pool}
+	r := rotation{db: db, deviceID: device.ID, schedule: device.ScheduleID, order: device.RotationOrder, pool: pool}
 	var last []uint
 	db.Model(&model.DeviceRoundImage{}).
-		Where("device_id = ? AND image_id IN (?)", device.ID, pool).
+		Where("device_id = ? AND schedule_id = ? AND image_id IN (?)", device.ID, device.ScheduleID, pool).
 		Order("served_at DESC").Limit(1).Pluck("image_id", &last)
 	if len(last) > 0 {
 		r.last = last[0]
@@ -146,9 +151,9 @@ func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed [
 				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed})
 			}
 		default:
-			tries = []PickQuery{{Orientation: o, ExcludeIDs: both, SkipShownBy: r.deviceID}}
+			tries = []PickQuery{{Orientation: o, ExcludeIDs: both, SkipShownBy: r.deviceID, Schedule: r.schedule}}
 			if len(recent) > 0 {
-				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed, SkipShownBy: r.deviceID})
+				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed, SkipShownBy: r.deviceID, Schedule: r.schedule})
 			}
 		}
 		for _, q := range tries {
@@ -174,9 +179,9 @@ func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed [
 }
 
 // newRound forgets what the frame showed this round of the pool, but not the
-// rounds of its other sources and connections.
+// rounds of its other sources, connections and schedules.
 func (r rotation) newRound() {
-	if err := r.db.Where("device_id = ? AND image_id IN (?)", r.deviceID, r.pool).
+	if err := r.db.Where("device_id = ? AND schedule_id = ? AND image_id IN (?)", r.deviceID, r.schedule, r.pool).
 		Delete(&model.DeviceRoundImage{}).Error; err != nil {
 		log.Printf("device %d: starting a new round: %v", r.deviceID, err)
 	}
@@ -228,7 +233,31 @@ func pickAndLoad(
 		*failedIDs = append(*failedIDs, item.ID)
 		lastErr = err
 	}
+	// Date order continues past them next time, not stuck retrying them
+	rot.skipPast(lastOf(*failedIDs))
 	return model.Image{}, nil, fmt.Errorf("%d photos in a row failed to load: %w", maxPhotoLoadAttempts, lastErr)
+}
+
+// item0 is the last of ids, 0 for none.
+func lastOf(ids []uint) uint {
+	if len(ids) == 0 {
+		return 0
+	}
+	return ids[len(ids)-1]
+}
+
+// skipPast makes id the photo date order continues after.
+func (r rotation) skipPast(id uint) {
+	if r.deviceID == 0 || !r.dateOrder() || id == 0 {
+		return
+	}
+	row := model.DeviceRoundImage{DeviceID: r.deviceID, ScheduleID: r.schedule, ImageID: id, ServedAt: time.Now().UTC()}
+	if err := r.db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "device_id"}, {Name: "schedule_id"}, {Name: "image_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"served_at"}),
+	}).Create(&row).Error; err != nil {
+		log.Printf("device %d: skipping photos that failed to load: %v", r.deviceID, err)
+	}
 }
 
 func logPhotoLoadFailure(item model.Image, attempt int, err error) {

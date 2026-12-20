@@ -48,7 +48,7 @@ func newBindingsRig(t *testing.T) *bindingsRig {
 	require.NoError(t, err)
 	serialiseTestDB(t, db)
 	require.NoError(t, db.AutoMigrate(&model.Connection{}, &model.Device{}, &model.Album{}, &model.Image{},
-		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}))
+		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.DeviceScheduleAlbumMapping{}))
 	conns := service.NewConnectionManager(db, noGoogle{}, noGoogle{}, nil)
 	conns.Start()
 	return &bindingsRig{
@@ -311,4 +311,27 @@ func TestRemoveTopicRefusedWhileFramesDrawFromIt(t *testing.T) {
 	rec = call(t, r.connh.Topics, http.MethodGet, "", c.ID, "")
 	assert.Contains(t, rec.Body.String(), "sea")
 	assert.Contains(t, rec.Body.String(), "sky")
+}
+
+// A retained schedule (served until the stored edit reaches the frame) that
+// remembers an album of another source keeps its binding, and the frame its
+// source, when that album is removed: they don't serve from it.
+func TestRetainedBindingKeepsItsSourceOverAnotherSourcesAlbum(t *testing.T) {
+	a := newTestApp(t)
+	edited := `{"rotate_schedules":[{"id":"aaaaaaaa","cron":["0 8 *"],"source":"storage"}]}`
+	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery, DeviceConfig: frameSchedules})
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, "bbbbbbbb"),
+		map[string]any{"source": model.SourceGallery}).Code)
+	require.NoError(t, a.db.Model(&d).Update("device_config", edited).Error)
+	other := model.Album{Source: model.SourceImmich, ExternalID: "x", Name: "Elsewhere", Kind: "album"}
+	require.NoError(t, a.db.Create(&other).Error)
+	require.NoError(t, a.db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: d.ID, ScheduleID: "bbbbbbbb",
+		AlbumID: other.ID}).Error)
+	require.NoError(t, a.db.Create(&model.DeviceAlbumMapping{DeviceID: d.ID, AlbumID: other.ID}).Error)
+
+	users, err := service.FramesUsingAlbums(a.db, []uint{other.ID})
+	require.NoError(t, err)
+	assert.Empty(t, users)
+	require.Len(t, a.bindings(d), 1)
+	assert.Equal(t, model.SourceGallery, a.reload(d).Source)
 }

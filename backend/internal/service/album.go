@@ -24,6 +24,26 @@ func DeviceAlbumIDs(db *gorm.DB, deviceID uint, source string) []uint {
 	return ids
 }
 
+// SelectedAlbumIDs returns the albums of source a frame request draws from:
+// the bound schedule's selection (device.ScheduleID) or the frame's own, of
+// connection conn only when it is set.
+func SelectedAlbumIDs(db *gorm.DB, device *model.Device, source string, conn *uint) []uint {
+	table := "device_album_mappings"
+	q := db.Model(&model.DeviceAlbumMapping{}).Where("device_album_mappings.device_id = ?", device.ID)
+	if device.ScheduleID != "" {
+		table = "device_schedule_album_mappings"
+		q = db.Model(&model.DeviceScheduleAlbumMapping{}).
+			Where(table+".device_id = ? AND "+table+".schedule_id = ?", device.ID, device.ScheduleID)
+	}
+	q = q.Joins("JOIN albums ON albums.id = "+table+".album_id").Where("albums.source = ?", source)
+	if conn != nil {
+		q = q.Where("albums.connection_id = ?", *conn)
+	}
+	var ids []uint
+	q.Pluck(table+".album_id", &ids)
+	return ids
+}
+
 // PickDBPhotoForDevice picks a photo of source for one frame: from the
 // connection it is bound to (none: every connection of the source) and,
 // within that, from the albums it selected there (none: that whole pool), in
@@ -36,17 +56,12 @@ func PickDBPhotoForDevice(db *gorm.DB, source string, device *model.Device, q Pi
 		return pickDBPhoto(db, source, nil, model.RotationRandom, q)
 	}
 	order := device.RotationOrder
-	if device.ImageConnectionID == nil {
-		return pickDBPhoto(db, source, DeviceAlbumIDs(db, device.ID, source), order, q)
+	conn := device.ImageConnectionID
+	albumIDs := SelectedAlbumIDs(db, device, source, conn)
+	if conn == nil {
+		return pickDBPhoto(db, source, albumIDs, order, q)
 	}
-	conn := *device.ImageConnectionID
-	var albumIDs []uint
-	db.Model(&model.DeviceAlbumMapping{}).
-		Joins("JOIN albums ON albums.id = device_album_mappings.album_id").
-		Where("device_album_mappings.device_id = ? AND albums.source = ? AND albums.connection_id = ?",
-			device.ID, source, conn).
-		Pluck("device_album_mappings.album_id", &albumIDs)
-	return pickDBPhoto(db.Where("images.connection_id = ?", conn), source, albumIDs, order, q)
+	return pickDBPhoto(db.Where("images.connection_id = ?", *conn), source, albumIDs, order, q)
 }
 
 // PickRandomDBPhotoForAlbums is PickRandomDBPhoto restricted to images that are
@@ -78,8 +93,8 @@ func pickDBPhoto(db *gorm.DB, source string, albumIDs []uint, order string, q Pi
 		query = query.Where("images.orientation IN ?", []string{q.Orientation, "auto"})
 	}
 	if q.SkipShownBy != 0 {
-		query = query.Where("images.id NOT IN (SELECT image_id FROM device_round_images WHERE device_id = ?)",
-			q.SkipShownBy)
+		query = query.Where("images.id NOT IN (SELECT image_id FROM device_round_images WHERE device_id = ? AND schedule_id = ?)",
+			q.SkipShownBy, q.Schedule)
 	}
 
 	switch order {

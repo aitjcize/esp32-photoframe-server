@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import Settings from './Settings.vue';
 import { useAuthStore } from '../stores/auth';
+import { newSchedule } from '../utils/schedules';
 import { useSnackbar } from '../composables/useSnackbar';
 import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
 import {
@@ -552,5 +553,417 @@ describe('Settings URL proxy', () => {
     expect(backend.calls('GET gallery/urls')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('http://cam/snap.jpg');
     expect(document.body.textContent).toContain('No URL sources added.');
+  });
+});
+
+describe('Settings frame schedules', () => {
+  // As the frame reports them: every setting in each schedule
+  const serverUrl = `http://${window.location.hostname}:9607/image`;
+  const morning = {
+    id: '0a1b2c3d',
+    cron: ['0 8 *'],
+    source: 'url',
+    order: 'random',
+    url: serverUrl,
+    access_token: 'device-token',
+    http_header_key: '',
+    http_header_value: '',
+    save_downloaded_images: true,
+    manage_config: true,
+  };
+  const rest = {
+    id: 'e4f5a6b7',
+    cron: ['0 */6 *'],
+    source: 'storage',
+    order: 'sequential',
+    url: '',
+    access_token: '',
+    http_header_key: '',
+    http_header_value: '',
+    save_downloaded_images: false,
+    manage_config: false,
+  };
+  const boundFrame = {
+    ...colorFrame,
+    source: 'fractal',
+    schedule_bindings: [
+      {
+        schedule_id: morning.id,
+        source: 'gallery',
+        image_connection_id: null,
+        rotation_order: 'newest_first',
+      },
+    ],
+  };
+  const scheduleRoutes = (cfg: Record<string, any> = {}) => ({
+    'GET devices': { data: [boundFrame] },
+    'GET albums': {
+      data: [{ id: 7, name: 'Trips', source: 'gallery', sync_enabled: true }],
+    },
+    'GET devices/1/config': {
+      data: deviceConfig({
+        auto_rotate: true,
+        // The device-wide copies the frame reports of its first schedule
+        rotation_mode: 'url',
+        image_url: serverUrl,
+        save_downloaded_images: true,
+        rotate_cron: ['0 8 *', '0 */6 *'],
+        rotate_schedules: [morning, rest],
+        ...cfg,
+      }),
+    },
+    'GET devices/1/schedules/0a1b2c3d/albums': { data: { album_ids: [7] } },
+    'PUT devices/1/schedules/0a1b2c3d': { data: {} },
+    'PUT devices/1/schedules/0a1b2c3d/albums': { data: {} },
+    'PUT devices/1/schedules/e4f5a6b7': { data: {} },
+    'PUT devices/1/schedules/e4f5a6b7/albums': { data: {} },
+  });
+  const schedules = () =>
+    (wrapper.vm as any).$.setupState.deviceConfig.rotate_schedules;
+  const indexOf = (method: string, path: string) =>
+    backend.seen.findIndex((r) => r.method === method && r.path === path);
+  const savedConfig = () =>
+    backend.calls('PUT devices/1/config')[0].body.config;
+
+  it('sends rotate_schedules, without the device-wide source settings', async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    await click(findButton('Save', '.v-dialog'));
+    const config = savedConfig();
+    expect(config.rotate_schedules).toEqual([morning, rest]);
+    for (const k of [
+      'rotate_cron',
+      'rotation_mode',
+      'image_url',
+      'save_downloaded_images',
+      'access_token',
+    ]) {
+      expect(config).not.toHaveProperty(k);
+    }
+  });
+
+  it('sets the source per schedule, not in an image source card', async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    expect(() => inputByLabel('Rotation Mode')).toThrow();
+    expect(() => inputByLabel('Use this server as image source')).toThrow();
+    // The frame's own photo source on this server, which a schedule may use
+    expect(document.body.textContent).toContain('Photos from this server');
+    expect(inputByLabel('Source on this server')).toBeTruthy();
+
+    await click(document.querySelector('button[title="Edit schedule 2"]')!);
+    expect(inputByLabel('Order')).toBeTruthy();
+    await click(findButton('Cancel', '.v-dialog'));
+
+    // Without a schedule on this server there is nothing to pick there
+    schedules()[0].source = 'storage';
+    await flushPromises();
+    expect(document.body.textContent).not.toContain('Photos from this server');
+    await click(findButton('Save', '.v-dialog'));
+    // Kept for the frame until it has the edit; the server clears it then
+    expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
+  });
+
+  it("loads a schedule's photo source and saves it after the config", async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    expect(schedules()[0].binding).toEqual({
+      key: 'gallery',
+      rotation_order: 'newest_first',
+      album_ids: [7],
+      albums: { gallery: [7] },
+    });
+    await click(tab('Auto Rotate')!);
+    expect(document.body.textContent).toContain(
+      'Rotate at 8:00 AM, every day · Gallery'
+    );
+
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body).toEqual({
+      source: 'gallery',
+      image_connection_id: null,
+      rotation_order: 'newest_first',
+    });
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
+    ).toEqual({ source: 'gallery', album_ids: [7] });
+    expect(indexOf('PUT', 'devices/1/config')).toBeLessThan(
+      indexOf('PUT', 'devices/1/schedules/0a1b2c3d')
+    );
+    // The storage schedule: nothing to bind or clear.
+    expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toEqual([]);
+    expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
+  });
+
+  it("keeps the dialog open when a schedule's photo source fails to save", async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'PUT devices/1/schedules/0a1b2c3d': {
+        status: 500,
+        data: { error: 'disk full' },
+      },
+    });
+    await click(editButton(0));
+    await click(findButton('Save', '.v-dialog'));
+    expect(snackbar.message).toContain(
+      "failed to save the schedules' photo sources: disk full"
+    );
+    expect((wrapper.vm as any).$.setupState.showEditDeviceDialog).toBe(true);
+    expect(findButton('Save', '.v-dialog')).toBeTruthy();
+  });
+
+  it('a retry after a failed photo source save still sends a setting set back to its default', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'PUT devices/1/schedules/0a1b2c3d': {
+        status: 500,
+        data: { error: 'disk full' },
+      },
+    });
+    await click(editButton(0));
+    // A new URL schedule, which the frame hasn't reported yet
+    const added = newSchedule(true, schedules()[1]);
+    Object.assign(added, { source: 'url', url: 'https://x/pic' });
+    schedules().push(added);
+    await click(findButton('Save', '.v-dialog'));
+    expect((wrapper.vm as any).$.setupState.showEditDeviceDialog).toBe(true);
+
+    schedules()[2].source = 'storage';
+    await click(findButton('Save', '.v-dialog'));
+    const retried = backend.calls('PUT devices/1/config')[1].body.config;
+    expect(retried.rotate_schedules[2]).toMatchObject({
+      id: added.id,
+      source: 'storage',
+    });
+  });
+
+  it('leaves the albums alone when they could not be loaded', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices/1/schedules/0a1b2c3d/albums': {
+        status: 500,
+        data: { error: 'boom' },
+      },
+    });
+    await click(editButton(0));
+    expect(schedules()[0].binding.album_ids).toBeNull();
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1/schedules/0a1b2c3d')).toHaveLength(1);
+    expect(backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')).toEqual(
+      []
+    );
+  });
+
+  it('does not bind a copy of a schedule whose albums did not load', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices/1/schedules/0a1b2c3d/albums': {
+        status: 500,
+        data: { error: 'boom' },
+      },
+    });
+    await click(editButton(0));
+    const copy = newSchedule(true, schedules()[0]);
+    schedules().push(copy);
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.seen.filter((r) =>
+        r.path.startsWith(`devices/1/schedules/${copy.id}`)
+      )
+    ).toEqual([]);
+    expect(snackbar.message).toContain(
+      "A new schedule's albums couldn't be loaded"
+    );
+    // Nothing saved: the frame doesn't get the schedule without its albums
+    expect(backend.calls('PUT devices/1/config')).toEqual([]);
+  });
+
+  it('keeps the photo sources after syncing from the device', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'POST devices/1/refresh': { data: boundFrame },
+    });
+    await click(editButton(0));
+    await click(findButton('Sync from Device', '.v-dialog'));
+    expect(backend.calls('POST devices/1/refresh')).toHaveLength(1);
+    expect(schedules()[0].binding.key).toBe('gallery');
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
+    ).toMatchObject({ source: 'gallery' });
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
+    ).toEqual({ source: 'gallery', album_ids: [7] });
+  });
+
+  it('keeps the photo source of a schedule that stops fetching from here', async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    schedules()[0].url = 'https://elsewhere/pic.jpg';
+    await flushPromises();
+    await click(findButton('Save', '.v-dialog'));
+    expect(savedConfig().rotate_schedules[0].url).toBe(
+      'https://elsewhere/pic.jpg'
+    );
+    // The frame may still fetch with it until it has the edit
+    expect(
+      backend.seen
+        .filter((r) => r.path.startsWith('devices/1/schedules/0a'))
+        .filter((r) => r.method === 'PUT')
+    ).toEqual([]);
+  });
+
+  it("clears a schedule's photo source set back to the frame's", async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    schedules()[0].binding.key = '';
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
+    ).toMatchObject({ source: '' });
+  });
+
+  it("keeps each source's albums while the photo source is switched", async () => {
+    const stored: Record<string, any> = {
+      gallery: { data: { album_ids: [7] } },
+      immich: { data: { album_ids: [9] } },
+      synology_photos: { status: 500, data: { error: 'boom' } },
+    };
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices/1/schedules/0a1b2c3d/albums': (req: any) =>
+        stored[req.query.source],
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    await click(document.querySelector('button[title="Edit schedule 1"]')!);
+    const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
+    const binding = (editor.props() as any).binding;
+    const setKey = async (key: string) => {
+      await (editor.vm as any).$.setupState.setKey(key);
+      await flushPromises();
+    };
+    await setKey('fractal');
+    await setKey('gallery');
+    expect(binding.album_ids).toEqual([7]);
+    // Another source's selection is read before it is shown or saved
+    await setKey('immich');
+    expect(binding.album_ids).toEqual([9]);
+    await setKey('synology_photos');
+    expect(binding.album_ids).toBeNull();
+    await setKey('gallery');
+    expect(binding.album_ids).toEqual([7]);
+    await click(findButton('Done', '.v-dialog'));
+
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
+    ).toEqual({ source: 'gallery', album_ids: [7] });
+  });
+
+  it('does not save the albums of a source that could not be read', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices/1/schedules/0a1b2c3d/albums': (req: any) =>
+        req.query.source === 'gallery'
+          ? { data: { album_ids: [7] } }
+          : { status: 500, data: { error: 'boom' } },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    await click(document.querySelector('button[title="Edit schedule 1"]')!);
+    const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
+    await (editor.vm as any).$.setupState.setKey('immich');
+    await flushPromises();
+    await click(findButton('Done', '.v-dialog'));
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
+    ).toMatchObject({ source: 'immich' });
+    expect(backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')).toEqual(
+      []
+    );
+  });
+
+  it('picks a photo source in the schedule dialog', async () => {
+    await mountSettings(scheduleRoutes());
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    await click(document.querySelector('button[title="Edit schedule 2"]')!);
+    expect(() => inputByLabel('Photos from this server')).toThrow();
+    const dialog = wrapper.findComponent({ name: 'RotationSchedule' });
+    (dialog.vm as any).$.setupState.draft.source = 'url';
+    await flushPromises();
+    await click(inputByLabel('Use this server as image source'));
+    expect(inputByLabel('Photos from this server')).toBeTruthy();
+    const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
+    const binding = (editor.props() as any).binding;
+    expect(binding.key).toBe('');
+    // Shown alone, not with the list's first heading ("Built-in")
+    expect(
+      [...editor.element.querySelectorAll('.v-select__selection')].map((e) =>
+        e.textContent!.trim()
+      )
+    ).toEqual(["This frame's photo source"]);
+    await (editor.vm as any).$.setupState.setKey('frame');
+    expect(binding.key).toBe('');
+    (editor.vm as any).$.setupState.setKey('gallery');
+    binding.album_ids = [7];
+    (editor.vm as any).$.setupState.setKey('fractal');
+    expect(binding.album_ids).toEqual([]);
+    await click(findButton('Done', '.v-dialog'));
+    expect(schedules()[1]).toMatchObject({
+      url: serverUrl,
+      manage_config: true,
+      binding: { key: 'fractal' },
+    });
+
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/e4f5a6b7')[0].body
+    ).toMatchObject({ source: 'fractal' });
+    // A generated source has no albums.
+    expect(backend.calls('PUT devices/1/schedules/e4f5a6b7/albums')).toEqual(
+      []
+    );
+  });
+
+  it('treats a stored config with only rotate_schedules as cron firmware', async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices/1/config': {
+        data: deviceConfig({ auto_rotate: true, rotate_schedules: [rest] }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    expect(findButton('Add schedule')).toBeTruthy();
+    expect(document.body.textContent).not.toContain(
+      'only supports a simple repeating interval'
+    );
+    await click(findButton('Save', '.v-dialog'));
+    const config = backend.calls('PUT devices/1/config')[0].body.config;
+    expect(config.rotate_schedules).toEqual([rest]);
+    expect(config).not.toHaveProperty('rotate_interval');
+  });
+
+  it('keeps rotate_cron for firmware without schedules', async () => {
+    await mountSettings({
+      'GET devices': { data: [boundFrame] },
+      'GET devices/1/config': {
+        data: deviceConfig({ auto_rotate: true, rotate_cron: ['0 8 *'] }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto Rotate')!);
+    expect(document.body.textContent).not.toContain('Default (');
+    await click(findButton('Save', '.v-dialog'));
+    const config = backend.calls('PUT devices/1/config')[0].body.config;
+    expect(config.rotate_cron).toEqual(['0 8 *']);
+    expect(config).not.toHaveProperty('rotate_schedules');
+    expect(backend.seen.filter((r) => r.path.includes('/schedules/'))).toEqual(
+      []
+    );
   });
 });

@@ -56,6 +56,20 @@ func (s *DeviceService) ListDevices() ([]model.Device, error) {
 	if err := s.db.Find(&devices).Error; err != nil {
 		return nil, err
 	}
+	ids := make([]uint, len(devices))
+	for i := range devices {
+		ids[i] = devices[i].ID
+	}
+	bindings, err := ScheduleBindingsFor(s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range devices {
+		devices[i].ScheduleBindings = bindings[devices[i].ID]
+		if devices[i].ScheduleBindings == nil {
+			devices[i].ScheduleBindings = []model.DeviceScheduleBinding{}
+		}
+	}
 	return devices, nil
 }
 
@@ -234,6 +248,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 		CalendarID:               calendarID,
 		DateFormat:               dateFormat,
 		DeviceConfig:             deviceConfig,
+		FrameConfig:              deviceConfig,
 		DeviceProcessingSettings: deviceProc,
 		DeviceColorPalette:       devicePalette,
 	}
@@ -389,6 +404,10 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 		return nil, fmt.Errorf("failed to fetch device config: %w", err)
 	}
 	device.DeviceConfig = configRaw
+	// The frame's own config replaces any edit waiting to be migrated
+	device.ScheduleEditPending = false
+	device.FrameConfig = configRaw
+	device.FrameConfigVersion = 0 // not reported with it
 	var parsedConfig struct {
 		DisplayOrientation string `json:"display_orientation"`
 	}
@@ -418,7 +437,16 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	// Refresh writes neither the password nor the host, nor the auth flag:
 	// saving the copies loaded above could undo an edit made meanwhile -- or,
 	// for the flag, what the frame's answers to these very fetches recorded.
-	if err := s.db.Omit("http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
+	// Pruned with it, so a save stored in between isn't pruned against it
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
+			return err
+		}
+		if err := PruneForFrameConfig(tx, device.ID, device.DeviceConfig); err != nil {
+			log.Printf("device %d: pruning schedule bindings: %v", device.ID, err)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 

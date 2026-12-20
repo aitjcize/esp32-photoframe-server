@@ -260,7 +260,7 @@ func TestDeleteDeviceDropsItsRound(t *testing.T) {
 	d, _ := a.device(model.Device{Name: "Gone"})
 	img := model.Image{Source: model.SourceGallery}
 	require.NoError(t, a.db.Create(&img).Error)
-	require.NoError(t, service.RecordServed(a.db, d.ID, []uint{img.ID}))
+	require.NoError(t, service.RecordServed(a.db, d.ID, "", []uint{img.ID}))
 
 	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil).Code)
 	var n int64

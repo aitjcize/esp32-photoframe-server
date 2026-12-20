@@ -738,3 +738,112 @@ func (h *DeviceHandler) UpdateDeviceAlbums(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 }
+
+// UpdateScheduleBinding points one schedule of the frame at its own photo
+// source, or back at the frame's settings with source "".
+// PUT /api/devices/:id/schedules/:sid  body: {source, image_connection_id, rotation_order}
+func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	var device model.Device
+	if err := h.db.First(&device, id).Error; err != nil {
+		return respondError(c, http.StatusNotFound, "device not found")
+	}
+	var req struct {
+		Source            string `json:"source"`
+		ImageConnectionID *uint  `json:"image_connection_id"`
+		RotationOrder     string `json:"rotation_order"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidBinding) {
+			return respondError(c, http.StatusBadRequest, err.Error())
+		}
+		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	if b == nil {
+		return c.JSON(http.StatusOK, map[string]string{"status": "cleared"})
+	}
+	return c.JSON(http.StatusOK, b)
+}
+
+// scheduleBinding loads the binding a schedule album request names.
+func (h *DeviceHandler) scheduleBinding(c echo.Context) (*model.DeviceScheduleBinding, error) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		return nil, respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	var b model.DeviceScheduleBinding
+	if err := h.db.Where("device_id = ? AND schedule_id = ?", id, c.Param("sid")).Take(&b).Error; err != nil {
+		return nil, respondError(c, http.StatusNotFound, "this schedule has no photo source of its own")
+	}
+	return &b, nil
+}
+
+// GetScheduleAlbums returns the album IDs a bound schedule draws from,
+// optionally scoped to ?source=.
+// GET /api/devices/:id/schedules/:sid/albums
+func (h *DeviceHandler) GetScheduleAlbums(c echo.Context) error {
+	b, err := h.scheduleBinding(c)
+	if b == nil {
+		return err
+	}
+	q := h.db.Model(&model.DeviceScheduleAlbumMapping{}).
+		Joins("JOIN albums ON albums.id = device_schedule_album_mappings.album_id").
+		Where("device_schedule_album_mappings.device_id = ? AND device_schedule_album_mappings.schedule_id = ?",
+			b.DeviceID, b.ScheduleID)
+	if src := c.QueryParam("source"); src != "" {
+		q = q.Where("albums.source = ?", src)
+	}
+	ids := []uint{}
+	if err := q.Pluck("device_schedule_album_mappings.album_id", &ids).Error; err != nil {
+		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]interface{}{"album_ids": ids})
+}
+
+// UpdateScheduleAlbums replaces a bound schedule's albums for one source.
+// PUT /api/devices/:id/schedules/:sid/albums  body: {source, album_ids:[]}
+func (h *DeviceHandler) UpdateScheduleAlbums(c echo.Context) error {
+	b, err := h.scheduleBinding(c)
+	if b == nil {
+		return err
+	}
+	var req struct {
+		Source   string `json:"source"`
+		AlbumIDs []uint `json:"album_ids"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	if req.Source == "" {
+		return respondError(c, http.StatusBadRequest, "source required")
+	}
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		sub := tx.Model(&model.Album{}).Select("id").Where("source = ?", req.Source)
+		if e := tx.Where("device_id = ? AND schedule_id = ? AND album_id IN (?)", b.DeviceID, b.ScheduleID, sub).
+			Delete(&model.DeviceScheduleAlbumMapping{}).Error; e != nil {
+			return e
+		}
+		for _, aid := range req.AlbumIDs {
+			var album model.Album
+			if e := tx.Where("id = ? AND source = ?", aid, req.Source).First(&album).Error; e != nil {
+				return fmt.Errorf("album %d not found for source %s", aid, req.Source)
+			}
+			m := model.DeviceScheduleAlbumMapping{DeviceID: b.DeviceID, ScheduleID: b.ScheduleID, AlbumID: aid}
+			if e := tx.Create(&m).Error; e != nil {
+				return e
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, err.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}

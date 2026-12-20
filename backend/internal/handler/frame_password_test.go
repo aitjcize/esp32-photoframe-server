@@ -43,7 +43,7 @@ func frameAt(t *testing.T, srv *httptest.Server, stored string) (*gorm.DB, uint)
 		fmt.Sprintf("file:handler_frame_test_%d?mode=memory&cache=shared", n)), &gorm.Config{})
 	require.NoError(t, err)
 	serialiseTestDB(t, db)
-	require.NoError(t, db.AutoMigrate(&model.Device{}))
+	require.NoError(t, db.AutoMigrate(&model.Device{}, &model.DeviceScheduleBinding{}))
 	d := model.Device{Name: "Frame", Host: strings.TrimPrefix(srv.URL, "http://"), HTTPPassword: stored}
 	require.NoError(t, db.Create(&d).Error)
 	return db, d.ID
@@ -214,7 +214,7 @@ func TestPullDeviceConfigStopsOnRejectedPassword(t *testing.T) {
 	h := &ImageHandler{db: db}
 	var d model.Device
 	require.NoError(t, db.First(&d, id).Error)
-	h.pullDeviceConfigAsync(d, time.Now().Unix())
+	h.pullDeviceConfigAsync(d, time.Now().Unix(), false)
 
 	// The loop retries every 2s; wait past one retry.
 	time.Sleep(2500 * time.Millisecond)

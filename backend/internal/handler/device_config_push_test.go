@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 )
 
 func putDeviceConfig(t *testing.T, h *ImageHandler, id uint, body string) map[string]interface{} {
@@ -213,7 +215,8 @@ func TestUpdateDeviceConfigKeepsTheFramesToken(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&model.APIKey{}))
 	auth := service.NewAuthService(db, "test-secret")
 	h := &ImageHandler{db: db, auth: auth}
-	edit := `{"config":{"device_name":"Frame","image_url":"http://server:9607/image"}}`
+	// The URL "Use this server" builds from the host the dashboard is at
+	edit := `{"config":{"device_name":"Frame","image_url":"http://example.com:9607/image"}}`
 
 	assert.Equal(t, "synced", putDeviceConfigAs(t, h, id, edit, 1)["push_result"])
 	var stored struct {
@@ -426,4 +429,71 @@ func TestUpdateDeviceConfigVersionsEveryEdit(t *testing.T) {
 	req.Header.Set("X-Config-Last-Updated", fmt.Sprint(future))
 	h.applyConfigSync(echo.New().NewContext(req, httptest.NewRecorder()), &d, true)
 	assert.True(t, configUndelivered(t, h, id))
+}
+
+// Only a URL of this server gets the frame's device token: its path is the
+// image endpoint, on the configured device-facing base URL or, without one,
+// on the host the dashboard was opened at. The cases are shared with the web
+// UI's isServerImageUrl.
+func TestServerImageURL(t *testing.T) {
+	db, _ := frameAt(t, httptest.NewServer(http.NotFoundHandler()), "")
+	require.NoError(t, db.AutoMigrate(&model.Setting{}))
+	h := &ImageHandler{db: db, settings: service.NewSettingsService(db)}
+	check := func(raw, host, origin string) bool {
+		req := httptest.NewRequest(http.MethodPut, "/", nil)
+		req.Host = host
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		return h.serverImageURL(echo.New().NewContext(req, httptest.NewRecorder()), raw)
+	}
+
+	raw, err := os.ReadFile("../../../testdata/server_image_urls.json")
+	require.NoError(t, err)
+	var table struct {
+		Cases []struct {
+			URL, Base, Host string
+			Want            bool
+		}
+	}
+	require.NoError(t, json.Unmarshal(raw, &table))
+	require.NotEmpty(t, table.Cases)
+	for _, tc := range table.Cases {
+		require.NoError(t, h.settings.Set("device_image_base_url", tc.Base))
+		assert.Equal(t, tc.Want, check(tc.URL, tc.Host, ""), "%q base %q host %q", tc.URL, tc.Base, tc.Host)
+	}
+
+	// Behind a proxy the browser's origin names the host
+	require.NoError(t, h.settings.Set("device_image_base_url", ""))
+	assert.True(t, check("http://ha.lan:9607/image", "addon:9607", "http://ha.lan:8123"))
+	assert.False(t, check("http://ha.lan:9607/image", "addon:9607", ""))
+}
+
+// Direct pushes to one frame run one at a time.
+func TestPushIfCurrentSerializesPushes(t *testing.T) {
+	db, id := frameAt(t, httptest.NewServer(http.NotFoundHandler()), "")
+	h := &ImageHandler{db: db}
+	var d model.Device
+	require.NoError(t, db.First(&d, id).Error)
+	var inFlight, most atomic.Int32
+	done := make(chan error, 3)
+	for i := 0; i < 3; i++ {
+		go func() {
+			done <- h.pushIfCurrent(d, d.ConfigLastUpdated, d.DeviceConfig, func(*photoframe.Client) error {
+				n := inFlight.Add(1)
+				if n > most.Load() {
+					most.Store(n)
+				}
+				time.Sleep(50 * time.Millisecond)
+				inFlight.Add(-1)
+				return nil
+			})
+		}()
+	}
+	for i := 0; i < 3; i++ {
+		require.NoError(t, <-done)
+	}
+	assert.EqualValues(t, 1, most.Load())
+	assert.ErrorIs(t, h.pushIfCurrent(d, d.ConfigLastUpdated+1, d.DeviceConfig,
+		func(*photoframe.Client) error { return nil }), errSuperseded)
 }

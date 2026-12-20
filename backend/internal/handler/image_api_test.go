@@ -403,9 +403,28 @@ func TestGetDeviceConfigReturnsStoredSettings(t *testing.T) {
 	})
 	rec := a.admin(http.MethodGet, fmt.Sprintf("/api/devices/%d/config", d.ID), nil)
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"config":{"a":1},"color_palette":{"p":2},"config_last_updated":7}`, rec.Body.String())
+	assert.JSONEq(t, `{"config":{"a":1},"color_palette":{"p":2},"config_last_updated":7,"server_urls":[]}`, rec.Body.String())
 
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, "/api/devices/999/config", nil).Code)
+}
+
+// A schedule sending the frame's token fetches from this server even at a
+// host the dashboard isn't on; one with another token doesn't.
+func TestGetDeviceConfigReportsServerURLs(t *testing.T) {
+	a := newTestApp(t)
+	d, tok := a.device(model.Device{})
+	cfg := `{"rotate_schedules":[` +
+		`{"id":"00000000","cron":["0 * *"],"source":"url","url":"http://192.168.1.5:9607/image/immich","access_token":"` + tok + `"},` +
+		`{"id":"11111111","cron":["0 * *"],"source":"url","url":"http://192.168.1.5:9607/image/google_photos","access_token":"stale"}]}`
+	require.NoError(t, a.db.Model(d).Update("device_config", cfg).Error)
+
+	rec := a.admin(http.MethodGet, fmt.Sprintf("/api/devices/%d/config", d.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var got struct {
+		ServerURLs []string `json:"server_urls"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.Equal(t, []string{"http://192.168.1.5:9607/image/immich"}, got.ServerURLs)
 }
 
 func TestServedThumbnailMissingIs404(t *testing.T) {

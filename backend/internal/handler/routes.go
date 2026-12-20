@@ -73,6 +73,9 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.PUT("/devices/:id/config", r.Images.UpdateDeviceConfig)
 	protectedApi.GET("/devices/:id/albums", r.Devices.GetDeviceAlbums)
 	protectedApi.PUT("/devices/:id/albums", r.Devices.UpdateDeviceAlbums)
+	protectedApi.PUT("/devices/:id/schedules/:sid", r.Devices.UpdateScheduleBinding)
+	protectedApi.GET("/devices/:id/schedules/:sid/albums", r.Devices.GetScheduleAlbums)
+	protectedApi.PUT("/devices/:id/schedules/:sid/albums", r.Devices.UpdateScheduleAlbums)
 
 	// Source albums (persisted), shared by device picker + gallery
 	protectedApi.GET("/albums", r.Devices.ListAlbums)

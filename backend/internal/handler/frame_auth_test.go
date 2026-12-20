@@ -92,7 +92,7 @@ func TestPullDeviceConfigMarksDeviceOnRejectedPassword(t *testing.T) {
 	db, id := frameAt(t, srv, "stale")
 
 	h := &ImageHandler{db: db}
-	h.pullDeviceConfigAsync(deviceRow(t, db, id), time.Now().Unix())
+	h.pullDeviceConfigAsync(deviceRow(t, db, id), time.Now().Unix(), false)
 	waitFlagged(t, db, id)
 }
 
@@ -103,7 +103,7 @@ func TestPushDeviceConfigReportsRejectedPassword(t *testing.T) {
 	db, id := frameAt(t, srv, "stale")
 	h := &ImageHandler{db: db}
 
-	got := h.pushDeviceConfig(deviceRow(t, db, id), json.RawMessage(`{"scaleMode":"cover"}`), map[string]interface{}{"device_name": "Frame"})
+	got := pushRow(h, deviceRow(t, db, id), json.RawMessage(`{"scaleMode":"cover"}`), map[string]interface{}{"device_name": "Frame"})
 	assert.Equal(t, "auth_required", got)
 	assert.True(t, deviceRow(t, db, id).AuthRequired)
 	// The first refusal settled it: the config push was not tried.
@@ -111,7 +111,7 @@ func TestPushDeviceConfigReportsRejectedPassword(t *testing.T) {
 
 	// The password was entered meanwhile: the next push clears the flag.
 	require.NoError(t, db.Model(&model.Device{}).Where("id = ?", id).Update("http_password", "actual").Error)
-	got = h.pushDeviceConfig(deviceRow(t, db, id), nil, map[string]interface{}{"device_name": "Frame"})
+	got = pushRow(h, deviceRow(t, db, id), nil, map[string]interface{}{"device_name": "Frame"})
 	assert.Equal(t, "synced", got)
 	d := deviceRow(t, db, id)
 	assert.False(t, d.AuthRequired)
@@ -124,7 +124,7 @@ func TestPushDeviceConfigOfflineIsNotAuthRequired(t *testing.T) {
 	db, id := frameAt(t, dead, "stale")
 	h := &ImageHandler{db: db}
 
-	got := h.pushDeviceConfig(deviceRow(t, db, id), nil, map[string]interface{}{"device_name": "Frame"})
+	got := pushRow(h, deviceRow(t, db, id), nil, map[string]interface{}{"device_name": "Frame"})
 	assert.Equal(t, "offline", got)
 	assert.False(t, deviceRow(t, db, id).AuthRequired)
 }
@@ -304,4 +304,9 @@ func TestListDevicesReportsAuthRequired(t *testing.T) {
 	assert.Equal(t, true, devices[0]["auth_required"])
 	assert.NotEmpty(t, devices[0]["auth_failed_at"])
 	assert.NotContains(t, devices[0], "http_password")
+}
+
+// pushRow pushes to a device row as UpdateDeviceConfig does with its edit.
+func pushRow(h *ImageHandler, d model.Device, proc json.RawMessage, cfg map[string]interface{}) string {
+	return h.pushDeviceConfig(d, d.ConfigLastUpdated, d.DeviceConfig, proc, cfg)
 }

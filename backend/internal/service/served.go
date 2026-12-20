@@ -13,17 +13,18 @@ import (
 const historyKept = 50
 
 // RecordServed adds the photos just served to a frame's history and its
-// round, which also keeps where date order continues per source. Insert and prune share one transaction so the SQLite write
-// lock is taken once. The prune finds the served_at of the 51st-newest row
+// round (that of the bound schedule scheduleID, "" for the frame's own), which
+// also keeps where date order continues per source. Insert and prune share one
+// transaction so the SQLite write lock is taken once. The prune finds the served_at of the 51st-newest row
 // and range-deletes anything older; both halves hit the
 // idx_device_histories_device_served composite index, so it stays O(log n).
-func RecordServed(db *gorm.DB, deviceID uint, imageIDs []uint) error {
-	return RecordServedWithCursor(db, deviceID, imageIDs, 0)
+func RecordServed(db *gorm.DB, deviceID uint, scheduleID string, imageIDs []uint) error {
+	return RecordServedWithCursor(db, deviceID, scheduleID, imageIDs, 0)
 }
 
 // RecordServedWithCursor is RecordServed with cursor, when not 0, the photo
 // of imageIDs that date order continues after: the newest in the round.
-func RecordServedWithCursor(db *gorm.DB, deviceID uint, imageIDs []uint, cursor uint) error {
+func RecordServedWithCursor(db *gorm.DB, deviceID uint, scheduleID string, imageIDs []uint, cursor uint) error {
 	// UTC, so the text order holds across a DST change
 	now := time.Now().UTC()
 	rows := make([]model.DeviceHistory, 0, len(imageIDs))
@@ -39,7 +40,7 @@ func RecordServedWithCursor(db *gorm.DB, deviceID uint, imageIDs []uint, cursor 
 		if id == cursor {
 			roundAt = now.Add(time.Duration(len(imageIDs)) * time.Microsecond)
 		}
-		round = append(round, model.DeviceRoundImage{DeviceID: deviceID, ImageID: id, ServedAt: roundAt})
+		round = append(round, model.DeviceRoundImage{DeviceID: deviceID, ScheduleID: scheduleID, ImageID: id, ServedAt: roundAt})
 	}
 	if len(rows) == 0 {
 		return nil
@@ -49,7 +50,7 @@ func RecordServedWithCursor(db *gorm.DB, deviceID uint, imageIDs []uint, cursor 
 			return err
 		}
 		if err := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "device_id"}, {Name: "image_id"}},
+			Columns:   []clause.Column{{Name: "device_id"}, {Name: "schedule_id"}, {Name: "image_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"served_at"}),
 		}).Create(&round).Error; err != nil {
 			return err

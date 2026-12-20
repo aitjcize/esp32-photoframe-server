@@ -24,9 +24,11 @@ RUN CGO_ENABLED=1 go build \
 # Build Stage for Frontend
 FROM node:20-alpine AS frontend-builder
 ARG ADDON_PORT=9607
-WORKDIR /app
+# Laid out like the repo: the type-checked tests read ../testdata
+WORKDIR /app/webapp
 COPY webapp/package*.json ./
 RUN npm install --ignore-scripts
+COPY testdata/ ../testdata/
 COPY webapp/ ./
 RUN VITE_ADDON_PORT=${ADDON_PORT} npm run build
 
@@ -101,7 +103,7 @@ RUN mkdir -p /app/bin /app/static /app/data
 COPY --from=builder /app/photoframe-server /app/photoframe-server
 
 # Copy Frontend Build
-COPY --from=frontend-builder /app/dist /app/static
+COPY --from=frontend-builder /app/webapp/dist /app/static
 
 # Copy Migrations
 COPY backend/db/migrations /app/db/migrations

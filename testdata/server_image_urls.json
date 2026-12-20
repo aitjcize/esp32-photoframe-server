@@ -1,0 +1,203 @@
+{
+  "comment": "Which image URLs are this server's: shared by the backend (serverImageURL) and the web UI (isServerImageUrl). base is the configured device-facing base URL; host is the host the dashboard was opened at.",
+  "cases": [
+    {
+      "url": "http://ha.lan:9607/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": true
+    },
+    {
+      "url": " https://ha.lan/image/immich ",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": true
+    },
+    {
+      "url": "http://HA.lan:9607/image",
+      "base": "",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://other.example/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://other.example/image/immich",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan.other.example/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image/a/b",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image/a%2Fb",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image/",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image?x=1",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image#top",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/images",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://user@ha.lan:9607/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://user:pw@ha.lan:9607/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "ftp://ha.lan/image",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/photo.jpg",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "not a url",
+      "base": "",
+      "host": "ha.lan:8123",
+      "want": false
+    },
+    {
+      "url": "https://frames.example:8443/pf/image/immich",
+      "base": "https://frames.example:8443/pf/",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://frames.example:8443/pf/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://FRAMES.example:8443/pf/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://frames.example:8443/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "https://frames.example:8443/pfx/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "http://frames.example:8443/pf/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "https://frames.example/pf/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "https://frames.example:8443/pf/image?x=1",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "http://ha.lan:9607/image",
+      "base": "https://frames.example:8443/pf",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "http://frames.example:9607/image",
+      "base": "http://frames.example:9607",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://frames.example:443/image",
+      "base": "https://frames.example",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://frames.example/image",
+      "base": "https://frames.example:443",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "http://frames.example:80/image/immich",
+      "base": "http://frames.example",
+      "host": "ha.lan",
+      "want": true
+    },
+    {
+      "url": "https://frames.example:80/image",
+      "base": "https://frames.example",
+      "host": "ha.lan",
+      "want": false
+    },
+    {
+      "url": "http://frames.example:443/image",
+      "base": "http://frames.example",
+      "host": "ha.lan",
+      "want": false
+    }
+  ]
+}

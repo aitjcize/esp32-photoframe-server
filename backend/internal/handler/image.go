@@ -13,10 +13,12 @@ import (
 	_ "image/jpeg"
 
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
@@ -49,6 +51,13 @@ type ImageHandlerDeps struct {
 }
 
 type ImageHandler struct {
+	// When each frame was last asked to stay up for a pull of its schedules
+	// that hasn't succeeded since (see mayPull)
+	pullsMu sync.Mutex
+	pulls   map[uint]time.Time
+	// One direct config push at a time per frame (see pushIfCurrent)
+	pushLocks sync.Map
+
 	settings    *service.SettingsService
 	renderer    *service.RendererService
 	processor   *service.ProcessorService
@@ -142,9 +151,14 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// A device with no source set gets a 400 until it's configured server-side.
 	source := ""
 	if deviceFound {
+		// The schedule in force may draw from its own source (this request only)
+		service.ApplyScheduleBinding(h.db, &device, c.Request().Header.Get("X-Rotation-Schedule"))
 		source = device.Source
 	}
 	if source == "" {
+		if deviceFound {
+			h.pushWithoutImage(c, device)
+		}
 		return respondError(c, http.StatusBadRequest,
 			"no image source configured for this device — set the device's Image Source in the server")
 	}
@@ -293,6 +307,9 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// (gallery, immich, synology, google_photos, url_proxy) — flow through
 	// the unified imagesource.Registry.
 	if !h.sources.Has(source) {
+		if deviceFound {
+			h.pushWithoutImage(c, device)
+		}
 		return respondError(c, http.StatusNotFound, "invalid source")
 	}
 	var devicePtr *model.Device
@@ -310,6 +327,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		ExcludeIDs:   excludeIDs,
 	})
 	if err != nil {
+		// No picture to carry an edit the frame lacks, which may be what
+		// moves it off this pool
+		if deviceFound {
+			h.pushWithoutImage(c, device)
+		}
 		if strings.Contains(err.Error(), "invalid source filter") {
 			return respondError(c, http.StatusNotFound, "invalid source")
 		}
@@ -349,7 +371,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	// 1.6. Record History
 	if deviceFound && len(servedImageIDs) > 0 {
-		go service.RecordServedWithCursor(h.db, device.ID, servedImageIDs, sourceResp.CursorID)
+		go service.RecordServedWithCursor(h.db, device.ID, device.ScheduleID, servedImageIDs, sourceResp.CursorID)
 	}
 
 	// 2. Render layout (photo + overlay + calendar)
@@ -525,6 +547,9 @@ func (h *ImageHandler) SyncDeviceConfig(c echo.Context) error {
 	updates := map[string]interface{}{}
 	if len(req.Config) > 0 {
 		updates["device_config"] = string(req.Config)
+		updates["frame_config"] = string(req.Config)
+		updates["frame_config_version"] = req.ConfigLastUpdated
+		updates["schedule_edit_pending"] = false
 	}
 	if len(req.ProcessingSettings) > 0 {
 		updates["device_processing_settings"] = string(req.ProcessingSettings)
@@ -536,8 +561,11 @@ func (h *ImageHandler) SyncDeviceConfig(c echo.Context) error {
 		updates["config_last_updated"] = req.ConfigLastUpdated
 	}
 
+	// The frame's config replaced any edit pending, and its schedules
 	if len(updates) > 0 {
-		h.db.Model(&device).Updates(updates)
+		storeThenPrune(h.db, device.ID, string(req.Config), func(tx *gorm.DB) *gorm.DB {
+			return tx.Model(&device).Updates(updates)
+		})
 	}
 
 	// Return server's config if it's newer
@@ -583,34 +611,11 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 			"http_password cannot be set through the device config; use POST /api/devices/:id/frame-password")
 	}
 
-	// If image_url points to this server, ensure a device token is included
 	if configMap != nil {
-		// Matches the unified bare "/image", the legacy "/image/<source>",
-		// and any "/image?..." query form.
-		if imageURL, ok := configMap["image_url"].(string); ok &&
-			(strings.Contains(imageURL, "/image/") ||
-				strings.HasSuffix(imageURL, "/image") ||
-				strings.Contains(imageURL, "/image?")) {
-			// Generate or reuse a device token
-			if userID, ok := c.Get("user_id").(uint); ok {
-				username, _ := c.Get("username").(string)
-				// Keep the token the frame already holds while it is valid:
-				// a freshly signed one differs on every save, which would
-				// make every save look like a change to the frame's settings.
-				var stored struct {
-					AccessToken string `json:"access_token"`
-				}
-				_ = json.Unmarshal([]byte(device.DeviceConfig), &stored)
-				token, err := stored.AccessToken, error(nil)
-				if !h.auth.IsCurrentDeviceToken(token, userID, device.ID) {
-					token, err = h.auth.GetOrGenerateDeviceToken(userID, username, device.Name, &device.ID)
-				}
-				if err == nil {
-					configMap["access_token"] = token
-					// Re-serialize with token for DB storage
-					req.Config, _ = json.Marshal(configMap)
-				}
-			}
+		// A schedule's fields the edit leaves out keep the frame's values
+		service.FillScheduleFields(configMap, device.DeviceConfig)
+		if h.addDeviceToken(c, device, configMap) || configMap["rotate_schedules"] != nil {
+			req.Config, _ = json.Marshal(configMap)
 		}
 	}
 
@@ -623,7 +628,9 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		subsetOfStored(req.ProcessingSettings, device.DeviceProcessingSettings) &&
 		subsetOfStored(req.ColorPalette, device.DeviceColorPalette)
 	canPush := device.Host != "" && configMap != nil
-	if unchanged && (!device.ConfigUndelivered || !canPush) {
+	// An edit whose schedule never arrived is retried too, though the rest did
+	undelivered := device.ConfigUndelivered || device.ScheduleEditPending
+	if unchanged && (!undelivered || !canPush) {
 		return c.JSON(http.StatusOK, map[string]interface{}{
 			"status":              "updated",
 			"push_result":         "unchanged",
@@ -640,8 +647,9 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		// Pending from the moment it is stored, so an interrupted push
 		// still leaves it to be retried.
 		updates := map[string]interface{}{
-			"config_last_updated": configLastUpdated,
-			"config_undelivered":  true,
+			"config_last_updated":   configLastUpdated,
+			"config_undelivered":    true,
+			"schedule_edit_pending": false,
 		}
 		if len(req.Config) > 0 {
 			updates["device_config"] = string(req.Config)
@@ -655,7 +663,17 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 			updates["device_color_palette"] = string(req.ColorPalette)
 			stored[2] = string(req.ColorPalette)
 		}
-		h.db.Model(&device).Updates(updates)
+		// The frame's schedules serve until the edit reaches it; pruned with
+		// the store, so a save in between isn't pruned against this one
+		_ = h.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Model(&device).Updates(updates).Error; err != nil {
+				return err
+			}
+			if len(req.Config) > 0 {
+				pruneUntilDelivered(tx, device.ID, string(req.Config), device.FrameConfig)
+			}
+			return nil
+		})
 	}
 
 	// Attempt to push directly to the device. Processing settings go FIRST:
@@ -680,9 +698,9 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 	}
 	pushResult := "synced"
 	if canPush {
-		pushResult = h.pushDeviceConfig(device, pushProcessing, pushConfig)
+		pushResult = h.pushDeviceConfig(device, configLastUpdated, stored[0], pushProcessing, pushConfig)
 		if pushResult == "synced" {
-			confirmDelivered(h.db, device.ID, device.Host, configLastUpdated, stored)
+			confirmDelivered(h.db, device.ID, device.Host, configLastUpdated, stored, 0)
 		}
 	}
 
@@ -698,28 +716,62 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 // "auth_required" when the frame refused the stored password: the edit still
 // reaches the frame with its next image fetch (that channel is the frame's
 // own, not password-gated), but the webapp should ask for the password.
-func (h *ImageHandler) pushDeviceConfig(device model.Device, processingSettings json.RawMessage, configMap map[string]interface{}) string {
-	// Holds the stored password in place until the push is done, so a
-	// concurrent frame password change cannot slip in between.
-	// At the host loaded with the edit: if it was changed meanwhile, the
-	// deferred sync delivers the edit to whichever frame is this device.
-	client, release, err := service.FrameClientAt(h.db, device.ID, device.Host)
+func (h *ImageHandler) pushDeviceConfig(device model.Device, version int64, storedConfig string,
+	processingSettings json.RawMessage, configMap map[string]interface{}) string {
+	err := h.pushIfCurrent(device, version, storedConfig, func(client *photoframe.Client) error {
+		if len(processingSettings) > 0 {
+			if err := client.PushProcessingSettings(processingSettings); err != nil {
+				return err
+			}
+		}
+		return client.PushConfig(service.ConfigForFrame(configMap))
+	})
 	if err != nil {
 		log.Printf("Could not push config to device %d: %v (will sync on next image fetch)", device.ID, err)
-		return "offline"
-	}
-	defer release()
-	if len(processingSettings) > 0 {
-		if err := client.PushProcessingSettings(processingSettings); err != nil {
-			log.Printf("Could not push processing settings to device %s: %v (will sync on next image fetch)", device.Host, err)
-			return configPushFailure(err)
-		}
-	}
-	if err := client.PushConfig(configMap); err != nil {
-		log.Printf("Could not push config to device %s: %v (will sync on next image fetch)", device.Host, err)
 		return configPushFailure(err)
 	}
 	return "synced"
+}
+
+// pushStored pushes the stored processing settings, then cfg: the config
+// push advances the frame's version, so it goes last.
+func pushStored(client *photoframe.Client, device model.Device, cfg map[string]interface{}) error {
+	if p := strings.TrimSpace(device.DeviceProcessingSettings); p != "" && p != "{}" {
+		if err := client.PushProcessingSettings(json.RawMessage(p)); err != nil {
+			return err
+		}
+	}
+	return client.PushConfig(service.ConfigForFrame(cfg))
+}
+
+// errSuperseded: the config to push is no longer the stored one.
+var errSuperseded = errors.New("a newer config was saved meanwhile")
+
+// pushIfCurrent runs push against the frame while config at version is still
+// the stored config, one push per frame at a time, so an older push can't
+// land after a newer one. The frame client is taken at the device's host as
+// loaded: if it changed meanwhile, the deferred sync delivers the edit.
+func (h *ImageHandler) pushIfCurrent(device model.Device, version int64, config string,
+	push func(*photoframe.Client) error) error {
+	l, _ := h.pushLocks.LoadOrStore(device.ID, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	var n int64
+	if err := h.db.Model(&model.Device{}).
+		Where("id = ? AND config_last_updated = ? AND device_config = ?", device.ID, version, config).
+		Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return errSuperseded
+	}
+	client, release, err := service.FrameClientAt(h.db, device.ID, device.Host)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return push(client)
 }
 
 // configPushFailure is the push_result for a failed direct push.
@@ -735,12 +787,47 @@ func configPushFailure(err error) string {
 // was found to hold: the stored version, the three stored copies, and the
 // host it answered at. A save or host change stored meanwhile, even within
 // the same second, keeps its own pending flag.
-func confirmDelivered(db *gorm.DB, id uint, host string, version int64, stored [3]string) {
-	db.Model(&model.Device{}).
-		Where("id = ? AND host = ? AND config_last_updated = ? AND device_config = ? AND "+
-			"device_processing_settings = ? AND device_color_palette = ?",
-			id, host, version, stored[0], stored[1], stored[2]).
-		Update("config_undelivered", false)
+// frameTS is the config version the frame reported with it, 0 if unknown.
+func confirmDelivered(db *gorm.DB, id uint, host string, version int64, stored [3]string, frameTS int64) {
+	updates := map[string]interface{}{"config_undelivered": false}
+	// What the frame now holds, unless the schedule stayed out
+	if service.HasSchedules(stored[0]) {
+		updates["frame_config"] = stored[0]
+		updates["frame_config_version"] = frameTS
+		// Its schedules arrived along
+		updates["schedule_edit_pending"] = false
+	}
+	// The frame runs the stored schedules now; the bindings of its old ones go
+	prune := ""
+	if updates["frame_config"] != nil {
+		prune = stored[0]
+	}
+	storeThenPrune(db, id, prune, func(tx *gorm.DB) *gorm.DB {
+		return tx.Model(&model.Device{}).
+			Where("id = ? AND host = ? AND config_last_updated = ? AND device_config = ? AND "+
+				"device_processing_settings = ? AND device_color_palette = ?",
+				id, host, version, stored[0], stored[1], stored[2]).
+			Updates(updates)
+	})
+}
+
+// storeThenPrune runs update and, if it changed the row, prunes for
+// configRaw ("" for no pruning) in the same transaction, so a save stored
+// in between isn't pruned against the older config.
+func storeThenPrune(db *gorm.DB, deviceID uint, configRaw string, update func(tx *gorm.DB) *gorm.DB) (int64, error) {
+	var rows int64
+	err := db.Transaction(func(tx *gorm.DB) error {
+		res := update(tx)
+		if res.Error != nil {
+			return res.Error
+		}
+		rows = res.RowsAffected
+		if rows > 0 && configRaw != "" {
+			pruneForFrame(tx, deviceID, configRaw)
+		}
+		return nil
+	})
+	return rows, err
 }
 
 // subsetOfStored reports whether every field of an edited settings object
@@ -816,6 +903,12 @@ func (h *ImageHandler) GetDeviceConfig(c echo.Context) error {
 
 	if device.DeviceConfig != "" && device.DeviceConfig != "{}" {
 		resp["config"] = json.RawMessage(device.DeviceConfig)
+		// The dashboard may be at another address than the frame uses
+		if userID, ok := c.Get("user_id").(uint); ok {
+			resp["server_urls"] = service.ServerScheduleURLs(device.DeviceConfig, func(t string) bool {
+				return h.auth.IsCurrentDeviceToken(t, userID, device.ID)
+			})
+		}
 	}
 	if device.DeviceProcessingSettings != "" && device.DeviceProcessingSettings != "{}" {
 		resp["processing_settings"] = json.RawMessage(device.DeviceProcessingSettings)
@@ -828,12 +921,37 @@ func (h *ImageHandler) GetDeviceConfig(c echo.Context) error {
 }
 
 // buildConfigPayload builds the X-Config-Payload JSON from device's stored config.
-// Returns empty string if there's nothing to send.
-func buildConfigPayload(device *model.Device) string {
+// Returns empty string if there's nothing to send. For a format-2 frame the
+// schedules carry only what differs from the frame's, and no rotate_cron.
+// frameTS is the config version the frame reported: only a snapshot of that
+// version can show what it already has.
+func buildConfigPayload(device *model.Device, withoutSchedule, format2 bool, frameTS int64) string {
 	payload := map[string]json.RawMessage{}
 
 	if device.DeviceConfig != "" && device.DeviceConfig != "{}" {
-		payload["config"] = json.RawMessage(device.DeviceConfig)
+		var cfg map[string]interface{}
+		if err := json.Unmarshal([]byte(device.DeviceConfig), &cfg); err != nil {
+			return ""
+		}
+		if withoutSchedule {
+			cfg = service.WithoutSchedule(cfg)
+		} else {
+			cfg = service.ConfigForFrame(cfg)
+			if list, ok := cfg["rotate_schedules"].([]interface{}); ok && format2 {
+				delete(cfg, "rotate_cron")
+				if changes, changed := service.ScheduleChanges(list, device.FrameConfig,
+					device.FrameConfigVersion > 0 && device.FrameConfigVersion == frameTS); changed {
+					cfg["rotate_schedules"] = changes
+				} else {
+					delete(cfg, "rotate_schedules")
+				}
+			}
+		}
+		raw, err := json.Marshal(cfg)
+		if err != nil {
+			return ""
+		}
+		payload["config"] = raw
 	}
 	if device.DeviceProcessingSettings != "" && device.DeviceProcessingSettings != "{}" {
 		payload["processing_settings"] = json.RawMessage(device.DeviceProcessingSettings)
@@ -924,28 +1042,86 @@ func (h *ImageHandler) applyConfigSync(c echo.Context, device *model.Device, dev
 		}
 	}
 
+	serverNewer := device.ConfigLastUpdated > 0 && device.ConfigLastUpdated > deviceConfigTS
+
+	// Firmware with rotate_schedules while the stored config has none: the
+	// stored schedule is in a form it refuses from here.
+	format, _ := strconv.Atoi(c.Request().Header.Get("X-Config-Format"))
+	if format >= service.ScheduleConfigFormat && !service.HasSchedules(device.DeviceConfig) {
+		// The edit's schedule waits for a pull whatever the frame's timestamp
+		// says once the rest of it was sent, which advances that timestamp
+		keepEdit := serverNewer || device.ScheduleEditPending
+		if serverNewer {
+			if !device.ScheduleEditPending {
+				h.db.Model(&model.Device{}).
+					Where("id = ? AND config_last_updated = ? AND device_config = ?",
+						device.ID, device.ConfigLastUpdated, device.DeviceConfig).
+					Update("schedule_edit_pending", true)
+			}
+			// Everything but the schedule, which only a pull can move over
+			if payload := buildConfigPayload(device, true, true, deviceConfigTS); len(payload) > maxConfigPayload {
+				log.Printf("Config sync: device %d: config payload of %d bytes is over the frame's %d, not sent",
+					device.ID, len(payload), maxConfigPayload)
+			} else if payload != "" {
+				c.Response().Header().Set("X-Config-Payload", payload)
+			}
+		} else if device.ConfigUndelivered && deviceConfigTS > 0 {
+			// It has what was sent; the stored schedule stays as it is
+			log.Printf("Config sync: device %d has the config but for its schedule, kept in the older form", device.ID)
+			confirmDelivered(h.db, device.ID, device.Host, device.ConfigLastUpdated,
+				[3]string{device.DeviceConfig, device.DeviceProcessingSettings, device.DeviceColorPalette}, deviceConfigTS)
+		}
+		if device.Host != "" && h.mayPull(device.ID) {
+			c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
+			h.pullDeviceConfigAsync(*device, deviceConfigTS, keepEdit)
+		}
+		return
+	}
+
+	// A schedule edit too large for the payload waits to be pushed, over
+	// whatever the frame's timestamp says
+	format2 := format >= service.ScheduleConfigFormat
+	pending := format2 && device.ScheduleEditPending
+
 	// Device has edits we haven't captured: ask it to stay up and pull them.
-	if deviceConfigTS > device.ConfigLastUpdated {
+	if deviceConfigTS > device.ConfigLastUpdated && !pending {
 		if device.Host == "" {
 			return // remote device we can't reach back to
 		}
 		c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
-		h.pullDeviceConfigAsync(*device, deviceConfigTS)
+		h.pullDeviceConfigAsync(*device, deviceConfigTS, false)
 		return
 	}
 
 	// Server has newer config: push it down. (Nothing to push if we've never
 	// recorded a server-side edit, or the device is already current.)
-	if device.ConfigLastUpdated <= 0 || device.ConfigLastUpdated <= deviceConfigTS {
+	if !pending && (device.ConfigLastUpdated <= 0 || device.ConfigLastUpdated <= deviceConfigTS) {
 		if device.ConfigUndelivered && deviceConfigTS > 0 {
 			// The frame reports the stored settings: they reached it after
 			// all. Unless an edit stored meanwhile is newer than what it has.
 			confirmDelivered(h.db, device.ID, device.Host, device.ConfigLastUpdated,
-				[3]string{device.DeviceConfig, device.DeviceProcessingSettings, device.DeviceColorPalette})
+				[3]string{device.DeviceConfig, device.DeviceProcessingSettings, device.DeviceColorPalette}, deviceConfigTS)
 		}
 		return
 	}
-	payload := buildConfigPayload(device)
+	payload := buildConfigPayload(device, false, format2, deviceConfigTS)
+	if format2 && len(payload) > maxConfigPayload {
+		// The rest now; the schedules stay pending, pushed directly
+		log.Printf("Config sync: device %d: config payload of %d bytes is over the frame's %d; "+
+			"sending it without rotate_schedules", device.ID, len(payload), maxConfigPayload)
+		h.setScheduleEditPending(device, true)
+		if payload = buildConfigPayload(device, true, true, deviceConfigTS); len(payload) > maxConfigPayload {
+			log.Printf("Config sync: device %d: config payload still %d bytes without its schedules, not sent",
+				device.ID, len(payload))
+			payload = ""
+		}
+		if device.Host != "" && h.mayPull(device.ID) {
+			c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
+			h.pushConfigAsync(*device)
+		}
+	} else if pending {
+		h.setScheduleEditPending(device, false)
+	}
 	if payload == "" {
 		return
 	}
@@ -954,11 +1130,81 @@ func (h *ImageHandler) applyConfigSync(c echo.Context, device *model.Device, dev
 		device.ConfigLastUpdated, deviceConfigTS)
 }
 
+// maxConfigPayload is the largest X-Config-Payload value a format-2 frame
+// takes: its HTTP header receive buffer.
+const maxConfigPayload = 8191
+
+// setScheduleEditPending flags the stored edit's schedule as not delivered
+// (or delivered), unless another edit was stored meanwhile.
+func (h *ImageHandler) setScheduleEditPending(device *model.Device, pending bool) {
+	if device.ScheduleEditPending == pending {
+		return
+	}
+	h.db.Model(&model.Device{}).
+		Where("id = ? AND config_last_updated = ? AND device_config = ?",
+			device.ID, device.ConfigLastUpdated, device.DeviceConfig).
+		Update("schedule_edit_pending", pending)
+}
+
+// pushWithoutImage delivers a stored edit the frame lacks when there is no
+// picture to carry it, such as one moving the frame off a source removed
+// meanwhile: the frame stays up for a direct push, even after a refusal.
+func (h *ImageHandler) pushWithoutImage(c echo.Context, device model.Device) {
+	ts, _ := strconv.ParseInt(c.Request().Header.Get("X-Config-Last-Updated"), 10, 64)
+	format, _ := strconv.Atoi(c.Request().Header.Get("X-Config-Format"))
+	newer := device.ConfigLastUpdated > ts || device.ScheduleEditPending
+	// An edit in the older form waits for a pull to be moved over first
+	movable := format < service.ScheduleConfigFormat || service.HasSchedules(device.DeviceConfig)
+	if !newer || !movable || device.Host == "" || !h.mayPull(device.ID) {
+		return
+	}
+	c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
+	h.pushConfigAsync(device)
+}
+
+// pushConfigAsync pushes the stored config straight to a frame that stays
+// up after this fetch, for a schedule edit too large for the payload.
+func (h *ImageHandler) pushConfigAsync(device model.Device) {
+	var cfg map[string]interface{}
+	if json.Unmarshal([]byte(device.DeviceConfig), &cfg) != nil {
+		return
+	}
+	stored := [3]string{device.DeviceConfig, device.DeviceProcessingSettings, device.DeviceColorPalette}
+	go func() {
+		deadline := time.Now().Add(postRotateWaitSec * time.Second)
+		for {
+			err := h.pushIfCurrent(device, device.ConfigLastUpdated, device.DeviceConfig,
+				func(client *photoframe.Client) error { return pushStored(client, device, cfg) })
+			if errors.Is(err, errSuperseded) {
+				log.Printf("Config sync: device %d was saved meanwhile; not pushing the older config", device.ID)
+				return
+			}
+			if err == nil {
+				h.db.Model(&model.Device{}).
+					Where("id = ? AND config_last_updated = ? AND device_config = ?",
+						device.ID, device.ConfigLastUpdated, device.DeviceConfig).
+					Update("schedule_edit_pending", false)
+				confirmDelivered(h.db, device.ID, device.Host, device.ConfigLastUpdated, stored, 0)
+				h.pullDone(device.ID)
+				log.Printf("Config sync: pushed device %d its schedules", device.ID)
+				return
+			}
+			if service.IsFrameAuthError(err) || time.Now().After(deadline) {
+				log.Printf("Config sync: could not push device %d its schedules: %v", device.ID, err)
+				return
+			}
+			time.Sleep(2 * time.Second)
+		}
+	}()
+}
+
 // pullDeviceConfigAsync fetches the device's current config in the background and
 // stores it, catching the server up when config was changed on the device. The
 // device keeps its HTTP server up for postRotateWaitSec after rotating (it saw
 // X-Post-Rotate-Wait-Sec), so we retry within that window until it answers.
-func (h *ImageHandler) pullDeviceConfigAsync(device model.Device, deviceTS int64) {
+// With keepEdit, the stored config is an edit the frame hasn't had: it stays,
+// moved onto the frame's rotate_schedules, and is pushed (migrateEdit).
+func (h *ImageHandler) pullDeviceConfigAsync(device model.Device, deviceTS int64, keepEdit bool) {
 	if device.Host == "" {
 		return
 	}
@@ -974,10 +1220,17 @@ func (h *ImageHandler) pullDeviceConfigAsync(device model.Device, deviceTS int64
 				return
 			}
 			configRaw, err := client.FetchConfig()
+			if err == nil && keepEdit {
+				release()
+				h.migrateEdit(device, configRaw, deviceTS)
+				return
+			}
 			if err == nil {
 				updates := map[string]interface{}{
-					"device_config":       configRaw,
-					"config_last_updated": deviceTS,
+					"device_config":        configRaw,
+					"frame_config":         configRaw,
+					"frame_config_version": deviceTS,
+					"config_last_updated":  deviceTS,
 				}
 				proc, perr := client.FetchProcessingSettings()
 				if perr == nil {
@@ -998,10 +1251,21 @@ func (h *ImageHandler) pullDeviceConfigAsync(device model.Device, deviceTS int64
 				if json.Unmarshal([]byte(configRaw), &parsed) == nil && parsed.DisplayOrientation != "" {
 					updates["orientation"] = parsed.DisplayOrientation
 				}
-				if uerr := h.db.Model(&model.Device{}).Where("id = ?", device.ID).Updates(updates).Error; uerr != nil {
-					log.Printf("Config sync: failed to store pulled config for device %d: %v", device.ID, uerr)
-				} else {
+				// Not over a save made while this pull waited for the frame
+				rows, serr := storeThenPrune(h.db, device.ID, configRaw, func(tx *gorm.DB) *gorm.DB {
+					return tx.Model(&model.Device{}).
+						Where("id = ? AND config_last_updated = ? AND device_config = ?",
+							device.ID, device.ConfigLastUpdated, device.DeviceConfig).
+						Updates(updates)
+				})
+				switch {
+				case serr != nil:
+					log.Printf("Config sync: failed to store pulled config for device %d: %v", device.ID, serr)
+				case rows == 0:
+					log.Printf("Config sync: device %d was saved meanwhile; not storing its pulled config", device.ID)
+				default:
 					log.Printf("Config sync: pulled newer config from device %s (ts=%d)", device.Host, deviceTS)
+					h.pullDone(device.ID)
 				}
 				return
 			}
@@ -1036,4 +1300,267 @@ func rotate90CW(src image.Image) *image.RGBA {
 		}
 	}
 	return dst
+}
+
+// serverImageURL reports whether raw is an image URL of this server, as
+// "Use this server" builds it: /image or /image/<source> under the configured
+// device-facing base URL, or, without one, on the host the dashboard was
+// opened at (the browser's Origin, or the request's Host).
+func (h *ImageHandler) serverImageURL(c echo.Context, raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	base := ""
+	if h.settings != nil {
+		base, _ = h.settings.Get("device_image_base_url")
+	}
+	if base = strings.TrimRight(strings.TrimSpace(base), "/"); base != "" {
+		b, err := url.Parse(base)
+		if err != nil || !strings.EqualFold(u.Scheme, b.Scheme) || !strings.EqualFold(u.Hostname(), b.Hostname()) ||
+			effectivePort(u) != effectivePort(b) {
+			return false
+		}
+		rest, ok := strings.CutPrefix(u.Path, b.Path)
+		return ok && isImagePath(rest)
+	}
+	if !isImagePath(u.Path) {
+		return false
+	}
+	hosts := []string{hostOnly(c.Request().Host)}
+	if o, err := url.Parse(c.Request().Header.Get("Origin")); err == nil && o.Host != "" {
+		hosts = append(hosts, o.Hostname())
+	}
+	for _, host := range hosts {
+		if host != "" && strings.EqualFold(host, u.Hostname()) {
+			return true
+		}
+	}
+	return false
+}
+
+// effectivePort is the URL's port, the scheme's default when it names none.
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
+}
+
+// isImagePath reports whether path is "/image" or "/image/<source>".
+func isImagePath(path string) bool {
+	if path == "/image" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, "/image/")
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
+
+// hostOnly is the host of a Host header, without its port.
+func hostOnly(hostport string) string {
+	if u, err := url.Parse("//" + hostport); err == nil {
+		return u.Hostname()
+	}
+	return ""
+}
+
+// addDeviceToken gives the URLs of an edit that point at this server the
+// frame's device token: each such schedule (managed by this server, so it
+// can keep sending settings), or else the legacy image_url. It reports
+// whether it changed the edit.
+func (h *ImageHandler) addDeviceToken(c echo.Context, device model.Device, cfg map[string]interface{}) bool {
+	var targets, others []map[string]interface{}
+	if list, ok := cfg["rotate_schedules"].([]interface{}); ok {
+		for _, item := range list {
+			if s, ok := item.(map[string]interface{}); ok {
+				if u, _ := s["url"].(string); s["source"] == "url" && h.serverImageURL(c, u) {
+					targets = append(targets, s)
+				} else {
+					others = append(others, s)
+				}
+			}
+		}
+	} else if u, ok := cfg["image_url"].(string); ok && h.serverImageURL(c, u) {
+		targets = append(targets, cfg)
+	}
+	userID, ok := c.Get("user_id").(uint)
+	if !ok {
+		return false
+	}
+	// A schedule moved off this server loses its token and management; one
+	// whose URL is as stored, or already serves this frame from here, hasn't
+	// (the dashboard may be at another address than the frames use)
+	stored := service.ScheduleURLs(device.DeviceConfig)
+	known := map[string]bool{}
+	for _, u := range service.ServerScheduleURLs(device.DeviceConfig, func(t string) bool {
+		return h.auth.IsCurrentDeviceToken(t, userID, device.ID)
+	}) {
+		known[u] = true
+	}
+	changed := false
+	for _, s := range others {
+		id, _ := s["id"].(string)
+		u, _ := s["url"].(string)
+		if was, ok := stored[id]; (ok && strings.TrimSpace(u) == was) || known[strings.TrimSpace(u)] {
+			continue
+		}
+		if t, _ := s["access_token"].(string); t != "" && h.auth.IsCurrentDeviceToken(t, userID, device.ID) {
+			s["access_token"] = ""
+			s["manage_config"] = false
+			changed = true
+		}
+	}
+	if len(targets) == 0 {
+		return changed
+	}
+	username, _ := c.Get("username").(string)
+	// Keep the token the frame already holds while it is valid: a freshly
+	// signed one differs on every save, which would make every save look like
+	// a change to the frame's settings.
+	token := ""
+	for _, t := range storedTokens(device.DeviceConfig) {
+		if h.auth.IsCurrentDeviceToken(t, userID, device.ID) {
+			token = t
+			break
+		}
+	}
+	if token == "" {
+		var err error
+		if token, err = h.auth.GetOrGenerateDeviceToken(userID, username, device.Name, &device.ID); err != nil {
+			return changed
+		}
+	}
+	for _, t := range targets {
+		t["access_token"] = token
+		if _, legacy := t["image_url"]; !legacy {
+			t["manage_config"] = true
+		}
+	}
+	return true
+}
+
+// storedTokens are the access tokens of a stored config: its schedules' and
+// the legacy device-wide one.
+func storedTokens(configRaw string) []string {
+	var cfg struct {
+		AccessToken string `json:"access_token"`
+		Schedules   []struct {
+			AccessToken string `json:"access_token"`
+		} `json:"rotate_schedules"`
+	}
+	_ = json.Unmarshal([]byte(configRaw), &cfg)
+	var out []string
+	for _, s := range cfg.Schedules {
+		if s.AccessToken != "" {
+			out = append(out, s.AccessToken)
+		}
+	}
+	if cfg.AccessToken != "" {
+		out = append(out, cfg.AccessToken)
+	}
+	return out
+}
+
+// pruneScheduleBindings drops the bindings of schedules the stored config no
+// longer has; a failure only leaves them inert.
+func pruneScheduleBindings(db *gorm.DB, deviceID uint, configRaw string, alsoKeep ...string) {
+	if err := service.PruneScheduleBindings(db, deviceID, configRaw, alsoKeep...); err != nil {
+		log.Printf("device %d: pruning schedule bindings: %v", deviceID, err)
+	}
+}
+
+// pruneUntilDelivered prunes for a stored config the frame hasn't had yet:
+// what the frame's last known config serves stays, and with none known,
+// everything stays. confirmDelivered prunes the rest.
+func pruneUntilDelivered(db *gorm.DB, deviceID uint, configRaw, frameConfig string) {
+	if service.HasSchedules(frameConfig) {
+		pruneScheduleBindings(db, deviceID, configRaw, frameConfig)
+	}
+}
+
+// pruneForFrame prunes for the config the frame runs, its own source too.
+func pruneForFrame(db *gorm.DB, deviceID uint, configRaw string) {
+	if err := service.PruneForFrameConfig(db, deviceID, configRaw); err != nil {
+		log.Printf("device %d: pruning schedule bindings: %v", deviceID, err)
+	}
+}
+
+// migrateEdit moves a stored edit in the older schedule form onto the
+// frame's rotate_schedules, stores it and pushes it to the frame, which is
+// awake to be pulled from.
+func (h *ImageHandler) migrateEdit(device model.Device, frameConfig string, frameTS int64) {
+	migrated, err := service.MigrateConfig(device.DeviceConfig, frameConfig, service.NewScheduleID)
+	if err != nil {
+		log.Printf("Config sync: device %d: migrating the stored config: %v", device.ID, err)
+		return
+	}
+	// A version of its own, newer than the frame's, so a failed push below
+	// is sent with its next fetch
+	version := max(time.Now().Unix(), device.ConfigLastUpdated+1, frameTS+1)
+	// Only onto the edit it was made from: a save meanwhile is newer. Pruned
+	// with the store, so a save in between isn't pruned against it
+	var rows int64
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.Device{}).
+			Where("id = ? AND config_last_updated = ? AND device_config = ?",
+				device.ID, device.ConfigLastUpdated, device.DeviceConfig).
+			Updates(map[string]interface{}{"device_config": migrated, "config_last_updated": version,
+				"config_undelivered": true, "schedule_edit_pending": false, "frame_config": frameConfig,
+				"frame_config_version": frameTS})
+		if res.Error != nil {
+			return res.Error
+		}
+		if rows = res.RowsAffected; rows > 0 {
+			pruneUntilDelivered(tx, device.ID, migrated, frameConfig)
+		}
+		return nil
+	})
+	if err != nil || rows == 0 {
+		return
+	}
+	h.pullDone(device.ID)
+	var cfg map[string]interface{}
+	if json.Unmarshal([]byte(migrated), &cfg) != nil {
+		return
+	}
+	stored := [3]string{migrated, device.DeviceProcessingSettings, device.DeviceColorPalette}
+	err = h.pushIfCurrent(device, version, migrated, func(client *photoframe.Client) error {
+		return pushStored(client, device, cfg)
+	})
+	if err != nil {
+		log.Printf("Config sync: device %d: pushing the migrated config: %v", device.ID, err)
+		return
+	}
+	confirmDelivered(h.db, device.ID, device.Host, version, stored, 0)
+	log.Printf("Config sync: moved device %d's schedule onto rotate_schedules", device.ID)
+}
+
+// pullRetry is how long a frame whose schedules could not be pulled is left
+// alone before it is kept awake for another try.
+const pullRetry = 3 * time.Hour
+
+// mayPull says whether to keep the frame awake for a pull of its schedules:
+// not again within pullRetry of a try that hasn't succeeded.
+func (h *ImageHandler) mayPull(deviceID uint) bool {
+	h.pullsMu.Lock()
+	defer h.pullsMu.Unlock()
+	if at, ok := h.pulls[deviceID]; ok && time.Since(at) < pullRetry {
+		return false
+	}
+	if h.pulls == nil {
+		h.pulls = map[uint]time.Time{}
+	}
+	h.pulls[deviceID] = time.Now()
+	return true
+}
+
+// pullDone forgets a frame's pull tries once its config was stored.
+func (h *ImageHandler) pullDone(deviceID uint) {
+	h.pullsMu.Lock()
+	delete(h.pulls, deviceID)
+	h.pullsMu.Unlock()
 }

@@ -67,7 +67,7 @@ func serveFrom(t *testing.T, db *gorm.DB, dev *model.Device, source, orientation
 	}
 	resp, err := RunDBPhotoFlow(req, db, pick, stubLoader)
 	require.NoError(t, err)
-	require.NoError(t, RecordServed(db, dev.ID, resp.ImageIDs))
+	require.NoError(t, RecordServed(db, dev.ID, dev.ScheduleID, resp.ImageIDs))
 	return resp.ImageIDs
 }
 
@@ -228,7 +228,7 @@ func TestDateOrder_Collage(t *testing.T) {
 		}
 		resp, err := RunDBPhotoFlow(req, db, pick, portraitLoader)
 		require.NoError(t, err)
-		require.NoError(t, RecordServed(db, dev.ID, resp.ImageIDs))
+		require.NoError(t, RecordServed(db, dev.ID, "", resp.ImageIDs))
 		return resp.ImageIDs
 	}
 	assert.Equal(t, []uint{p1.ID, p2.ID}, collage())
@@ -259,7 +259,7 @@ func TestDateOrder_CollageKeepsTheSkippedPhotos(t *testing.T) {
 		}
 		resp, err := RunDBPhotoFlow(req, db, pick, shaped)
 		require.NoError(t, err)
-		require.NoError(t, RecordServedWithCursor(db, dev.ID, resp.ImageIDs, resp.CursorID))
+		require.NoError(t, RecordServedWithCursor(db, dev.ID, "", resp.ImageIDs, resp.CursorID))
 		return resp.ImageIDs
 	}
 	assert.Equal(t, []uint{a.ID, c.ID}, rotate())
@@ -275,7 +275,7 @@ func TestRecordServed_PrunesHistoryNotTheRound(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		img := mkTakenImage(t, db, string(rune('A'+i)), "landscape", nil)
 		ids = append(ids, img.ID)
-		require.NoError(t, RecordServed(db, dev.ID, []uint{img.ID}))
+		require.NoError(t, RecordServed(db, dev.ID, "", []uint{img.ID}))
 	}
 	var history, round int64
 	db.Model(&model.DeviceHistory{}).Where("device_id = ?", dev.ID).Count(&history)
@@ -283,7 +283,7 @@ func TestRecordServed_PrunesHistoryNotTheRound(t *testing.T) {
 	assert.EqualValues(t, historyKept+1, history)
 	assert.EqualValues(t, 60, round)
 	// Served again: one round row per photo
-	require.NoError(t, RecordServed(db, dev.ID, ids[:1]))
+	require.NoError(t, RecordServed(db, dev.ID, "", ids[:1]))
 	db.Model(&model.DeviceRoundImage{}).Where("device_id = ?", dev.ID).Count(&round)
 	assert.EqualValues(t, 60, round)
 }
@@ -345,4 +345,27 @@ func TestDateOrder_ContinuesAfterOtherSources(t *testing.T) {
 		serveFrom(t, db, dev, model.SourceImmich, "")
 	}
 	assert.Equal(t, []uint{dated[2]}, serveFrom(t, db, dev, model.SourceGallery, ""))
+}
+
+// Date order gets past more broken photos in a row than one request tries,
+// instead of retrying the same ones on every fetch.
+func TestDateOrder_GetsPastBrokenPhotos(t *testing.T) {
+	db := setupRotationDB(t)
+	broken := map[string]bool{}
+	for i, ext := range []string{"b1", "b2", "b3", "b4"} {
+		mkTakenImage(t, db, ext, "landscape", at(fmt.Sprintf("2020-0%d-01T00:00:00Z", i+1)))
+		broken[ext] = true
+	}
+	good := mkTakenImage(t, db, "good", "landscape", at("2021-01-01T00:00:00Z"))
+	dev := mkRotationDevice(t, db, model.RotationOldestFirst)
+	req := &imagesource.Request{Device: dev, Source: model.SourceImmich, Width: 800, Height: 480}
+	pick := func(q PickQuery) (model.Image, error) { return PickDBPhotoForDevice(db, model.SourceImmich, dev, q) }
+
+	var loaded []string
+	_, err := RunDBPhotoFlow(req, db, pick, failingLoader(broken, &loaded))
+	require.ErrorIs(t, err, errBrokenPhoto)
+	resp, err := RunDBPhotoFlow(req, db, pick, failingLoader(broken, &loaded))
+	require.NoError(t, err)
+	assert.Equal(t, []uint{good.ID}, resp.ImageIDs)
+	assert.Equal(t, []string{"b1", "b2", "b3", "b4", "good"}, loaded)
 }

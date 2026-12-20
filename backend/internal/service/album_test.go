@@ -25,7 +25,7 @@ func setupAlbumDB(t *testing.T) *gorm.DB {
 	}
 	if err := db.AutoMigrate(
 		&model.Image{}, &model.Album{},
-		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}, &model.Device{},
+		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.DeviceScheduleAlbumMapping{}, &model.Device{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

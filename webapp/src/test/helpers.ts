@@ -209,7 +209,10 @@ export function inputByLabel(label: string): HTMLInputElement {
 }
 
 // Types into a native input and lets Vue's v-model see it.
-export async function typeInto(input: HTMLInputElement, value: string) {
+export async function typeInto(
+  input: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
   input.value = value;
   input.dispatchEvent(new Event('input', { bubbles: true }));
   await flushPromises();

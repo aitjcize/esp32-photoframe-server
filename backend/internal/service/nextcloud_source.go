@@ -36,7 +36,7 @@ func (s *nextcloudSource) Fetch(req *imagesource.Request) (*imagesource.Response
 		var albumIDs []uint
 		order := model.RotationRandom
 		if dev != nil {
-			albumIDs = DeviceAlbumIDs(s.db, dev.ID, model.SourceNextcloudMemories)
+			albumIDs = SelectedAlbumIDs(s.db, dev, model.SourceNextcloudMemories, nil)
 			order = dev.RotationOrder
 		}
 		pool := s.db.Where("images.connection_id IN ?", signedInNextcloud(s.db))
