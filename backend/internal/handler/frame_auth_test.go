@@ -308,5 +308,5 @@ func TestListDevicesReportsAuthRequired(t *testing.T) {
 
 // pushRow pushes to a device row as UpdateDeviceConfig does with its edit.
 func pushRow(h *ImageHandler, d model.Device, proc json.RawMessage, cfg map[string]interface{}) string {
-	return h.pushDeviceConfig(d, d.ConfigLastUpdated, d.DeviceConfig, proc, nil, cfg)
+	return h.pushDeviceConfig(d, &d.ConfigLastUpdated, storedOf(d), proc, nil, cfg)
 }

@@ -370,6 +370,10 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 // stored row. Unlike UpdateDevice this requires the device to be reachable
 // and returns an error if any of the critical fetches fail.
 func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error) {
+	// Not amid a push to the frame or a pull from it; the row as they left it
+	mu := FrameSyncLock(s.db, id)
+	mu.Lock()
+	defer mu.Unlock()
 	var device model.Device
 	if err := s.db.First(&device, id).Error; err != nil {
 		return nil, errors.New("device not found")

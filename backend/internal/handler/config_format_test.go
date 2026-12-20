@@ -620,10 +620,11 @@ func TestConfigSyncMigratedEditIsNewerThanTheFrame(t *testing.T) {
 
 // A schedule replaced while the frame sleeps keeps its binding until the
 // frame has the edit: a fetch that got it but failed to apply it still names
-// the old schedule, and is still served from it.
+// the old schedule, and is still served from it. (A remote frame, which
+// confirms an edit by reporting its version.)
 func TestScheduleBindingOutlivesAnUndeliveredEdit(t *testing.T) {
 	a := newTestApp(t)
-	d, tok := a.device(model.Device{Width: 40, Height: 24, Host: "127.0.0.1:1",
+	d, tok := a.device(model.Device{Width: 40, Height: 24,
 		DeviceConfig: frameSchedules, FrameConfig: frameSchedules})
 	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, "aaaaaaaa"),
 		map[string]any{"source": model.SourceFractal}).Code)
@@ -742,7 +743,7 @@ func TestConfigSyncDirectPushStopsWhenSuperseded(t *testing.T) {
 func TestServingStateGoesOnlyOnDelivery(t *testing.T) {
 	a := newTestApp(t)
 	frame := `{"rotate_schedules":[{"id":"aaaaaaaa","cron":["0 8 *"],"source":"url","url":"http://example.com:9607/image"}]}`
-	d, tok := a.device(model.Device{Source: model.SourceFractal, Width: 40, Height: 24, Host: "127.0.0.1:1",
+	d, tok := a.device(model.Device{Source: model.SourceFractal, Width: 40, Height: 24,
 		DeviceConfig: frame, FrameConfig: frame})
 	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, "aaaaaaaa"),
 		map[string]any{"source": model.SourceDLA}).Code)

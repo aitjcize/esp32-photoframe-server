@@ -268,6 +268,36 @@ func flatten(s []FrameSchedule) []string {
 	return out
 }
 
+// ScheduleOnto is the frame's config with the stored config's schedule
+// settings in place of its own: rotate_schedules, or in the older form the
+// rules and device-wide source settings (for MigrateConfig to move over).
+func ScheduleOnto(storedRaw, frameRaw string) (string, error) {
+	var stored, frame map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(storedRaw), &stored); err != nil {
+		return "", err
+	}
+	if err := json.Unmarshal([]byte(frameRaw), &frame); err != nil {
+		return "", err
+	}
+	isSchedule := func(k string) bool {
+		_, legacy := LegacySourceKeys[k]
+		return legacy || k == "rotate_schedules" || k == "rotate_cron" || k == "rotate_interval"
+	}
+	out := map[string]json.RawMessage{}
+	for k, v := range frame {
+		if !isSchedule(k) {
+			out[k] = v
+		}
+	}
+	for k, v := range stored {
+		if isSchedule(k) {
+			out[k] = v
+		}
+	}
+	raw, err := json.Marshal(out)
+	return string(raw), err
+}
+
 // MigrateConfig moves a stored config in the older form onto the frame's
 // rotate_schedules: the frame's schedules, or, when the stored config edits
 // the rules, those rules as schedules; the stored device-wide source

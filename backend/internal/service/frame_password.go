@@ -28,6 +28,21 @@ import (
 // 401 lands on the new one.
 var frameCredLocks sync.Map // uint -> *sync.RWMutex
 
+// frameSyncLocks are FrameSyncLock's, by database and device.
+var frameSyncLocks sync.Map
+
+type frameSyncKey struct {
+	db *gorm.DB
+	id uint
+}
+
+// FrameSyncLock is held while settings go to a frame or are read from it to
+// be stored (a push, a pull, a refresh), so none sees another half done.
+func FrameSyncLock(db *gorm.DB, id uint) *sync.Mutex {
+	l, _ := frameSyncLocks.LoadOrStore(frameSyncKey{db, id}, &sync.Mutex{})
+	return l.(*sync.Mutex)
+}
+
 func frameCredLock(id uint) *sync.RWMutex {
 	l, _ := frameCredLocks.LoadOrStore(id, &sync.RWMutex{})
 	return l.(*sync.RWMutex)

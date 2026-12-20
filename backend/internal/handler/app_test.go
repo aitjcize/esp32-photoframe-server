@@ -41,6 +41,7 @@ type testApp struct {
 	auth     *service.AuthService
 	settings *service.SettingsService
 	conns    *service.ConnectionManager
+	images   *ImageHandler
 	dataDir  string
 	// token is the admin's login session.
 	token string
@@ -101,6 +102,11 @@ func newTestApp(t *testing.T) *testApp {
 	})
 	telegram := service.NewTelegramService(database, dataDir, settings, devices)
 
+	images := NewImageHandler(ImageHandlerDeps{
+		Settings: settings, Renderer: renderer, Processor: processor,
+		Connections: conns, Sources: sources, Weather: weatherClient,
+		Auth: auth, DB: database, DataDir: dataDir,
+	})
 	e := echo.New()
 	RegisterRoutes(e, auth, Routes{
 		Settings:    NewHandler(settings, telegram),
@@ -109,14 +115,11 @@ func newTestApp(t *testing.T) *testApp {
 		Connections: NewConnectionsHandler(conns),
 		Google:      NewGoogleHandler(conns),
 		Gallery:     NewGalleryHandler(database, conns, dataDir),
-		Images: NewImageHandler(ImageHandlerDeps{
-			Settings: settings, Renderer: renderer, Processor: processor,
-			Connections: conns, Sources: sources, Weather: weatherClient,
-			Auth: auth, DB: database, DataDir: dataDir,
-		}),
+		Images:      images,
 	})
 
-	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, dataDir: dataDir}
+	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images,
+		dataDir: dataDir}
 	rec := a.request(http.MethodPost, "/api/auth/register", map[string]string{"username": "admin", "password": "pw"}, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	a.token = decodeJSON[map[string]string](t, rec)["token"]

@@ -179,9 +179,10 @@ func TestUpdateDeviceConfigRetriesUndeliveredSettings(t *testing.T) {
 	assert.Equal(t, int32(2), pushes.Load())
 }
 
-// A frame that reports the stored settings' timestamp has them, so a later
-// unchanged save need not push them again.
-func TestApplyConfigSyncMarksSettingsDelivered(t *testing.T) {
+// A frame stamped in the very second of an undelivered edit may have been
+// stamped by part of a failed push (each request stamps it), not by the edit:
+// it is sent the edit again, which stays pending.
+func TestApplyConfigSyncResendsOnASameSecondStamp(t *testing.T) {
 	var fail atomic.Bool
 	var pushes atomic.Int32
 	srv := countingFrame(&fail, &pushes)
@@ -196,12 +197,11 @@ func TestApplyConfigSyncMarksSettingsDelivered(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Header.Set("X-Config-Last-Updated", "100")
-	c := echo.New().NewContext(req, httptest.NewRecorder())
-	h.applyConfigSync(c, &d, true)
+	rec := httptest.NewRecorder()
+	h.applyConfigSync(echo.New().NewContext(req, rec), &d, true)
 
-	assert.False(t, configUndelivered(t, h, id))
-	assert.Equal(t, "unchanged", putDeviceConfig(t, h, id, `{"config":{"device_name":"Frame"}}`)["push_result"])
-	assert.Zero(t, pushes.Load())
+	assert.Contains(t, rec.Header().Get("X-Config-Payload"), `"device_name":"Frame"`)
+	assert.True(t, configUndelivered(t, h, id))
 }
 
 // A server image URL carries the frame's device token. Re-saving keeps the
@@ -508,7 +508,8 @@ func TestPushIfCurrentSerializesPushes(t *testing.T) {
 	done := make(chan error, 3)
 	for i := 0; i < 3; i++ {
 		go func() {
-			done <- h.pushIfCurrent(d, d.ConfigLastUpdated, d.DeviceConfig, func(*photoframe.Client) error {
+			version := d.ConfigLastUpdated
+			done <- h.pushIfCurrent(d, &version, storedOf(d), func(*photoframe.Client) error {
 				n := inFlight.Add(1)
 				if n > most.Load() {
 					most.Store(n)
@@ -523,6 +524,7 @@ func TestPushIfCurrentSerializesPushes(t *testing.T) {
 		require.NoError(t, <-done)
 	}
 	assert.EqualValues(t, 1, most.Load())
-	assert.ErrorIs(t, h.pushIfCurrent(d, d.ConfigLastUpdated+1, d.DeviceConfig,
+	other := d.ConfigLastUpdated + 1
+	assert.ErrorIs(t, h.pushIfCurrent(d, &other, storedOf(d),
 		func(*photoframe.Client) error { return nil }), errSuperseded)
 }

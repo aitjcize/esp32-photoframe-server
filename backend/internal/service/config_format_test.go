@@ -233,3 +233,16 @@ func TestScheduleChanges(t *testing.T) {
 	assert.True(t, changed)
 	assert.Equal(t, same, out)
 }
+
+// ScheduleOnto keeps the frame's settings and takes the stored schedule
+// settings, in either form.
+func TestScheduleOnto(t *testing.T) {
+	frame := `{"rotate_schedules":[{"id":"aaaaaaaa"}],"rotate_cron":["0 8 *"],"timezone":"UTC0"}`
+	got, err := ScheduleOnto(`{"rotate_schedules":[{"id":"cccccccc"}],"timezone":"CET"}`, frame)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"rotate_schedules":[{"id":"cccccccc"}],"timezone":"UTC0"}`, got)
+
+	got, err = ScheduleOnto(`{"rotate_cron":["0 9 *"],"image_url":"http://s/image","timezone":"CET"}`, frame)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"rotate_cron":["0 9 *"],"image_url":"http://s/image","timezone":"UTC0"}`, got)
+}
