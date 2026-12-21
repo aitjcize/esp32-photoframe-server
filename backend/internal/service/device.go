@@ -542,10 +542,11 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 		}
 	}
 
-	// Use PNG for older firmware that doesn't support epdgz (a panel that
-	// dithers on-device gets PNG from MapProcessingSettings)
-	if sysInfoErr != nil || !photoframe.SupportsEPDGZ(sysInfo.Version) {
-		processingOpts["format"] = "png"
+	// The frame's image_accept, else its version, may ask for PNG over the
+	// default epdgz (a panel that dithers on-device gets PNG from
+	// MapProcessingSettings)
+	if sysInfoErr != nil || photoframe.NegotiateFormat(sysInfo.ImageAccept, sysInfo.Version) == photoframe.FormatPNG {
+		processingOpts["format"] = photoframe.FormatPNG
 	}
 
 	// 1. Validate dimensions

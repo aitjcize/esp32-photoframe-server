@@ -430,6 +430,9 @@ type SystemInfo struct {
 	// grayscale), "bw" (black and white), "skip-dithering" (a panel that dithers on its own), or "" for
 	// legacy firmware (treated as spectra6).
 	DisplayType string `json:"display_type"`
+	// The formats the frame takes, as an Accept header lists them; "" before
+	// firmware 2.26
+	ImageAccept string `json:"image_accept"`
 }
 
 func (c *Client) FetchSystemInfo() (*SystemInfo, error) {

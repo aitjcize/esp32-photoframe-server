@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -198,13 +199,54 @@ func TestServeImageSendsEPDGZToNewFirmware(t *testing.T) {
 
 	rec := a.request(http.MethodGet, "/image", nil, tok, "X-Firmware-Version", "2.20.0")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "application/x-epdgz", rec.Header().Get("Content-Type"))
 	_, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
 	assert.Error(t, err, "the body is the compressed panel format, not PNG")
 
 	rec = a.request(http.MethodGet, "/image", nil, tok, "X-Firmware-Version", "2.5.0")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"), "firmware before 2.6.1 gets PNG")
+}
+
+func TestServeImageSendsTheFormatAcceptAsksFor(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	a.uploadPhoto(64, 40)
+	_, tok := a.device(model.Device{Source: model.SourceGallery, Width: 64, Height: 40})
+	// As the CORS middleware does
+	a.e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			c.Response().Header().Add("Vary", "Origin")
+			return next(c)
+		}
+	})
+
+	rec := a.request(http.MethodGet, "/image", nil, tok, "Accept", "application/x-epdgz, image/png;q=0.9")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "application/x-epdgz", rec.Header().Get("Content-Type"), "no version needed")
+	assert.Equal(t, []string{"Origin", "Accept"}, rec.Header().Values("Vary"))
+	_, err := png.Decode(bytes.NewReader(rec.Body.Bytes()))
+	assert.Error(t, err)
+
+	rec = a.request(http.MethodGet, "/image", nil, tok, "Accept", "image/png", "X-Firmware-Version", "2.25.0")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"), "Accept beats the version")
+	_, err = png.Decode(bytes.NewReader(rec.Body.Bytes()))
+	assert.NoError(t, err)
+
+	rec = a.request(http.MethodGet, "/image", nil, tok, "Accept", "*/*")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "image/png", rec.Header().Get("Content-Type"), "*/* without a version gets PNG")
+
+	// Accept sent as two fields is one list
+	req := httptest.NewRequest(http.MethodGet, "/image", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Add("Accept", "image/jpeg")
+	req.Header.Add("Accept", "application/x-epdgz")
+	rec = httptest.NewRecorder()
+	a.e.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "application/x-epdgz", rec.Header().Get("Content-Type"))
 }
 
 // distinctGrays returns the gray levels in img, failing on any colored pixel.
@@ -473,7 +515,7 @@ func TestServeImageIgnoresAnUnknownDisplayType(t *testing.T) {
 		rec := a.request(http.MethodGet, "/image", nil, tok,
 			"X-Firmware-Version", "2.20.0", "X-Display-Type", dt)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.Equal(t, "application/octet-stream", rec.Header().Get("Content-Type"), dt)
+		assert.Equal(t, "application/x-epdgz", rec.Header().Get("Content-Type"), dt)
 		assert.Equal(t, "spectra6", a.reload(d).DisplayType, dt)
 	}
 }

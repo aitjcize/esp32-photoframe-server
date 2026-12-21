@@ -450,12 +450,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		procOptions["background-color"] = backgroundColor
 	}
 
-	// Determine output format based on firmware version (epdgz requires >= 2.6.1).
+	// Format from Accept, else the firmware version (epdgz needs > 2.6.1).
 	// A panel that dithers on-device gets PNG from MapProcessingSettings below.
 	firmwareVersion := c.Request().Header.Get("X-Firmware-Version")
-	if firmwareVersion == "" || !photoframe.SupportsEPDGZ(firmwareVersion) {
-		procOptions["format"] = "png"
-	}
+	accept := strings.Join(c.Request().Header.Values("Accept"), ",")
+	procOptions["format"] = photoframe.NegotiateFormat(accept, firmwareVersion)
 
 	// (X-Processing-Settings was parsed above, before the layout decision)
 
@@ -482,7 +481,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		procOptions[k] = v
 	}
 	// ProcessImage consumes the "format" option, so read it first.
-	pngOutput := procOptions["format"] == "png"
+	pngOutput := procOptions["format"] == photoframe.FormatPNG
 
 	log.Println("Processing image with options: ", procOptions)
 	processedBytes, thumbBytes, err := h.processor.ProcessImage(imgWithOverlay, procOptions)
@@ -515,10 +514,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// Set Content-Length header
 	c.Response().Header().Set("Content-Length", fmt.Sprintf("%d", len(processedBytes)))
 
-	contentType := "application/octet-stream"
+	contentType := photoframe.MediaTypeEPDGZ
 	if pngOutput {
-		contentType = "image/png"
+		contentType = photoframe.MediaTypePNG
 	}
+	c.Response().Header().Add("Vary", "Accept")
 	return c.Blob(http.StatusOK, contentType, processedBytes)
 }
 

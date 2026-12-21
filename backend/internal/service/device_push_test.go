@@ -106,6 +106,8 @@ func TestPushToDeviceFormatsForTheFirmware(t *testing.T) {
 	}{
 		{"new firmware gets epdgz", `{"version":"2.20.0"}`, false},
 		{"old firmware gets PNG", `{"version":"2.5.0"}`, true},
+		{"a frame without a version that takes epdgz gets it", `{"image_accept":"application/x-epdgz, image/png;q=0.9"}`, false},
+		{"a frame that asks for PNG gets it", `{"version":"2.26.0","image_accept":"image/png"}`, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
