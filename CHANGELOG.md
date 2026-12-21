@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.25.0
+
+### Added
+
+- **Each frame schedule has its own photo source** (esp32-photoframe#180).
+  Frame firmware v2.26.0 keeps the image source per rotation schedule, so
+  one schedule can show a Home Assistant dashboard on weekday mornings and
+  another your photos from this server. For such a frame, each schedule
+  has its own dialog with its source, albums and rotation order; "Use this
+  server as image source" fills in the URL and the device token. Frames on
+  older firmware keep the device-wide settings.
+- **Rotation order** (#81). Synced photo sources (gallery, Immich,
+  Nextcloud, Synology, Google Photos, Unsplash, Pexels) can rotate at
+  random with every photo shown once before any repeats, or by date
+  taken, oldest or newest first. Random draws used to avoid only the last
+  50 photos, so an album smaller than that repeated, sometimes the same
+  photo twice in a row.
+- **The image format follows `Accept`.** `GET /image` sends epdgz or PNG
+  as the request's `Accept` header asks (`application/x-epdgz`,
+  `image/png`), so any client can pick one. Without either, the firmware
+  version decides as before. Epdgz is now sent as `application/x-epdgz`
+  rather than `application/octet-stream`. A push uses the formats the frame
+  lists in its system info.
+
+### Fixed
+
+- **An edited palette reaches the frame on a push.** A direct push marked
+  it delivered without sending it.
+- **Config sync between the server and a frame.** A TLA+ model of the sync
+  (`specs/sync`) found cases where an edit was lost, older settings were
+  pushed over newer ones, or a schedule's photo source was removed while
+  the frame still used it. They are fixed, and `make check-tla` checks
+  the model.
+- **A frame without a photo source opens on the gallery**, not on the
+  source of the frame opened before it.
+- **Settings fit phones**, and spacing and wording are even across the
+  frame dialog and the settings card.
+
 ## v1.24.0
 
 ### Fixed
