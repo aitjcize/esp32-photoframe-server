@@ -289,6 +289,59 @@ A frame can require a password on its own web interface and API (firmware newer 
 
 When a frame starts refusing the server's password — it was turned on or changed from the frame itself — the device row shows a **Password required** chip and the dashboard asks for the password. Enter it (or choose **Not now**) and syncing and pushing resume; until then, settings saved in the dashboard reach the frame only with its next image fetch.
 
+### Wake a sleeping frame over Bluetooth
+
+The server wakes a sleeping frame through its Bluetooth adapter before it
+pushes a photo to it (from the gallery or the Telegram bot) or settings you
+save. **Settings → Devices → Wake** wakes one by hand. The frame must be within range of the server. A
+Bloomin8 Canvas 13.3" Gen 2 needs no setup: add it, or sync it once while it
+is awake. With an external Newbit module, which must remain powered during
+deep sleep:
+
+1. Enable Bluetooth wake on the frame and set its module, GPIO and Bluetooth
+   address. Choose **XY-MBO26A** for an IO1 pulse or **XY-MBO6BA** for a
+   connection on the LINK pin. Verify the wiring and signal polarity first.
+2. While the frame is awake, add it to the server or use **Edit Device → Sync
+   from Device**. Repeat after changing or disabling wake. The server caches
+   the address and wake method separately from the settings it sends to
+   the frame. Changing the host clears both.
+3. Push a photo, or click **Wake** beside the frame. A successful **Wake**
+   means the server sent the signal. Allow time for the frame to reconnect
+   to Wi-Fi before syncing.
+
+A push to a frame that answers is sent right away. Otherwise the server sends
+the wake signal and waits up to 45 seconds for the frame to come online. If
+it can't be woken, a photo push fails with the reason, and saved settings
+wait for the frame's next image fetch. Each push to a frame that is awake
+also updates the cached address and wake method.
+
+This requires Linux with BlueZ, a powered BLE adapter and permission to use
+`org.bluez` on the system D-Bus. The server uses the first powered adapter
+in BlueZ path order. The Home Assistant add-on uses the host's adapter, the
+same one as Home Assistant's own Bluetooth integration. Another container
+must be given access to the system bus. Prefer a restricted D-Bus proxy. For a trusted Docker deployment, mounting
+`/run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro` makes the
+host bus available. Even a read-only socket mount allows calls to other
+services permitted by host policy.
+
+If only an ESPHome Bluetooth proxy is in range, use the **Wake via
+Bluetooth** button of the Home Assistant integration instead.
+
+The dashboard calls `POST /api/devices/:id/wake` with a login session and
+no body. Only the frame's own `/api/system-info` sets the target
+(its `bt_wake` object, with `mode` and `mac`), or clears it when the frame
+can no longer be woken.
+One wake can run at a time. The frame's `mode` selects the action.
+
+- `pulse` (also used when an older frame omits the field) writes `01`, then
+  `00` about 100 ms later, to output F001 of service F000.
+- `link` connects for about 200 ms and disconnects without writing any data.
+  Any Bluetooth connection can trigger a LINK wake. If the module is already
+  connected to the server, disconnect the other client before trying again.
+
+An unknown mode disables Wake. If release fails, check the module before
+retrying because the wake input may still be asserted.
+
 ### Time Zone
 
 The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving time stays right all year, and the rotation schedule runs in that zone. In **Edit Device** → **General**, pick the zone by name from the **Time zone** list (IANA names such as `Europe/Berlin`; the POSIX rule the frame will get is shown beneath), or click **Use this browser's time zone**. For a rule the list can't name, tick **Advanced: POSIX TZ rule** and type any rule the frame's `tzset()` accepts, e.g. `EST5EDT,M3.2.0,M11.1.0` (fixed offsets count hours west: `UTC-8` is UTC+8).

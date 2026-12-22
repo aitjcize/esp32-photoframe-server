@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -288,7 +289,7 @@ func TestImagePushStopsAtRefusedPasswordAndMarksDevice(t *testing.T) {
 	svc, db, id := setupAuthFrameTest(t, frame, "stale")
 	d := deviceRow(t, db, id)
 
-	err := svc.PushToHost(&d, filepath.Join(t.TempDir(), "missing.jpg"), nil)
+	err := svc.PushToHost(context.Background(), &d, filepath.Join(t.TempDir(), "missing.jpg"), nil)
 	require.Error(t, err)
 	assert.Equal(t, 401, frameStatus(err))
 	assertFlagged(t, deviceRow(t, db, id))

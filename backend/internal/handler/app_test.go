@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -24,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -41,7 +43,9 @@ type testApp struct {
 	auth     *service.AuthService
 	settings *service.SettingsService
 	conns    *service.ConnectionManager
+	devices  *DeviceHandler
 	images   *ImageHandler
+	waker    *service.FrameWaker
 	dataDir  string
 	// token is the admin's login session.
 	token string
@@ -96,29 +100,33 @@ func newTestApp(t *testing.T) *testApp {
 	sources.Register(service.NewFractalSource(generative))
 	sources.Register(service.NewDLASource(generative))
 
+	// No Bluetooth, and no waiting for frames that aren't there
+	waker := service.NewFrameWaker(func(context.Context, string, string) error { return btwake.ErrUnavailable })
+	waker.ProbeLimit, waker.OnlineLimit = 50*time.Millisecond, 2*time.Second
 	devices := service.NewDeviceService(service.DeviceServiceDeps{
 		DB: database, Settings: settings, Processor: processor, Renderer: renderer,
-		Weather: weatherClient, Connections: conns,
+		Weather: weatherClient, Connections: conns, Waker: waker,
 	})
 	telegram := service.NewTelegramService(database, dataDir, settings, devices)
 
 	images := NewImageHandler(ImageHandlerDeps{
 		Settings: settings, Renderer: renderer, Processor: processor,
 		Connections: conns, Sources: sources, Weather: weatherClient,
-		Auth: auth, DB: database, DataDir: dataDir,
+		Auth: auth, Waker: waker, DB: database, DataDir: dataDir,
 	})
+	deviceHandler := NewDeviceHandler(devices, conns, database)
 	e := echo.New()
 	RegisterRoutes(e, auth, Routes{
 		Settings:    NewHandler(settings, telegram),
 		Auth:        NewAuthHandler(auth, settings),
-		Devices:     NewDeviceHandler(devices, conns, database),
+		Devices:     deviceHandler,
 		Connections: NewConnectionsHandler(conns),
 		Google:      NewGoogleHandler(conns),
 		Gallery:     NewGalleryHandler(database, conns, dataDir),
 		Images:      images,
 	})
 
-	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images,
+	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images, devices: deviceHandler, waker: waker,
 		dataDir: dataDir}
 	rec := a.request(http.MethodPost, "/api/auth/register", map[string]string{"username": "admin", "password": "pw"}, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

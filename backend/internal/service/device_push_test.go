@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/png"
 	"io"
@@ -120,7 +121,7 @@ func TestPushToDeviceFormatsForTheFirmware(t *testing.T) {
 			}
 			require.NoError(t, db.Create(&dev).Error)
 
-			require.NoError(t, svc.PushToDevice(dev.ID, writePNG(t, 80, 50)))
+			require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, writePNG(t, 80, 50)))
 			pushed := frame.pushed()
 			require.Len(t, pushed, 1)
 			_, err := png.Decode(bytes.NewReader(pushed[0]))
@@ -136,7 +137,7 @@ func TestPushToDeviceToleratesBadStoredSettings(t *testing.T) {
 	dev := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"),
 		DeviceProcessingSettings: `{oops`, DeviceColorPalette: `[`}
 	require.NoError(t, db.Create(&dev).Error)
-	require.NoError(t, svc.PushToDevice(dev.ID, writePNG(t, 40, 24)))
+	require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, writePNG(t, 40, 24)))
 	require.Len(t, frame.pushed(), 1)
 	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 	require.NoError(t, err)
@@ -168,7 +169,7 @@ func TestPushToDeviceErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.ErrorContains(t, svc.PushToDevice(tc.id, tc.path), tc.msg)
+			assert.ErrorContains(t, svc.PushToDevice(context.Background(), tc.id, tc.path), tc.msg)
 		})
 	}
 	assert.Empty(t, refusing.pushed(), "nothing is rendered or sent to a frame that refused")
@@ -179,7 +180,7 @@ func TestPushToUnreachableDevice(t *testing.T) {
 	svc, db := pushService(t, nil)
 	d := model.Device{Name: "F", Host: "127.0.0.1:1", Width: 64, Height: 40}
 	require.NoError(t, db.Create(&d).Error)
-	assert.ErrorContains(t, svc.PushToDevice(d.ID, writePNG(t, 64, 40)), "not reachable")
+	assert.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40)), "not reachable")
 }
 
 func TestPushToDeviceRendersTheOverlay(t *testing.T) {
@@ -203,7 +204,7 @@ func TestPushToDeviceRendersTheOverlay(t *testing.T) {
 		ShowDate: true, ShowWeather: true, WeatherLat: 25, WeatherLon: 121, Layout: model.LayoutSidePanel}
 	require.NoError(t, db.Create(&d).Error)
 
-	require.NoError(t, svc.PushToDevice(d.ID, writePNG(t, 80, 48)))
+	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 80, 48)))
 	require.Len(t, frame.pushed(), 1)
 	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 	require.NoError(t, err)

@@ -25,7 +25,8 @@ requests to a frame and restarts matters, checked with TLC: `make check-tla`
   dashboard saves (and unchanged saves that retry), "Sync from device",
   edits on the frame, the frame's wakes and fetches (with a picture or
   without), pulls and direct pushes that fail or time out (before or after
-  the frame applied them), the frame asleep, server restarts. Each
+  the frame applied them), the frame asleep, a save waking it over Bluetooth
+  before its push (`service/frame_waker.go`), server restarts. Each
   `ConfigSync_*.cfg` is one scenario: `basic`, `bindings` (schedules added
   and removed on either side), `big` (schedules too large for the payload),
   `migrate` (an edit stored in the older form, `migrateEdit`; and

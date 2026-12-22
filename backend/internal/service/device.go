@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +28,8 @@ type DeviceServiceDeps struct {
 	Weather   *weather.Client
 	// Connections resolves the Google Calendar account a frame shows.
 	Connections *ConnectionManager
+	// Waker wakes a sleeping frame before a push.
+	Waker *FrameWaker
 }
 
 type DeviceService struct {
@@ -36,6 +39,7 @@ type DeviceService struct {
 	renderer    *RendererService
 	weather     *weather.Client
 	connections *ConnectionManager
+	waker       *FrameWaker
 }
 
 func NewDeviceService(deps DeviceServiceDeps) *DeviceService {
@@ -46,7 +50,13 @@ func NewDeviceService(deps DeviceServiceDeps) *DeviceService {
 		renderer:    deps.Renderer,
 		weather:     deps.Weather,
 		connections: deps.Connections,
+		waker:       deps.Waker,
 	}
+}
+
+// SignalWake sends the device's wake signal, see FrameWaker.Signal.
+func (s *DeviceService) SignalWake(ctx context.Context, device model.Device) error {
+	return s.waker.Signal(ctx, device)
 }
 
 // --- CRUD Operations ---
@@ -160,6 +170,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 	var orientation, boardName, displayType string
 
 	var deviceConfig, deviceProc, devicePalette string
+	var wake model.Device // only its wake target
 	var authRequired bool
 	var authFailedAt *time.Time
 
@@ -194,7 +205,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 
 		configRaw, cfgErr := pfClient.FetchConfig()
 		if cfgErr == nil {
-			deviceConfig = configRaw
+			deviceConfig = StripWakeConfig(configRaw)
 			var parsed struct {
 				DisplayOrientation string `json:"display_orientation"`
 			}
@@ -202,6 +213,8 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 				orientation = parsed.DisplayOrientation
 			}
 		}
+
+		UpdateWakeTarget(&wake, sysInfo)
 
 		if procRaw, err := pfClient.FetchProcessingSettings(); err == nil {
 			deviceProc = procRaw
@@ -231,6 +244,9 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 		OTADeviceID:              otaDeviceID,
 		AuthRequired:             authRequired,
 		AuthFailedAt:             authFailedAt,
+		BTWakeMAC:                wake.BTWakeMAC,
+		BTWakeMode:               wake.BTWakeMode,
+		BTWakeReady:              wake.BTWakeReady,
 		Name:                     name,
 		Host:                     host,
 		Width:                    width,
@@ -353,6 +369,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 	omit := []string{}
 	if hostChanged {
 		device.OTAChannel, device.PendingOTAChannel, device.OTADeviceID = "", "", ""
+		device.BTWakeMAC, device.BTWakeMode, device.BTWakeReady = "", "", false
 		device.HTTPPassword = ""
 		device.AuthRequired = false
 		device.AuthFailedAt = nil
@@ -360,7 +377,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 		// old host's frame: the next save pushes them to the new one.
 		device.ConfigUndelivered = true
 	} else {
-		omit = append(omit, "ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "auth_required", "auth_failed_at", "config_undelivered")
+		omit = append(omit, "ota_channel", "pending_ota_channel", "ota_device_id", "bt_wake_mac", "bt_wake_mode", "http_password", "auth_required", "auth_failed_at", "config_undelivered")
 	}
 	if err := s.db.Omit(omit...).Save(&device).Error; err != nil {
 		return nil, err
@@ -410,6 +427,8 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch device config: %w", err)
 	}
+	UpdateWakeTarget(&device, sysInfo)
+	configRaw = StripWakeConfig(configRaw)
 	device.DeviceConfig = configRaw
 	// The frame's own config replaces any edit waiting to be migrated
 	device.ScheduleEditPending = false
@@ -496,13 +515,13 @@ func (s *DeviceService) DeleteDevice(id uint) error {
 // --- Push Logic ---
 
 // PushToDevice resolves a device ID to a host and pushes the image
-func (s *DeviceService) PushToDevice(deviceID uint, imagePath string) error {
+func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePath string) error {
 	var device model.Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		return errors.New("device not found")
 	}
 
-	if err := s.PushToHost(&device, imagePath, nil); err != nil {
+	if err := s.PushToHost(ctx, &device, imagePath, nil); err != nil {
 		return err
 	}
 
@@ -512,18 +531,27 @@ func (s *DeviceService) PushToDevice(deviceID uint, imagePath string) error {
 // PushToHost processes an image file and pushes it to a target host
 // This encapsulates the logic previously in Telegram bot
 // Now includes fetching device parameters if configured
-func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extraOpts map[string]string) error {
+func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
 		processingOpts[k] = v
 	}
 
+	if err := s.waker.EnsureAwake(ctx, device); err != nil {
+		return fmt.Errorf("failed to push to device: %w", err)
+	}
+
 	// Always fetch system info for firmware version check
 	pfClient, release, sysInfoErr := FrameClientAt(s.db, device.ID, device.Host)
 	var sysInfo *photoframe.SystemInfo
 	if sysInfoErr == nil {
-		sysInfo, sysInfoErr = pfClient.FetchSystemInfo()
+		// Its wake target is stored while it is awake, to be known once asleep
+		if sysInfo, sysInfoErr = pfClient.FetchSystemInfo(); sysInfoErr == nil && UpdateWakeTarget(device, sysInfo) {
+			if err := StoreWakeTarget(s.db, device); err != nil {
+				log.Printf("Failed to store the Bluetooth wake target of device %d: %v", device.ID, err)
+			}
+		}
 		release()
 	}
 	if sysInfoErr != nil {
@@ -717,6 +745,11 @@ func (s *DeviceService) PushToHost(device *model.Device, imagePath string, extra
 	processedData, thumbData, err := s.processor.ProcessImage(finalImg, opts)
 	if err != nil {
 		return fmt.Errorf("processing failed: %w", err)
+	}
+
+	// It may have gone to sleep while the image was being rendered
+	if err := s.waker.EnsureAwake(ctx, device); err != nil {
+		return fmt.Errorf("failed to push to device: %w", err)
 	}
 
 	// A fresh client, not the one above: the frame's password may have been

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"gorm.io/gorm"
 )
 
@@ -142,6 +143,10 @@ type Device struct {
 	PendingOTAChannel string `json:"-" gorm:"column:pending_ota_channel;default:''"`
 	OTADeviceID       string `json:"-" gorm:"column:ota_device_id;default:''"`
 
+	// Kept outside synced settings. The dashboard only needs to know whether to offer Wake.
+	BTWakeMAC   string `gorm:"column:bt_wake_mac;default:''" json:"-"`
+	BTWakeMode  string `gorm:"column:bt_wake_mode;default:''" json:"-"`
+	BTWakeReady bool   `gorm:"-" json:"bt_wake_ready"`
 	// Remote config sync fields (JSON blobs synced from/to device)
 	DeviceConfig             string `json:"device_config" gorm:"default:'{}'"`
 	DeviceProcessingSettings string `json:"device_processing_settings" gorm:"default:'{}'"`
@@ -169,6 +174,7 @@ type Device struct {
 // serializing the value. Done as a hook so every load path gets it right.
 func (d *Device) AfterFind(tx *gorm.DB) error {
 	d.HTTPPasswordSet = d.HTTPPassword != ""
+	d.BTWakeReady = btwake.ValidTarget(d.BTWakeMAC, d.BTWakeMode)
 	return nil
 }
 

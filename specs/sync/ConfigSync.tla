@@ -36,6 +36,9 @@ CONSTANTS
 MinusOne == -1
 
 Cfg(c, k, s) == [c |-> c, k |-> k, s |-> s, old |-> FALSE]
+\* StripWakeConfig: only these fields enter the sync protocol. The wake
+\* target is outside the sync state, from the frame's system info.
+Shared(cfg) == [c |-> cfg.c, k |-> cfg.k, s |-> cfg.s, old |-> cfg.old]
 NoCfg == [c |-> 0, k |-> 0, s |-> {}, old |-> TRUE]   \* no snapshot known
 Mixed == -1     \* schedules merged from a snapshot the frame no longer had
 
@@ -137,6 +140,11 @@ Task(kind, step, ver, cfg, p, rec, async, D, t, keep) ==
      async |-> async, d |-> D, t |-> t, keep |-> keep, rc |-> NoCfg, rrec |-> 0]
 
 PushTask(ver, cfg, p, rec, async) == Task("push", "lock", ver, cfg, p, rec, async, NoD, 0, FALSE)
+\* A dashboard save's push: to a sleeping frame with Bluetooth wake, it wakes
+\* the frame first (FrameWaker.EnsureAwake), before it takes any lock
+SavePushes(ver, cfg, p, rec) ==
+    LET t == PushTask(ver, cfg, p, rec, FALSE)
+    IN {t} \cup (IF fr.up THEN {} ELSE {[t EXCEPT !.step = "wake"]})
 AsyncTask(D) == PushTask(D.ver, D.cfg, D.p, D.rec, TRUE)
 PullTask(D, t, keep) == Task("pull", "cfg", 0, NoCfg, 0, 0, FALSE, D, t, keep)
 
@@ -322,7 +330,7 @@ OwnerEdit ==
 \* mutex (not amid a push, before it restamps)
 FramePost ==
     /\ WithPost /\ fr.up /\ ~locked /\ fr.ts > db.ver
-    /\ db' = PruneFor([db EXCEPT !.cfg = fr.cfg, !.fcfg = fr.cfg, !.fver = fr.ts, !.sep = FALSE,
+    /\ db' = PruneFor([db EXCEPT !.cfg = Shared(fr.cfg), !.fcfg = Shared(fr.cfg), !.fver = fr.ts, !.sep = FALSE,
                                  !.p = fr.p, !.ver = fr.ts, !.und = FALSE,
                                  !.rec = Max(fr.rc, fr.rp)], fr.cfg)
     /\ UNCHANGED <<now, fr, fx, tasks, locked, tried, nid, want, fails, crashes, stale>>
@@ -346,7 +354,7 @@ DashSave ==
             d1 == [db EXCEPT !.cfg = cfg, !.p = p, !.ver = v, !.und = TRUE, !.sep = FALSE,
                              !.rec = nid]
         IN /\ db' = PruneUntil(d1, cfg, db.fcfg)
-           /\ tasks' = tasks \cup {PushTask(v, cfg, p, nid, FALSE)}
+           /\ \E t \in SavePushes(v, cfg, p, nid) : tasks' = tasks \cup {t}
            /\ want' = Part(kind, cfg, p)
            /\ ids' = IF kind = "add" THEN ids \cup {FreshId} ELSE ids
     /\ nid' = nid + 1
@@ -358,7 +366,7 @@ DashSave ==
 DashRetry ==
     /\ ~db.cfg.old /\ (db.und \/ db.sep) /\ NoPayloadOut /\ fr.ts <= db.ver
     /\ nid <= MaxEdits /\ nid' = nid + 1   \* bounded like the edits
-    /\ tasks' = tasks \cup {PushTask(db.ver, db.cfg, db.p, db.rec, FALSE)}
+    /\ \E t \in SavePushes(db.ver, db.cfg, db.p, db.rec) : tasks' = tasks \cup {t}
     /\ UNCHANGED <<now, db, fr, fx, locked, tried, want, fails, crashes, stale>>
 
 \* A schedule shown in the dashboard gets a photo source of its own
@@ -385,6 +393,14 @@ Next1(t, t2) == tasks' = (tasks \ {t}) \cup {t2}
 
 \* The push's settings are the stored ones (version, config, processing)
 Current(t) == db.ver = t.ver /\ db.cfg = t.cfg /\ db.p = t.p
+
+\* The frame answers: woken, or up by itself meanwhile, when a fetch may have
+\* come first. Or it can't be woken, and the edit waits for the next fetch.
+PushWake(t) ==
+    /\ t.kind = "push" /\ t.step = "wake"
+    /\ \/ fr' = [fr EXCEPT !.up = TRUE] /\ Next1(t, [t EXCEPT !.step = "lock"])
+       \/ ~fr.up /\ Done(t) /\ UNCHANGED fr
+    /\ UNCHANGED <<now, db, fx, locked, tried, nid, want, fails, crashes, stale>>
 
 \* pushIfCurrent: under the mutex, while its settings are stored
 PushLock(t) ==
@@ -463,7 +479,7 @@ PullCfg(t) ==
     /\ t.kind = "pull" /\ t.step = "cfg" /\ ~locked
     /\ \/ /\ fr.up /\ NoFail
           /\ Next1(t, [t EXCEPT !.step = IF t.keep THEN "migrate" ELSE "proc",
-                                !.rc = fr.cfg, !.rrec = fr.rc])
+                                !.rc = Shared(fr.cfg), !.rrec = fr.rc])
           /\ locked' = ~t.keep
        \/ /\ (~fr.up /\ NoFail) \/ (fr.up /\ Fail)
           /\ Done(t) /\ UNCHANGED locked
@@ -514,7 +530,7 @@ PullMigrate(t) ==
 RefreshCfg(t) ==
     /\ t.kind = "refresh" /\ t.step = "cfg" /\ ~locked
     /\ \/ /\ fr.up /\ NoFail /\ locked' = TRUE
-          /\ Next1(t, [t EXCEPT !.step = "save", !.rc = fr.cfg, !.rrec = fr.rc, !.d = db])
+          /\ Next1(t, [t EXCEPT !.step = "save", !.rc = Shared(fr.cfg), !.rrec = fr.rc, !.d = db])
        \/ ((~fr.up /\ NoFail) \/ (fr.up /\ Fail)) /\ Done(t) /\ UNCHANGED locked
     /\ UNCHANGED <<now, db, fr, fx, tried, nid, want, crashes, stale>>
 
@@ -531,7 +547,7 @@ RefreshSave(t) ==
     /\ UNCHANGED <<now, fr, fx, tried, nid, crashes, stale>>
 
 TaskStep(t) ==
-    \/ PushLock(t) \/ PushGone(t) \/ PushStep(t)
+    \/ PushWake(t) \/ PushLock(t) \/ PushGone(t) \/ PushStep(t)
     \/ PullCfg(t) \/ PullStore(t) \/ PullMigrate(t)
     \/ RefreshCfg(t) \/ RefreshSave(t)
 

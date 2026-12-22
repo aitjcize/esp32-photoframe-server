@@ -762,6 +762,18 @@
                       </td>
                       <td class="text-right">
                         <v-btn
+                          v-if="device.bt_wake_ready"
+                          color="primary"
+                          variant="text"
+                          size="small"
+                          prepend-icon="mdi-bluetooth"
+                          title="Wake via server Bluetooth"
+                          :loading="wakingDevice === device.id"
+                          :disabled="wakingDevice !== null"
+                          @click="wake(device)"
+                          >Wake</v-btn
+                        >
+                        <v-btn
                           color="primary"
                           variant="text"
                           size="small"
@@ -865,6 +877,18 @@
                         ></v-icon>
                         {{ device.battery_level }}%
                       </v-list-item-subtitle>
+                      <v-btn
+                        v-if="device.bt_wake_ready"
+                        color="primary"
+                        variant="text"
+                        size="small"
+                        prepend-icon="mdi-bluetooth"
+                        title="Wake via server Bluetooth"
+                        :loading="wakingDevice === device.id"
+                        :disabled="wakingDevice !== null"
+                        @click="wake(device)"
+                        >Wake</v-btn
+                      >
                       <template #append>
                         <v-btn
                           color="primary"
@@ -2525,6 +2549,7 @@ import {
   setDeviceHttpPassword,
   changeFramePassword,
   refreshDevice,
+  wakeDevice,
   type Device,
   createURLSource,
   updateURLSource,
@@ -3753,6 +3778,20 @@ const loadDeviceConfig = async (
     );
   } catch {
     // No config saved yet, use defaults
+  }
+};
+
+const wakingDevice = ref<number | null>(null);
+const wake = async (device: Device) => {
+  if (wakingDevice.value !== null) return;
+  wakingDevice.value = device.id;
+  try {
+    await wakeDevice(device.id);
+    showMessage(`Wake signal sent to ${device.name}`);
+  } catch (e: any) {
+    showMessage(e.response?.data?.error || 'Bluetooth wake failed', true);
+  } finally {
+    wakingDevice.value = null;
   }
 };
 

@@ -420,6 +420,27 @@ func (c *Client) checkReachability(ip string) error {
 	return nil
 }
 
+// Reachable reports whether the frame at host takes connections, giving up
+// with ctx, which a name lookup alone can outlast. It sends no request, so a
+// frame's password doesn't matter.
+func Reachable(ctx context.Context, host string) error {
+	done := make(chan error, 1)
+	go func() {
+		c := NewClient(host)
+		ip, err := c.resolveHost(host)
+		if err == nil {
+			err = c.checkReachability(ip)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 type SystemInfo struct {
 	// Only a string identifies an OTA-capable frame. Other displays may
 	// use this optional field for a numeric identifier.
@@ -436,6 +457,9 @@ type SystemInfo struct {
 	// The formats the frame takes, as an Accept header lists them; "" before
 	// firmware 2.26
 	ImageAccept string `json:"image_accept"`
+	// BTWake is there only while the frame can be woken over Bluetooth. Raw,
+	// so that a form unknown here can't fail the whole answer.
+	BTWake json.RawMessage `json:"bt_wake"`
 }
 
 func (c *Client) FetchSystemInfo() (*SystemInfo, error) {

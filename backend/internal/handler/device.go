@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 
 	"io/ioutil"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
@@ -65,6 +68,10 @@ func (h *DeviceHandler) ListDevices(c echo.Context) error {
 	devices, err := h.deviceService.ListDevices()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	// Older servers may have stored module settings inline in device_config.
+	for i := range devices {
+		devices[i].DeviceConfig = service.StripWakeConfig(devices[i].DeviceConfig)
 	}
 	return c.JSON(http.StatusOK, devices)
 }
@@ -467,6 +474,7 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	device.CalendarConnectionID = calendarConn
 	// Album selections of other sources and connections stay as they are:
 	// they are remembered for when the frame is switched back.
+	device.DeviceConfig = service.StripWakeConfig(device.DeviceConfig)
 	return c.JSON(http.StatusOK, device)
 }
 
@@ -505,6 +513,43 @@ func (h *DeviceHandler) DeleteDevice(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// POST /api/devices/:id/wake uses only the cached target. No HTTP to a sleeping frame.
+func (h *DeviceHandler) WakeDevice(c echo.Context) error {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	var d model.Device
+	if err := h.db.First(&d, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		return respondError(c, http.StatusNotFound, "device not found")
+	} else if err != nil {
+		return respondError(c, http.StatusInternalServerError, "could not read device")
+	}
+	if !d.BTWakeReady {
+		return respondError(c, http.StatusConflict, "configure Bluetooth wake on the frame and sync from device")
+	}
+	if err := h.deviceService.SignalWake(c.Request().Context(), d); err != nil {
+		log.Printf("Bluetooth wake for device %d: %v", id, err)
+		return respondError(c, wakeFailureStatus(err), btwake.Reason(err))
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func wakeFailureStatus(err error) int {
+	switch {
+	case errors.Is(err, btwake.ErrBusy), errors.Is(err, btwake.ErrConnected):
+		return http.StatusConflict
+	case errors.Is(err, btwake.ErrRelease):
+		return http.StatusBadGateway
+	case errors.Is(err, btwake.ErrNotOnline), errors.Is(err, context.DeadlineExceeded):
+		return http.StatusGatewayTimeout
+	case errors.Is(err, btwake.ErrUnavailable):
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusBadGateway
+	}
 }
 
 // POST /api/devices/:id/push
@@ -628,9 +673,13 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	}
 
 	// Push
-	if err := h.deviceService.PushToDevice(uint(deviceID), imagePath); err != nil {
+	if err := h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), imagePath); err != nil {
 		if done, rerr := respondFrameAuthError(c, err, "push the image"); done {
 			return rerr
+		}
+		var asleep *btwake.AsleepError
+		if errors.As(err, &asleep) {
+			return respondError(c, wakeFailureStatus(err), asleep.Error())
 		}
 		errMsg := err.Error()
 		if strings.Contains(errMsg, "not reachable") || strings.Contains(errMsg, "failed to resolve") {

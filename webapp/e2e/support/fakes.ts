@@ -99,6 +99,8 @@ export interface FrameOptions {
   // frame with its own password does (esp32-photoframe #130).
   password?: string;
   config?: Record<string, unknown>;
+  /** system-info's bt_wake: how to wake the frame, if it can be woken */
+  btWake?: { mode?: string; mac?: string; name?: string };
   processing?: Record<string, unknown>;
   palette?: Record<string, unknown>;
 }
@@ -185,6 +187,7 @@ export async function startFakeFrame(
           board_name: opts.board ?? 'Fake Board',
           version: opts.version ?? 'v2.21.0',
           display_type: opts.displayType ?? 'spectra6',
+          ...(opts.btWake && { bt_wake: opts.btWake }),
         });
       case 'GET /api/ota/status':
         return json(res, 200, {

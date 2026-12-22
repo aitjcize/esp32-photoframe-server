@@ -39,6 +39,21 @@ func TestMigrateAppliesChainThenIsIdempotent(t *testing.T) {
 	require.NoError(t, Migrate(gdb, dbPath))
 }
 
+func TestWakeMigrationPreservesChannelAndPendingSelection(t *testing.T) {
+	db, m := migratedTo(t, 52)
+	require.NoError(t, db.Exec(`INSERT INTO devices(name,host,ota_channel,pending_ota_channel,ota_device_id)
+	 VALUES('Frame','frame.local','stable','dev','frame-id')`).Error)
+	require.NoError(t, m.Migrate(53))
+	var n int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM devices WHERE ota_channel='stable' AND pending_ota_channel='dev'
+	AND ota_device_id='frame-id' AND bt_wake_mac='' AND bt_wake_mode=''`).Scan(&n).Error)
+	require.Equal(t, 1, n)
+	require.NoError(t, m.Migrate(52))
+	require.False(t, db.Migrator().HasColumn("devices", "bt_wake_mode"))
+	require.False(t, db.Migrator().HasColumn("devices", "bt_wake_mac"))
+	require.True(t, db.Migrator().HasColumn("devices", "ota_channel"))
+}
+
 func TestMigrateFailsWithoutMigrationsDir(t *testing.T) {
 	t.Chdir(t.TempDir())
 	dbPath := filepath.Join(t.TempDir(), "photoframe.db")

@@ -46,8 +46,10 @@ type ImageHandlerDeps struct {
 	Sources     *imagesource.Registry
 	Weather     *weather.Client
 	Auth        *service.AuthService
-	DB          *gorm.DB
-	DataDir     string
+	// Waker wakes a sleeping frame before a push.
+	Waker   *service.FrameWaker
+	DB      *gorm.DB
+	DataDir string
 }
 
 type ImageHandler struct {
@@ -67,6 +69,7 @@ type ImageHandler struct {
 	sources     *imagesource.Registry
 	weather     *weather.Client
 	auth        *service.AuthService
+	waker       *service.FrameWaker
 	db          *gorm.DB
 	dataDir     string
 }
@@ -80,6 +83,7 @@ func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
 		sources:     deps.Sources,
 		weather:     deps.Weather,
 		auth:        deps.Auth,
+		waker:       deps.Waker,
 		db:          deps.DB,
 		dataDir:     deps.DataDir,
 	}
@@ -582,6 +586,9 @@ func (h *ImageHandler) SyncDeviceConfig(c echo.Context) error {
 		updates["config_undelivered"] = false
 	}
 	if len(req.Config) > 0 {
+		// A device token may sync settings but cannot redirect Bluetooth.
+		shared := service.StripWakeConfig(string(req.Config))
+		req.Config = json.RawMessage(shared)
 		updates["device_config"] = string(req.Config)
 		updates["frame_config"] = string(req.Config)
 		updates["frame_config_version"] = req.ConfigLastUpdated
@@ -644,6 +651,9 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		json.Unmarshal(req.Config, &configMap)
 	}
 	for key := range configMap {
+		if service.IsWakeSetting(key) {
+			return respondError(c, http.StatusBadRequest, "configure Bluetooth wake on the frame")
+		}
 		if service.IsChannelKey(key) {
 			return respondError(c, http.StatusBadRequest, "use PUT /api/devices/:id/ota/channel to change the firmware channel")
 		}
@@ -745,7 +755,12 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		pushProcessing = json.RawMessage(p)
 	}
 	pushResult := "synced"
-	if canPush {
+	if !canPush {
+		// Nothing to push
+	} else if err := h.waker.EnsureAwake(c.Request().Context(), &device); err != nil {
+		log.Printf("Could not push config to device %d: %v (will sync on next image fetch)", device.ID, err)
+		pushResult = "offline"
+	} else {
 		pushResult = h.pushDeviceConfig(device, &configLastUpdated, stored, pushProcessing,
 			storedPalette(stored[2]), pushConfig)
 		if pushResult == "synced" {
@@ -1010,7 +1025,8 @@ func (h *ImageHandler) GetDeviceConfig(c echo.Context) error {
 	}
 
 	if device.DeviceConfig != "" && device.DeviceConfig != "{}" {
-		resp["config"] = json.RawMessage(device.DeviceConfig)
+		shared := service.StripWakeConfig(device.DeviceConfig)
+		resp["config"] = json.RawMessage(shared)
 		// The dashboard may be at another address than the frame uses
 		if userID, ok := c.Get("user_id").(uint); ok {
 			resp["server_urls"] = service.ServerScheduleURLs(device.DeviceConfig, func(t string) bool {
@@ -1483,6 +1499,18 @@ func (h *ImageHandler) pullOnce(device model.Device, deviceTS int64, keepEdit bo
 	if got.config, err = client.FetchConfig(); err != nil {
 		return false, err
 	}
+	// Cache the wake target under the host lock, even if the rest of the pull
+	// fails. Turning wake on or off is what may have led to it.
+	sysInfo, serr := client.FetchSystemInfo()
+	if serr != nil {
+		sysInfo = nil
+	}
+	if service.UpdateWakeTarget(&device, sysInfo) {
+		if err := service.StoreWakeTarget(h.db, &device); err != nil {
+			return false, err
+		}
+	}
+	got.config = service.StripWakeConfig(got.config)
 	// Only the stored schedules move onto a frame newer than the stored edit:
 	// it had the rest, and may have edits of its own since
 	frameNewer := deviceTS > device.ConfigLastUpdated

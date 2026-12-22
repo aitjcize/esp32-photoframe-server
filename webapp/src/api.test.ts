@@ -16,6 +16,7 @@ import {
   listURLSources,
   pushToDevice,
   refreshDevice,
+  wakeDevice,
   revokeSession,
   rotateJWTSecret,
   setDeviceHttpPassword,
@@ -306,6 +307,7 @@ describe('api endpoint wrappers', () => {
   );
 
   it.each([
+    ['wakeDevice', () => wakeDevice(4), 'POST devices/4/wake'],
     ['refreshDevice', () => refreshDevice(4), 'POST devices/4/refresh'],
     ['deleteDevice', () => deleteDevice(4), 'DELETE devices/4'],
     ['getDeviceConfig', () => getDeviceConfig(4), 'GET devices/4/config'],

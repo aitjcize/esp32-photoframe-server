@@ -1,6 +1,8 @@
 package telegram
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	tele "gopkg.in/telebot.v3"
 	"gorm.io/gorm"
@@ -23,7 +26,7 @@ type SettingsProvider interface {
 }
 
 type Pusher interface {
-	PushToHost(device *model.Device, imagePath string, extraOpts map[string]string) error
+	PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error
 }
 
 // apiURL is the Bot API server; empty means telebot's default
@@ -177,21 +180,26 @@ func (bot *Bot) handlePhoto(c tele.Context) error {
 			// Parsed, not passed through: GORM reads a string condition as SQL
 			id, perr := strconv.ParseUint(idStr, 10, 64)
 			if perr != nil {
-				failDevices = append(failDevices, fmt.Sprintf("ID %q", idStr))
+				failDevices = append(failDevices, fmt.Sprintf("ID %q (Offline/Failed)", idStr))
 				continue
 			}
 
 			var device model.Device
 			if err := bot.db.First(&device, id).Error; err != nil {
 				log.Printf("Failed to find target device (ID: %d): %v", id, err)
-				failDevices = append(failDevices, fmt.Sprintf("ID %d", id))
+				failDevices = append(failDevices, fmt.Sprintf("ID %d (Offline/Failed)", id))
 				continue
 			}
 
-			err = bot.pusher.PushToHost(&device, destPath, nil)
+			err = bot.pusher.PushToHost(context.Background(), &device, destPath, nil)
 			if err != nil {
 				log.Printf("Failed to push to device %s: %v", device.Name, err)
-				failDevices = append(failDevices, device.Name)
+				reason := "Offline/Failed"
+				var asleep *btwake.AsleepError
+				if errors.As(err, &asleep) {
+					reason = asleep.Error()
+				}
+				failDevices = append(failDevices, fmt.Sprintf("%s (%s)", device.Name, reason))
 			} else {
 				successDevices = append(successDevices, device.Name)
 			}
@@ -208,7 +216,7 @@ func (bot *Bot) handlePhoto(c tele.Context) error {
 
 		if len(failDevices) > 0 {
 			for _, name := range failDevices {
-				summary.WriteString(fmt.Sprintf("❌ %s (Offline/Failed)\n", name))
+				summary.WriteString(fmt.Sprintf("❌ %s\n", name))
 			}
 		}
 

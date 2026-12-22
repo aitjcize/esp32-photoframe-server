@@ -33,6 +33,7 @@ test('adding a frame reads its name and model, and opens it for editing', async 
 
   const row = deviceRow(app, 'Living Room');
   await expect(row).toContainText('reTerminal E1002');
+  await expect(row.getByTitle('Wake via server Bluetooth')).toHaveCount(0);
   await expect(row).not.toContainText('Grayscale');
   expect(f.requests('/api/system-info').length).toBeGreaterThan(0);
   expect(f.requests('/api/settings/palette').length).toBeGreaterThan(0);
@@ -559,4 +560,39 @@ test('AI generation settings of a frame are stored on the server', async ({
     ai_model: 'gpt-image-2.6-sunburst',
     ai_prompt: 'A lighthouse at dusk, woodcut',
   });
+});
+
+test('Bluetooth wake uses the server from both device layouts', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({
+    name: 'Sleeper',
+    btWake: { mode: 'link', mac: 'AA:BB:CC:DD:EE:FF' },
+  });
+  await addFrame(app, f.host);
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  let posts = 0;
+  await app.route('**/api/devices/*/wake', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    posts++;
+    return posts === 1
+      ? route.fulfill({ json: { status: 'sent' } })
+      : route.fulfill({
+          status: 503,
+          json: { error: 'Bluetooth unavailable' },
+        });
+  });
+  const button = app.getByRole('button', { name: 'Wake', exact: true });
+  await button.click();
+  await expect(snackbar(app)).toHaveText('Wake signal sent to Sleeper');
+  await app.setViewportSize({ width: 390, height: 844 });
+  await app
+    .locator('.v-list-item')
+    .filter({ hasText: 'Sleeper' })
+    .getByRole('button', { name: 'Wake', exact: true })
+    .click();
+  await expect(snackbar(app)).toHaveText('Bluetooth unavailable');
+  expect(posts).toBe(2);
 });

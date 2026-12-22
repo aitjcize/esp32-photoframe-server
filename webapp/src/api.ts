@@ -88,6 +88,7 @@ export interface Device {
   display_mode?: string;
   background_color?: string;
   battery_level?: number;
+  bt_wake_ready?: boolean;
   // Whether a password is stored for a frame whose own HTTP API is
   // protected. The password itself is never returned.
   http_password_set?: boolean;
@@ -271,6 +272,11 @@ export const updateDevice = async (
 // palette) from the device. Requires the device to be online.
 export const refreshDevice = async (id: number) => {
   const response = await api.post(`/devices/${id}/refresh`);
+  return response.data;
+};
+
+export const wakeDevice = async (id: number) => {
+  const response = await api.post(`/devices/${id}/wake`);
   return response.data;
 };
 

@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/handler"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
@@ -151,6 +152,9 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 
 	cleanupTempThumbnails(dataDir)
 
+	// Shared, so pushes and the Wake button never signal at the same time
+	waker := service.NewFrameWaker(btwake.Wake)
+
 	// Initialize Device Service
 	deviceService := service.NewDeviceService(service.DeviceServiceDeps{
 		DB:          database,
@@ -159,6 +163,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Renderer:    rendererService,
 		Weather:     weatherClient,
 		Connections: connections,
+		Waker:       waker,
 	})
 	deviceHandler := handler.NewDeviceHandler(deviceService, connections, database)
 
@@ -189,6 +194,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Sources:     sourceRegistry,
 		Weather:     weatherClient,
 		Auth:        authService,
+		Waker:       waker,
 		DB:          database,
 		DataDir:     dataDir,
 	})

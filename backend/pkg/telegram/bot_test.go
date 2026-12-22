@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,7 +126,7 @@ type fakePusher struct {
 	paths  []string
 }
 
-func (p *fakePusher) PushToHost(d *model.Device, path string, _ map[string]string) error {
+func (p *fakePusher) PushToHost(_ context.Context, d *model.Device, path string, _ map[string]string) error {
 	if p.fail[d.Name] {
 		return errors.New("offline")
 	}
