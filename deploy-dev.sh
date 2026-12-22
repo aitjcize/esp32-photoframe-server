@@ -22,6 +22,8 @@ ADDON_PORT="9608"
 BUILD_FROM="ghcr.io/home-assistant/aarch64-base:3.21"
 LOCAL_DIR="$(cd "$(dirname "$0")" && pwd)"
 REMOTE_DIR="/addons/${ADDON_NAME}"
+# shellcheck source=scripts/deploy-dev/sync.sh
+. "${LOCAL_DIR}/scripts/deploy-dev/sync.sh"
 
 # HAOS host debug SSH (port 22222): direct access to the real Docker daemon.
 HOST_SSH_PORT="${HOST_SSH_PORT:-22222}"
@@ -29,16 +31,7 @@ HOST_DOCKER_SSH=(ssh -p "${HOST_SSH_PORT}" -o StrictHostKeyChecking=accept-new "
 
 echo "=== Syncing add-on config to ${HA_HOST}:${REMOTE_DIR} ==="
 ssh "${HA_HOST}" "mkdir -p ${REMOTE_DIR}"
-rsync -az --delete \
-  --exclude '.git' \
-  --exclude 'node_modules' \
-  --exclude 'webapp/node_modules' \
-  --exclude 'webapp/dist' \
-  --exclude '*.db' \
-  --exclude 'data/' \
-  --exclude 'bin/' \
-  --exclude '.DS_Store' \
-  "${LOCAL_DIR}/" "${HA_HOST}:${REMOTE_DIR}/"
+sync_addon_tree "${LOCAL_DIR}" "${HA_HOST}:${REMOTE_DIR}"
 
 # Dev-ify config.yaml (slug/name/version/port) and write a dev build.yaml.
 ssh "${HA_HOST}" "cd ${REMOTE_DIR} && \

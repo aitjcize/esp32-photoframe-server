@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live check-tla
+.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live test-deploy-dev check-tla
 
 format:
 	@echo "Formatting Go code..."
@@ -43,6 +43,11 @@ test-lxc:
 
 test-lxc-live:
 	sh scripts/proxmox-lxc/test-live.sh
+
+# What deploy-dev.sh copies to the HA host (local folders only).
+test-deploy-dev:
+	shellcheck -x -P SCRIPTDIR scripts/deploy-dev/*.sh
+	sh scripts/deploy-dev/test.sh
 
 # Backend tests with a coverage report: per-function totals in the terminal,
 # backend/coverage.html to browse.

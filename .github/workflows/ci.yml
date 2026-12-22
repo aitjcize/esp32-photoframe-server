@@ -19,6 +19,9 @@ jobs:
     - name: ShellCheck and test
       run: make test-lxc
 
+    - name: Dev deploy sync filter
+      run: make test-deploy-dev
+
   model-check:
     name: TLA+ Model Check
     runs-on: ubuntu-latest
