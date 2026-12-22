@@ -273,6 +273,12 @@ Frames are configured from the dashboard — the server issues the access token 
 2. In the **Auto Rotate** tab, enable **"Use this server"** and pick a **Source** (and, for album/topic sources, which albums or topics to rotate through).
 3. Save. The server generates the device's token and pushes the image URL and settings to the frame — no manual token or URL copying required.
 
+### Firmware Release Channel
+
+On supported frames, open **Edit Device** → **General** → **Advanced** and choose **Stable** or **Dev**. Dev follows the web flasher’s development builds and may be unstable. Automatic updates follow the selected channel. To return from a Dev build to Stable, select Stable and use **Check** and **Install** in the frame’s web interface. Selecting a channel sends a separate request right away, even if you later close the dialog without saving other settings.
+
+If the frame is asleep or busy, the server keeps the request across restarts. It retries when the frame asks for an image. Choose **Retry now** while the frame is awake or **Cancel change** to discard a queued request. The server must be able to reach the frame’s saved address and authenticate to its HTTP API. Frames that can only make outbound connections can still switch channels in their own web interface.
+
 ### Frame Password
 
 A frame can require a password on its own web interface and API (firmware newer than v2.18.0; set under the frame's **Advanced** section). The server needs that password to reach the frame:

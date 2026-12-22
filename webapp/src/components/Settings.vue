@@ -1308,6 +1308,21 @@
                                   </v-card>
                                 </v-col>
                               </v-row>
+                              <ReleaseChannel
+                                v-if="
+                                  showEditDeviceDialog &&
+                                  editingDevice.id &&
+                                  editingDeviceSavedHost &&
+                                  !deviceHostMoved
+                                "
+                                :key="
+                                  editingDevice.id +
+                                  ':' +
+                                  editingDeviceSavedHost
+                                "
+                                :device-id="editingDevice.id"
+                                :host="editingDeviceSavedHost"
+                              />
                               <v-switch
                                 v-if="deviceSupportsAutoUpdate"
                                 v-model="deviceConfig.auto_update"
@@ -1315,7 +1330,7 @@
                                 color="primary"
                                 density="compact"
                                 class="mt-4"
-                                hint="Installs new firmware releases on its own when the frame checks for updates, once a day. Off by default."
+                                hint="Checks daily and installs available updates. Returning from Dev to Stable requires a manual install."
                                 persistent-hint
                               ></v-switch>
                             </v-expansion-panel-text>
@@ -2530,6 +2545,7 @@ import { getApiError } from '../utils/errors';
 import AlbumPicker from './AlbumPicker.vue';
 import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
+import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {

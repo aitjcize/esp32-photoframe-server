@@ -51,10 +51,12 @@ type ImageHandlerDeps struct {
 }
 
 type ImageHandler struct {
+	otaDeliveries sync.Map // channelTarget -> retry deadline
 	// When each frame was last asked to stay up for a pull of its schedules
 	// that hasn't succeeded since (see mayPull)
-	pullsMu sync.Mutex
-	pulls   map[uint]time.Time
+	pullsMu   sync.Mutex
+	pulls     map[uint]time.Time
+	otaProbes map[uint]time.Time // last attempt to learn a channel-capable frame's ID
 	// The frames a pull is running for: one at a time
 	pulling map[uint]bool
 
@@ -117,6 +119,20 @@ func (h *ImageHandler) identifyDevice(c echo.Context) (model.Device, bool) {
 func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// 1. Identify the device from its token (the single source of truth).
 	device, deviceFound := h.identifyDevice(c)
+
+	if deviceFound && device.Host != "" {
+		// A device token reports the current channel. Only an admin can queue a change.
+		ch := c.Request().Header.Get("X-OTA-Channel")
+		discover := photoframe.ValidChannel(ch) && (device.OTADeviceID == "" || device.OTAChannel == "")
+		if photoframe.ValidChannel(ch) && ch != device.OTAChannel && device.PendingOTAChannel == "" && (device.OTAChannel != "" || device.OTADeviceID == "") {
+			h.db.Model(&model.Device{}).Where("id = ? AND host = ? AND ota_channel = ? AND ota_device_id = ? AND pending_ota_channel = ''", device.ID, device.Host, device.OTAChannel, device.OTADeviceID).UpdateColumn("ota_channel", ch)
+		}
+		if !device.AuthRequired && (device.PendingOTAChannel != "" || (discover && h.mayProbeChannel(device.ID, time.Now()))) {
+			c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
+			// Count from the response, since generating a picture may take minutes.
+			defer h.deliverChannel(device.ID, device.Host)
+		}
+	}
 
 	// Record what the frame reports with each fetch (battery level and
 	// firmware version), so the dashboard can show the last known state
@@ -626,6 +642,11 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 	var configMap map[string]interface{}
 	if len(req.Config) > 0 {
 		json.Unmarshal(req.Config, &configMap)
+	}
+	for key := range configMap {
+		if service.IsChannelKey(key) {
+			return respondError(c, http.StatusBadRequest, "use PUT /api/devices/:id/ota/channel to change the firmware channel")
+		}
 	}
 	// The frame password changes only through POST
 	// /devices/:id/frame-password, which keeps the stored one in step. Here
@@ -1251,6 +1272,59 @@ func (h *ImageHandler) setScheduleEditPending(device *model.Device, pending bool
 		Where("id = ? AND config_last_updated = ? AND device_config = ?",
 			device.ID, device.ConfigLastUpdated, device.DeviceConfig).
 		Update("schedule_edit_pending", pending)
+}
+
+// Frames behind NAT may never be reachable. Limit discovery to the same
+// interval as a failed config pull, independently of any pending user edit.
+func (h *ImageHandler) mayProbeChannel(id uint, now time.Time) bool {
+	h.pullsMu.Lock()
+	defer h.pullsMu.Unlock()
+	if now.Sub(h.otaProbes[id]) < pullRetry {
+		return false
+	}
+	if h.otaProbes == nil {
+		h.otaProbes = map[uint]time.Time{}
+	}
+	h.otaProbes[id] = now
+	return true
+}
+
+// The frame starts its HTTP server after transferring and displaying the
+// picture. Allow for a slow panel without asking the frame to stay up longer.
+const channelRetryWindow = 90*time.Second + postRotateWaitSec*time.Second
+
+type channelTarget struct {
+	id   uint
+	host string
+}
+
+// Each image response opens another full window, even if a worker is
+// still retrying the previous one.
+func (h *ImageHandler) extendChannelWindow(target channelTarget, now time.Time) bool {
+	_, running := h.otaDeliveries.Swap(target, now.Add(channelRetryWindow))
+	return !running
+}
+
+func (h *ImageHandler) deliverChannel(id uint, host string) {
+	target := channelTarget{id, host}
+	if !h.extendChannelWindow(target, time.Now()) {
+		return
+	}
+	go func() {
+		for {
+			deadline, _ := h.otaDeliveries.Load(target)
+			if time.Now().Before(deadline.(time.Time)) {
+				result, err := service.FrameOTAChannel(h.db, id, service.OTARequest{Host: host, Wake: true})
+				if err == nil && (result.Pending != "" || result.DeviceID == "" || result.Channel == "") && (result.State == "offline" || result.State == "busy") {
+					time.Sleep(2 * time.Second)
+					continue
+				}
+			}
+			if h.otaDeliveries.CompareAndDelete(target, deadline) {
+				return
+			}
+		}
+	}()
 }
 
 // pushWithoutImage delivers a stored edit the frame lacks when there is no

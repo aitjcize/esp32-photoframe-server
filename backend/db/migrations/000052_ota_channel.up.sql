@@ -1,0 +1,3 @@
+ALTER TABLE devices ADD COLUMN ota_channel TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN pending_ota_channel TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN ota_device_id TEXT NOT NULL DEFAULT '';

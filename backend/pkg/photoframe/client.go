@@ -421,6 +421,9 @@ func (c *Client) checkReachability(ip string) error {
 }
 
 type SystemInfo struct {
+	// Only a string identifies an OTA-capable frame. Other displays may
+	// use this optional field for a numeric identifier.
+	DeviceID   any    `json:"device_id"`
 	DeviceName string `json:"device_name"`
 	Width      int    `json:"width"`
 	Height     int    `json:"height"`

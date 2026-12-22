@@ -137,6 +137,11 @@ type Device struct {
 	// asked about.
 	AuthRequired bool       `json:"auth_required" gorm:"default:false"`
 	AuthFailedAt *time.Time `json:"auth_failed_at"`
+	// OTA channel changes go directly to the frame, outside device config sync.
+	OTAChannel        string `json:"-" gorm:"column:ota_channel;default:''"`
+	PendingOTAChannel string `json:"-" gorm:"column:pending_ota_channel;default:''"`
+	OTADeviceID       string `json:"-" gorm:"column:ota_device_id;default:''"`
+
 	// Remote config sync fields (JSON blobs synced from/to device)
 	DeviceConfig             string `json:"device_config" gorm:"default:'{}'"`
 	DeviceProcessingSettings string `json:"device_processing_settings" gorm:"default:'{}'"`

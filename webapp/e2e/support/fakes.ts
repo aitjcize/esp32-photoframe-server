@@ -87,6 +87,7 @@ const parseJSON = (b: Buffer) => (b.length ? JSON.parse(b.toString()) : {});
 // (backend/pkg/photoframe/client.go).
 
 export interface FrameOptions {
+  channel?: 'stable' | 'dev';
   name?: string;
   width?: number;
   height?: number;
@@ -104,6 +105,7 @@ export interface FrameOptions {
 
 export interface FakeFrame extends FakeServer {
   state: {
+    channel?: 'stable' | 'dev';
     name: string;
     password: string;
     config: Record<string, any>;
@@ -119,6 +121,7 @@ export async function startFakeFrame(
 ): Promise<FakeFrame> {
   const state = {
     name: opts.name ?? 'Fake Frame',
+    channel: opts.channel,
     password: opts.password ?? '',
     config: {
       device_name: opts.name ?? 'Fake Frame',
@@ -183,6 +186,15 @@ export async function startFakeFrame(
           version: opts.version ?? 'v2.21.0',
           display_type: opts.displayType ?? 'spectra6',
         });
+      case 'GET /api/ota/status':
+        return json(res, 200, {
+          channel: state.channel,
+          device_id: 'test-frame',
+        });
+      case 'PUT /api/ota/channel':
+        if (!state.channel) return json(res, 404, {});
+        state.channel = parseJSON(req.body).channel;
+        return json(res, 200, { status: 'success' });
       case 'GET /api/config':
         // Firmware with frame passwords reports whether one is in use.
         return json(res, 200, {

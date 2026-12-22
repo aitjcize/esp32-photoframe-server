@@ -105,20 +105,33 @@ func schedulesOf(cfg map[string]json.RawMessage) ([]FrameSchedule, bool) {
 	return s, true
 }
 
+// Channel changes require an explicit request to the frame's OTA endpoint.
+func IsChannelKey(key string) bool {
+	switch strings.ToLower(key) {
+	case "channel", "ota_channel", "dev_channel":
+		return true
+	}
+	return false
+}
+
 // ConfigForFrame is what may be sent of a stored config: next to
 // rotate_schedules, rotate_cron as their rules (firmware without schedules,
 // as after an OTA rollback, still runs them), no rotate_interval and none of
 // the legacy device-wide source settings.
 func ConfigForFrame(cfg map[string]interface{}) map[string]interface{} {
-	list, ok := cfg["rotate_schedules"].([]interface{})
-	if !ok {
-		return cfg
+	if cfg == nil {
+		return nil
 	}
+	list, scheduled := cfg["rotate_schedules"].([]interface{})
 	out := make(map[string]interface{}, len(cfg))
 	for k, v := range cfg {
-		if _, legacy := LegacySourceKeys[k]; !legacy && k != "rotate_cron" && k != "rotate_interval" {
+		_, legacy := LegacySourceKeys[k]
+		if !IsChannelKey(k) && (!scheduled || (!legacy && k != "rotate_cron" && k != "rotate_interval")) {
 			out[k] = v
 		}
+	}
+	if !scheduled {
+		return out
 	}
 	var schedules []FrameSchedule
 	if raw, err := json.Marshal(list); err == nil && json.Unmarshal(raw, &schedules) == nil {
@@ -134,7 +147,7 @@ func WithoutSchedule(cfg map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(cfg))
 	for k, v := range cfg {
 		_, legacy := LegacySourceKeys[k]
-		if !legacy && k != "rotate_cron" && k != "rotate_interval" && k != "rotate_schedules" {
+		if !IsChannelKey(k) && !legacy && k != "rotate_cron" && k != "rotate_interval" && k != "rotate_schedules" {
 			out[k] = v
 		}
 	}

@@ -69,6 +69,9 @@ function routes(over: Record<string, any> = {}) {
     'GET gallery/photos': { data: { photos: [], total: 0 } },
     'GET auth/sessions': { data: [] },
     'GET auth/tokens': { data: [] },
+    'GET devices/1/ota/channel': {
+      data: { channel: '', state: 'unsupported' },
+    },
     'GET devices/1/config': {
       data: deviceConfig(
         {
@@ -301,6 +304,73 @@ describe('Settings device dialog', () => {
     expect(document.querySelector('.v-autocomplete--active-menu')).toBeNull();
   });
 
+  it('explains how to recheck the original frame when its identity is unverified', async () => {
+    await mountSettings({
+      'GET devices/1/ota/channel': {
+        data: { channel: '', pending: '', state: 'unverified' },
+      },
+    });
+    await click(editButton(0));
+    const advanced = Array.from(
+      document.querySelectorAll('.v-expansion-panel-title')
+    ).find((t) => t.textContent?.includes('Advanced')) as HTMLElement;
+    await click(advanced);
+    expect(document.body.textContent).toContain(
+      'Reopen these settings while the original frame is awake'
+    );
+    expect(document.body.textContent).not.toContain('Release channel');
+  });
+
+  it('keeps channel changes separate from Save and lets the owner cancel a queued change', async () => {
+    const status = {
+      host: colorFrame.host,
+      device_id: 'abc',
+      channel: 'stable',
+      pending: '',
+      state: 'offline',
+    };
+    await mountSettings({
+      'GET devices/1/ota/channel': { data: status },
+      'PUT devices/1/ota/channel': { data: { ...status, pending: 'dev' } },
+      'DELETE devices/1/ota/channel': {
+        data: { ...status, state: 'cancelled' },
+      },
+    });
+    await click(editButton(0));
+    await click(
+      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
+        (t) => t.textContent?.includes('Advanced')
+      ) as HTMLElement
+    );
+    const selector = wrapper
+      .findComponent({ name: 'ReleaseChannel' })
+      .findComponent({ name: 'VSelect' });
+    expect(selector.props('modelValue')).toBe('stable');
+    expect(document.body.textContent).toContain('use Check and Install');
+    expect(backend.calls('GET devices/1/ota/channel')[0].query.host).toBe(
+      colorFrame.host
+    );
+    selector.vm.$emit('update:modelValue', 'dev');
+    await flushPromises();
+    expect(backend.calls('PUT devices/1/ota/channel')[0].body).toEqual({
+      host: colorFrame.host,
+      device_id: 'abc',
+      channel: 'dev',
+    });
+    expect(document.body.textContent).toContain('Queued channel: Dev');
+    expect(selector.props('modelValue')).toBe('stable');
+    await click(findButton('Cancel change', '.v-dialog'));
+    expect(backend.calls('DELETE devices/1/ota/channel')[0].body.channel).toBe(
+      'dev'
+    );
+    expect(document.body.textContent).not.toContain('Queued channel');
+    await click(findButton('Save', '.v-dialog'));
+    const { config } = backend.calls('PUT devices/1/config')[0].body;
+    expect(config).not.toHaveProperty('channel');
+    expect(config).not.toHaveProperty('ota_channel');
+    expect(backend.calls('PUT devices/1/ota/channel')).toHaveLength(1);
+  });
+
   it('neither shows nor sends the mirror setting older firmware reports', async () => {
     await mountSettings({
       'GET devices/1/config': {
@@ -321,6 +391,7 @@ describe('Settings device dialog', () => {
       'Update firmware automatically'
     );
     expect(document.body.textContent).not.toContain('Mirror');
+    expect(document.body.textContent).not.toContain('Release channel');
     await click(findButton('Save', '.v-dialog'));
     const config = backend.calls('PUT devices/1/config')[0].body.config;
     expect(config).not.toHaveProperty('display_mirror');

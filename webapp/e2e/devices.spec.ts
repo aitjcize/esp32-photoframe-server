@@ -366,6 +366,22 @@ test('changing the password on the frame changes it there and on the server', as
   ).toBeVisible();
 });
 
+test('switches the release channel independently of config sync', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ channel: 'stable', config: { auto_update: false } });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await choose(app, d.getByLabel('Release channel'), 'Dev');
+  await expect.poll(() => f.state.channel).toBe('dev');
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+  expect(f.requests('/api/ota/channel')).toHaveLength(1);
+  expect(f.state.config).not.toHaveProperty('channel');
+});
+
 // Older firmware reports a display_mirror setting (#161); the panel choice
 // replaced it, and the server neither shows it nor sends it back.
 test('the mirror setting older firmware reports is neither shown nor sent', async ({
@@ -381,6 +397,7 @@ test('the mirror setting older firmware reports is neither shown nor sent', asyn
   await d.getByRole('button', { name: 'Advanced', exact: true }).click();
   const autoUpdate = d.getByLabel('Update firmware automatically');
   await expect(autoUpdate).toBeVisible();
+  await expect(d.getByLabel('Release channel')).toHaveCount(0);
   await expect(d.getByText('Mirror', { exact: false })).toHaveCount(0);
 
   await autoUpdate.check();

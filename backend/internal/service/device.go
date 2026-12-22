@@ -155,7 +155,7 @@ var ErrDeviceNotFound = errors.New("device not found")
 
 func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, showDate, showPhotoDate, showWeather bool, weatherLat, weatherLon float64, layout string, displayMode string, showCalendar bool, calendarID string, dateFormat string) (*model.Device, error) {
 	// Try to fetch device info (works on LAN, fails for remote devices)
-	var name string
+	var name, otaDeviceID string
 	var width, height int
 	var orientation, boardName, displayType string
 
@@ -186,6 +186,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 		orientation = "landscape"
 	} else {
 		name = sysInfo.DeviceName
+		otaDeviceID, _ = sysInfo.DeviceID.(string)
 		width = sysInfo.Width
 		height = sysInfo.Height
 		boardName = sysInfo.BoardName
@@ -227,6 +228,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 
 	device := &model.Device{
 		HTTPPassword:             httpPassword,
+		OTADeviceID:              otaDeviceID,
 		AuthRequired:             authRequired,
 		AuthFailedAt:             authFailedAt,
 		Name:                     name,
@@ -350,6 +352,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 	// refuses) -- and the refusal flag was the old frame's too.
 	omit := []string{}
 	if hostChanged {
+		device.OTAChannel, device.PendingOTAChannel, device.OTADeviceID = "", "", ""
 		device.HTTPPassword = ""
 		device.AuthRequired = false
 		device.AuthFailedAt = nil
@@ -357,7 +360,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 		// old host's frame: the next save pushes them to the new one.
 		device.ConfigUndelivered = true
 	} else {
-		omit = append(omit, "http_password", "auth_required", "auth_failed_at", "config_undelivered")
+		omit = append(omit, "ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "auth_required", "auth_failed_at", "config_undelivered")
 	}
 	if err := s.db.Omit(omit...).Save(&device).Error; err != nil {
 		return nil, err
@@ -443,7 +446,7 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	// for the flag, what the frame's answers to these very fetches recorded.
 	// Pruned with it, so a save stored in between isn't pruned against it
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
+		if err := tx.Omit("ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
 			return err
 		}
 		if err := PruneForFrameConfig(tx, device.ID, device.DeviceConfig); err != nil {
@@ -469,6 +472,9 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 }
 
 func (s *DeviceService) DeleteDevice(id uint) error {
+	// Finish a queued channel change before removal, taking the locks
+	// in the same order as delivery.
+	defer holdOTAChannel(s.db, id)()
 	// Not in the middle of a frame password change, whose result would
 	// then have nowhere to be stored.
 	defer holdFrameCreds(id)()

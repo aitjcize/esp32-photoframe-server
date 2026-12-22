@@ -34,6 +34,32 @@ func NewDeviceHandler(deviceService *service.DeviceService, conns *service.Conne
 
 // ... existing methods ... (List, Add, Update, Delete, Push)
 
+// /api/devices/:id/ota/channel is session-only, like changing a frame password.
+func (h *DeviceHandler) OTAChannel(c echo.Context) error {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		return respondError(c, http.StatusBadRequest, "invalid device")
+	}
+	req := service.OTARequest{Host: c.QueryParam("host")}
+	if c.Request().Method != http.MethodGet {
+		if c.Bind(&req) != nil || !photoframe.ValidChannel(req.Channel) {
+			return respondError(c, http.StatusBadRequest, "expected stable or dev")
+		}
+		req.Cancel = c.Request().Method == http.MethodDelete
+	}
+	result, err := service.FrameOTAChannel(h.db, uint(id), req)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return respondError(c, http.StatusNotFound, "device not found")
+	case errors.Is(err, service.ErrFrameChanged):
+		return respondError(c, http.StatusConflict, err.Error())
+	case err != nil:
+		return respondError(c, http.StatusInternalServerError, "could not access release channel")
+	}
+	c.Response().Header().Set("Cache-Control", "no-store")
+	return c.JSON(http.StatusOK, result)
+}
+
 // GET /api/devices
 func (h *DeviceHandler) ListDevices(c echo.Context) error {
 	devices, err := h.deviceService.ListDevices()
