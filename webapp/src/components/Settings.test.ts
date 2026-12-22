@@ -7,6 +7,7 @@ import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
 import {
   click,
   fakeBackend,
+  type SeenRequest,
   findButton,
   flushPromises,
   freshPinia,
@@ -680,18 +681,15 @@ describe('Settings frame schedules', () => {
     await click(tab('Auto Rotate')!);
     expect(() => inputByLabel('Rotation Mode')).toThrow();
     expect(() => inputByLabel('Use this server as image source')).toThrow();
-    // The frame's own photo source on this server, which a schedule may use
-    expect(document.body.textContent).toContain('Photos from this server');
-    expect(inputByLabel('Source on this server')).toBeTruthy();
+    // Each schedule picks its own; there is no frame-wide one to pick
+    expect(() => inputByLabel('Source on this server')).toThrow();
 
     await click(document.querySelector('button[title="Edit schedule 2"]')!);
     expect(inputByLabel('Order')).toBeTruthy();
     await click(findButton('Cancel', '.v-dialog'));
 
-    // Without a schedule on this server there is nothing to pick there
     schedules()[0].source = 'storage';
     await flushPromises();
-    expect(document.body.textContent).not.toContain('Photos from this server');
     await click(findButton('Save', '.v-dialog'));
     // Kept for the frame until it has the edit; the server clears it then
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
@@ -787,28 +785,212 @@ describe('Settings frame schedules', () => {
     );
   });
 
-  it('does not bind a copy of a schedule whose albums did not load', async () => {
+  // A frame from before per-schedule sources: its schedule on this server
+  // has no binding and is served the frame's source.
+  const unboundFrame = {
+    ...colorFrame,
+    source: 'gallery',
+    rotation_order: 'oldest_first',
+    schedule_bindings: [],
+  };
+
+  it("starts a schedule without a binding from the frame's source and saves it as its own", async () => {
     await mountSettings({
       ...scheduleRoutes(),
-      'GET devices/1/schedules/0a1b2c3d/albums': {
-        status: 500,
-        data: { error: 'boom' },
+      'GET devices': { data: [unboundFrame] },
+      'GET devices/1/albums': (req: SeenRequest) =>
+        req.query.source === 'gallery'
+          ? { data: { album_ids: [7] } }
+          : { data: { album_ids: [] } },
+    });
+    await click(editButton(0));
+    expect(schedules()[0].binding).toMatchObject({
+      key: 'gallery',
+      rotation_order: 'oldest_first',
+      album_ids: [7],
+    });
+    // A schedule not on this server starts on the gallery when moved here
+    expect(schedules()[1].binding.album_ids).toEqual([]);
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
+    ).toMatchObject({ source: 'gallery', rotation_order: 'oldest_first' });
+    expect(
+      backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
+    ).toMatchObject({ album_ids: [7] });
+  });
+
+  it("holds the schedules until the frame's albums are in", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => (release = r));
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [unboundFrame] },
+      'GET devices/1/albums': async () => {
+        await pending;
+        return { data: { album_ids: [7] } };
       },
     });
     await click(editButton(0));
-    const copy = newSchedule(true, schedules()[0]);
-    schedules().push(copy);
-    await click(findButton('Save', '.v-dialog'));
-    expect(
-      backend.seen.filter((r) =>
-        r.path.startsWith(`devices/1/schedules/${copy.id}`)
-      )
-    ).toEqual([]);
-    expect(snackbar.message).toContain(
-      "A new schedule's albums couldn't be loaded"
+    await click(tab('Auto Rotate')!);
+    expect(wrapper.findComponent({ name: 'RotationSchedule' }).exists()).toBe(
+      false
     );
-    // Nothing saved: the frame doesn't get the schedule without its albums
-    expect(backend.calls('PUT devices/1/config')).toEqual([]);
+    await click(findButton('Save', '.v-dialog'));
+    expect(snackbar.message).toContain('Still loading');
+    expect(backend.seen.filter((r) => r.method === 'PUT')).toEqual([]);
+
+    release();
+    await flushPromises();
+    expect(wrapper.findComponent({ name: 'RotationSchedule' }).exists()).toBe(
+      true
+    );
+    expect(schedules()[0].binding.album_ids).toEqual([7]);
+  });
+
+  it("drops another frame's album load that finishes late", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => (release = r));
+    const hall = { ...unboundFrame, id: 2, name: 'Hall' };
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [unboundFrame, hall] },
+      'GET devices/1/albums': async () => {
+        await pending;
+        return { data: { album_ids: [99] } };
+      },
+      'GET devices/2/config': scheduleRoutes()['GET devices/1/config'],
+      'GET devices/2/albums': { data: { album_ids: [7] } },
+    });
+    await click(editButton(0));
+    // Sync waits for the schedules' sources too
+    expect(
+      findButton('Sync from Device', '.v-dialog').hasAttribute('disabled')
+    ).toBe(true);
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    expect(schedules()[0].binding.album_ids).toEqual([7]);
+
+    release();
+    await flushPromises();
+    const state = (wrapper.vm as any).$.setupState;
+    expect(state.deviceGalleryAlbumIds).toEqual([7]);
+    expect(schedules()[0].binding.album_ids).toEqual([7]);
+  });
+
+  it('drops a config load of an earlier opening that finishes late', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => (release = r));
+    let first = true;
+    const config = scheduleRoutes()['GET devices/1/config'];
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [unboundFrame] },
+      'GET devices/1/config': async () => {
+        if (first) {
+          first = false;
+          await pending;
+        }
+        return config;
+      },
+      'GET devices/1/albums': { data: { album_ids: [7] } },
+    });
+    // Opened, closed while its config loads, and opened again
+    click(editButton(0));
+    await flushPromises();
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(0));
+    expect(schedules()[0].binding.album_ids).toEqual([7]);
+
+    release();
+    await flushPromises();
+    expect(schedules()[0].binding).toMatchObject({
+      key: 'gallery',
+      album_ids: [7],
+    });
+  });
+
+  it('drops a sync that finishes after the dialog was opened again', async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => (release = r));
+    const hall = { ...unboundFrame, id: 2, name: 'Hall' };
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [unboundFrame, hall] },
+      'GET devices/1/albums': { data: { album_ids: [7] } },
+      'GET devices/2/config': scheduleRoutes()['GET devices/1/config'],
+      'GET devices/2/albums': { data: { album_ids: [8] } },
+      'POST devices/1/refresh': async () => {
+        await pending;
+        return {
+          status: 409,
+          data: {
+            error: 'frame password required',
+            code: 'frame_auth_required',
+          },
+        };
+      },
+    });
+    await click(editButton(0));
+    click(findButton('Sync from Device', '.v-dialog'));
+    await flushPromises();
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    release();
+    await flushPromises();
+    const state = (wrapper.vm as any).$.setupState;
+    expect(state.editingDevice.id).toBe(2);
+    expect(state.scheduleSourcesReady).toBe(true);
+    expect(schedules()[0].binding.album_ids).toEqual([8]);
+    expect(backend.calls('POST devices/2/refresh')).toEqual([]);
+    // No password prompt for a frame no longer on screen
+    expect(useFramePasswordPrompt().state.show).toBe(false);
+  });
+
+  it("shows an older frame's image source once its albums are in", async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((r) => (release = r));
+    await mountSettings({
+      ...scheduleRoutes({ rotate_schedules: undefined }),
+      'GET devices/1/albums': async () => {
+        await pending;
+        return { data: { album_ids: [7] } };
+      },
+    });
+    click(editButton(0));
+    await flushPromises();
+    await click(tab('Auto Rotate')!);
+    // Not editable while its selection loads, which would overwrite an edit
+    expect(() => inputByLabel('Rotation Mode')).toThrow();
+    release();
+    await flushPromises();
+    expect(inputByLabel('Rotation Mode')).toBeTruthy();
+  });
+
+  it("keeps the frame's own source when saving, as nothing shows it", async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [{ ...boundFrame, source: '' }] },
+    });
+    await click(editButton(0));
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1')[0].body.source).toBe('');
+  });
+
+  it("doesn't save a schedule whose albums would come from a frame selection that didn't load", async () => {
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET devices': { data: [unboundFrame] },
+      'GET devices/1/albums': { status: 500, data: { error: 'boom' } },
+    });
+    await click(editButton(0));
+    expect(schedules()[0].binding.album_ids).toBeNull();
+    await click(findButton('Save', '.v-dialog'));
+    expect(snackbar.message).toContain(
+      "A schedule's albums couldn't be loaded"
+    );
+    // Nothing saved: the schedule would widen to all photos
+    expect(backend.seen.filter((r) => r.method === 'PUT')).toEqual([]);
   });
 
   it('keeps the photo sources after syncing from the device', async () => {
@@ -931,16 +1113,16 @@ describe('Settings frame schedules', () => {
     expect(inputByLabel('Photos from this server')).toBeTruthy();
     const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
     const binding = (editor.props() as any).binding;
-    expect(binding.key).toBe('');
+    // A schedule new to this server starts on the gallery
+    expect(binding.key).toBe('gallery');
     // Shown alone, not with the list's first heading ("Built-in")
     expect(
-      [...editor.element.querySelectorAll('.v-select__selection')].map((e) =>
-        e.textContent!.trim()
-      )
-    ).toEqual(["This frame's photo source"]);
-    await (editor.vm as any).$.setupState.setKey('frame');
-    expect(binding.key).toBe('');
-    (editor.vm as any).$.setupState.setKey('gallery');
+      [
+        ...editor.element
+          .querySelector('.v-select')!
+          .querySelectorAll('.v-select__selection'),
+      ].map((e) => e.textContent!.trim())
+    ).toEqual(['Gallery']);
     binding.album_ids = [7];
     (editor.vm as any).$.setupState.setKey('fractal');
     expect(binding.album_ids).toEqual([]);

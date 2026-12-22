@@ -122,11 +122,15 @@ test('a schedule fetches from this server with a photo source of its own', async
     d.getByText('every day · Fractal (Mandelbrot zoom)')
   ).toBeVisible();
 
-  // A new schedule starts with the settings of the one before
+  // A new schedule starts with the settings of the one before, but on the
+  // gallery rather than its photo source
   await d.getByRole('button', { name: 'Add schedule' }).click();
   await expect(
     schedule.getByLabel('Use this server as image source')
   ).toBeChecked();
+  await expect(
+    schedule.locator('.v-select', { hasText: 'Photos from this server' })
+  ).toContainText('Gallery');
   await schedule.getByRole('button', { name: 'Cancel' }).click();
   await save(app);
 

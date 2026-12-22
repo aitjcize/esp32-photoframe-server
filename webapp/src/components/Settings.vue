@@ -1334,7 +1334,14 @@
                         />
                         <!-- Nothing here applies while it is off -->
                         <div v-if="deviceConfig.auto_rotate" class="ml-sm-10">
+                          <v-progress-linear
+                            v-if="!scheduleSourcesReady"
+                            indeterminate
+                            color="primary"
+                            class="my-4"
+                          />
                           <RotationSchedule
+                            v-else
                             v-model="deviceConfig.rotate_schedules"
                             :sleep="
                               deviceSupportsCron ? null : sleepPreviewWindow
@@ -1362,25 +1369,19 @@
                             </template>
                           </RotationSchedule>
                           <!-- Grouped like the frame's own settings page;
-                               a frame with schedules sets them per schedule -->
+                               a frame with schedules sets them per schedule,
+                               in the schedule's dialog -->
                           <v-card
-                            v-if="!deviceSupportsSchedules || serverSource"
+                            v-if="
+                              !deviceSupportsSchedules && scheduleSourcesReady
+                            "
                             variant="outlined"
                             class="mt-4"
                           >
-                            <v-card-title class="text-subtitle-1">{{
-                              deviceSupportsSchedules
-                                ? 'Photos from this server'
-                                : 'Image source'
-                            }}</v-card-title>
+                            <v-card-title class="text-subtitle-1"
+                              >Image source</v-card-title
+                            >
                             <v-card-text class="pt-2">
-                              <div
-                                v-if="deviceSupportsSchedules"
-                                class="text-caption text-medium-emphasis mb-2"
-                              >
-                                For the schedules that use this frame's photo
-                                source.
-                              </div>
                               <v-select
                                 v-if="!deviceSupportsSchedules"
                                 v-model="deviceConfig.rotation_mode"
@@ -2449,6 +2450,7 @@
                       variant="text"
                       size="small"
                       :loading="syncingFromDevice"
+                      :disabled="!scheduleSourcesReady"
                       @click="syncFromDevice"
                     >
                       <v-icon start>mdi-sync</v-icon>
@@ -2965,7 +2967,11 @@ const scheduleFromServer = (s: ScheduleItem) =>
   deviceSupportsSchedules.value && fetchesFromServer(s, isServerUrl);
 
 // Each schedule's binding, with its albums, as the server has it.
-const loadScheduleBindings = async (device: Device) => {
+const loadScheduleBindings = async (
+  device: Device,
+  generation = editLoadGeneration
+) => {
+  if (generation !== editLoadGeneration) return;
   loadedScheduleBindings = new Set();
   if (!deviceSupportsSchedules.value) return;
   const bindings = device.schedule_bindings || [];
@@ -2983,6 +2989,7 @@ const loadScheduleBindings = async (device: Device) => {
           albumIds = null;
         }
       }
+      if (generation !== editLoadGeneration) return;
       s.binding = {
         key: deviceSourceKeyFor(b.source, b.image_connection_id),
         rotation_order: b.rotation_order || 'random',
@@ -2993,6 +3000,55 @@ const loadScheduleBindings = async (device: Device) => {
       };
     })
   );
+};
+
+// The frame's own album selection per source, and the sources whose
+// selection didn't load.
+const frameAlbumIds: Record<string, { value: number[] }> = {
+  gallery: deviceGalleryAlbumIds,
+  immich: deviceImmichAlbumIds,
+  nextcloud_memories: deviceNextcloudAlbumIds,
+  synology_photos: deviceSynologyAlbumIds,
+  unsplash: deviceUnsplashAlbumIds,
+  pexels: devicePexelsAlbumIds,
+};
+let frameAlbumsUnread = new Set<string>();
+// The frame's album selections loading, which the prefill waits for
+let frameAlbumsLoaded: Promise<void> = Promise.resolve();
+// False while the schedules' photo sources load: the schedules can't be
+// edited nor the frame saved until each has its selection
+const scheduleSourcesReady = ref(true);
+// Counts the openings of the edit dialog, so a load another frame's dialog
+// started is dropped when it finishes
+let editLoadGeneration = 0;
+
+// A schedule fetching from here without a binding of its own is served the
+// frame's source, so its dialog starts from that, the frame's albums
+// included; saving makes it the schedule's own. Albums that couldn't be read
+// are null, so a save refuses rather than widen the selection.
+const prefillUnboundSchedules = () => {
+  if (!deviceSupportsSchedules.value || !editingDevice.source) return;
+  const source = editingDevice.source;
+  const ordered = orderedSources.includes(source);
+  const unread =
+    frameAlbumsUnread.has(source) ||
+    (source !== 'gallery' && !hasConnections(source));
+  for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
+    if (!s.id || loadedScheduleBindings.has(s.id) || !scheduleFromServer(s)) {
+      continue;
+    }
+    const ids = !ordered
+      ? []
+      : unread
+        ? null
+        : [...(frameAlbumIds[source]?.value || [])];
+    s.binding = {
+      key: deviceSourceKeyFor(source, editingDevice.image_connection_id),
+      rotation_order: editingDevice.rotation_order || 'random',
+      album_ids: ids,
+      albums: ordered ? { [source]: ids && [...ids] } : {},
+    };
+  }
 };
 
 // A schedule's album selection for a source; [] when it has none stored,
@@ -3010,7 +3066,8 @@ const loadScheduleAlbums = async (
 };
 
 // Albums that didn't load are kept as they are, but a new binding (one
-// copied from such a schedule) has none to keep: it would show everything.
+// prefilled from the frame's selection) has none to keep: it would show
+// everything.
 const unresolvedCopiedAlbums = () =>
   deviceSupportsSchedules.value &&
   (deviceConfig.rotate_schedules as ScheduleItem[]).some(
@@ -3516,9 +3573,15 @@ const sleepPreviewWindow = computed(() => ({
   end: hhmmToMinutes(deviceConfig.sleep_end_time),
 }));
 
-const loadDeviceConfig = async (deviceId: number) => {
+// The generation is the edit dialog's opening this load is for; a reply
+// after the dialog reopened is dropped.
+const loadDeviceConfig = async (
+  deviceId: number,
+  generation = editLoadGeneration
+) => {
   try {
     const data = await getDeviceConfig(deviceId);
+    if (generation !== editLoadGeneration) return;
     const parse = parseStoredJSON;
 
     // Config
@@ -3676,11 +3739,19 @@ const loadDeviceConfig = async (deviceId: number) => {
 };
 
 const syncFromDevice = async () => {
-  if (!editingDevice.id) return;
+  // Not while the schedules' sources load: they would be marked ready early
+  if (!editingDevice.id || !scheduleSourcesReady.value) return;
   syncingFromDevice.value = true;
+  // Once the schedules are read again they wait for their sources
+  let reread = false;
+  scheduleSourcesReady.value = false;
+  // Dropped if the dialog is closed and opened again meanwhile
+  const generation = editLoadGeneration;
+  const stale = () => generation !== editLoadGeneration;
   try {
     await refreshDevice(editingDevice.id);
     await loadDevices();
+    if (stale()) return;
     // Re-load the updated device into the dialog
     const updated = availableDevices.value.find(
       (d: Device) => d.id === editingDevice.id
@@ -3688,14 +3759,22 @@ const syncFromDevice = async () => {
     if (updated) Object.assign(editingDevice, updated);
     // Reload device config to reflect synced values, and the schedules'
     // photo sources, which a save would otherwise clear
-    await loadDeviceConfig(editingDevice.id!);
-    await loadScheduleBindings(editingDevice as Device);
+    reread = true;
+    await loadDeviceConfig(editingDevice.id!, generation);
+    await loadScheduleBindings(editingDevice as Device, generation);
+    await frameAlbumsLoaded;
+    if (stale()) return;
+    prefillUnboundSchedules();
+    reread = false;
     showMessage('Settings synced from device');
   } catch (e: any) {
+    // Another opening's dialog is on screen now
+    if (stale()) return;
     if (isFrameAuthRefusal(e)) {
       // The frame wants its password: show the refusal, ask, and sync again
       // once the password is in.
       syncingFromDevice.value = false;
+      if (!reread && !stale()) scheduleSourcesReady.value = true;
       await reflectFrameRefusal(editingDevice.id);
       if ((await promptForEditingDevice()).saved) await syncFromDevice();
       return;
@@ -3706,6 +3785,7 @@ const syncFromDevice = async () => {
     );
   } finally {
     syncingFromDevice.value = false;
+    if (!reread && !stale()) scheduleSourcesReady.value = true;
   }
 };
 
@@ -3888,6 +3968,9 @@ const editDevice = async (device: Device) => {
   resetFramePasswordState();
   deviceDialogTab.value = 'general';
   showEditDeviceDialog.value = true;
+  frameAlbumsUnread = new Set();
+  scheduleSourcesReady.value = false;
+  const generation = ++editLoadGeneration;
   deviceGalleryAlbumIds.value = [];
   deviceImmichAlbumIds.value = [];
   deviceNextcloudAlbumIds.value = [];
@@ -3904,8 +3987,9 @@ const editDevice = async (device: Device) => {
     }
   }
   // Load device remote config
-  await loadDeviceConfig(device.id);
-  await loadScheduleBindings(device);
+  await loadDeviceConfig(device.id, generation);
+  await loadScheduleBindings(device, generation);
+  if (generation !== editLoadGeneration) return;
   // Load the synced albums of every connection plus this device's bindings
   // (best-effort).
   const connectionBindings: [
@@ -3924,7 +4008,7 @@ const editDevice = async (device: Device) => {
     ['unsplash', deviceUnsplashAlbumIds, deviceUnsplashSyncedAlbums],
     ['pexels', devicePexelsAlbumIds, devicePexelsSyncedAlbums],
   ];
-  await Promise.all(
+  frameAlbumsLoaded = Promise.all(
     connectionBindings.map(async ([source, ids, synced]) => {
       // The gallery has albums without connections.
       if (source !== 'gallery' && !hasConnections(source)) return;
@@ -3933,19 +4017,38 @@ const editDevice = async (device: Device) => {
         // limited to an album that was later unticked (before that was
         // refused), and the picker has to show it so it can be unticked.
         const albums = await api.get(`/albums?source=${source}`);
+        // The catalog and the selection are shown together: the pickers
+        // aren't editable before the selection is in
+        let selected: number[] | null = null;
+        try {
+          const res = await api.get(
+            `/devices/${device.id}/albums?source=${source}`
+          );
+          selected = res.data?.album_ids || [];
+        } catch {
+          selected = null;
+        }
+        if (generation !== editLoadGeneration) return;
         synced.value = albums.data || [];
-        const res = await api.get(
-          `/devices/${device.id}/albums?source=${source}`
-        );
-        ids.value = res.data?.album_ids || [];
+        if (selected) ids.value = selected;
+        else frameAlbumsUnread.add(source);
       } catch (e) {
         // Non-fatal: leave bindings empty
+        if (generation === editLoadGeneration) frameAlbumsUnread.add(source);
       }
     })
-  );
+  ).then(() => {});
+  await frameAlbumsLoaded;
+  if (generation !== editLoadGeneration) return;
+  prefillUnboundSchedules();
+  scheduleSourcesReady.value = true;
 };
 
 const saveDevice = async () => {
+  if (editingDevice.id && !scheduleSourcesReady.value) {
+    showMessage("Still loading the schedules' photo sources", true);
+    return;
+  }
   if (!editingDevice.host) {
     showMessage('Host is required', true);
     return;
@@ -4008,9 +4111,10 @@ const saveDevice = async () => {
       if (!editingDevice.id) return;
       // Per-device source: stored on the device record when this server is the
       // URL image source; empty otherwise.
-      // A frame with schedules may still fetch from the source it has until
-      // the edit reaches it; the server clears it then
-      const keepSource = deviceSupportsSchedules.value && !serverSource.value;
+      // A frame with schedules sets its sources per schedule: its own one is
+      // only what unbound schedules are served, and the server clears it once
+      // none fetches from here
+      const keepSource = deviceSupportsSchedules.value;
       const deviceSource = keepSource
         ? editingDevice.source || ''
         : serverSource.value
@@ -4066,8 +4170,8 @@ const saveDevice = async () => {
       // schedule without its albums
       if (unresolvedCopiedAlbums()) {
         showMessage(
-          "A new schedule's albums couldn't be loaded from the one it was " +
-            'copied from. Choose its albums and save again.',
+          "A schedule's albums couldn't be loaded. Choose its albums and " +
+            'save again.',
           true
         );
         return;

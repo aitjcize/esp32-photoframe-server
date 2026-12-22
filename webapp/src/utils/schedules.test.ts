@@ -128,7 +128,7 @@ describe('schedules', () => {
     expect(flattenCron([loaded, added])).toEqual(['0 * *', ...added.cron]);
   });
 
-  it('copies the settings of a schedule into a new one, not its id or rules', () => {
+  it('copies the settings of a schedule into a new one, not its id, rules or photo source', () => {
     const from = schedulesFromCron(['0 8 *'])[0];
     Object.assign(from, { id: '0a1b2c3d', source: 'url', access_token: 't' });
     from.binding = {
@@ -141,12 +141,15 @@ describe('schedules', () => {
     expect(added).toMatchObject({ source: 'url', access_token: 't', raw: {} });
     expect(added.id).not.toBe(from.id);
     expect(added.cron).not.toEqual(from.cron);
-    expect(added.binding).toEqual(from.binding);
-    added.binding.album_ids!.push(8);
-    added.binding.albums.gallery!.push(8);
-    expect(from.binding.album_ids).toEqual([7]);
-    expect(from.binding.albums.gallery).toEqual([7]);
+    // A new schedule starts on the whole gallery, not the copied albums
+    expect(added.binding).toEqual({
+      key: 'gallery',
+      rotation_order: 'random',
+      album_ids: [],
+      albums: {},
+    });
     expect(newSchedule(false)).toMatchObject(SCHEDULE_DEFAULTS);
+    expect(newSchedule(false).binding.key).toBe('gallery');
   });
 
   it('turns a schedule back into one builder card', () => {

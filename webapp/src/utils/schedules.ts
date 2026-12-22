@@ -22,7 +22,7 @@ export type ScheduleSource = 'storage' | 'url';
 export type ScheduleOrder = 'random' | 'sequential';
 
 // A schedule's photo source on this server: key is a device source key
-// (deviceSettings.ts), '' for the frame's own settings. album_ids, the
+// (deviceSettings.ts). album_ids, the
 // selection of key's source, is null until loaded, so a save leaves it alone;
 // albums keeps each source's selection seen so far.
 export interface ScheduleBindingDraft {
@@ -95,8 +95,9 @@ function settingFrom(key: keyof ScheduleSettings, ...candidates: any[]): any {
   return SCHEDULE_DEFAULTS[key];
 }
 
+// A new schedule's: the whole gallery
 export const emptyBinding = (): ScheduleBindingDraft => ({
-  key: '',
+  key: 'gallery',
   rotation_order: 'random',
   album_ids: [],
   albums: {},
@@ -117,8 +118,8 @@ export function newScheduleId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// A new schedule; with `from`, its settings and photo source copied, so a
-// token needn't be typed again.
+// A new schedule; with `from`, its settings copied, so a token needn't be
+// typed again. Its photo source on this server starts as the gallery.
 export function newSchedule(
   withId: boolean,
   from?: ScheduleItem
@@ -129,7 +130,7 @@ export function newSchedule(
     ...settings,
     id: withId ? newScheduleId() : '',
     cron: compileCard(newCard()),
-    binding: from ? copyBinding(from.binding) : emptyBinding(),
+    binding: emptyBinding(),
     raw: {},
   };
 }

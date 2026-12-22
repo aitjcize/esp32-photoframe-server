@@ -81,14 +81,62 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 	}
 	b := model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, Source: source,
 		ImageConnectionID: conn, RotationOrder: order, URL: storedScheduleURL(db, deviceID, scheduleID)}
-	// An upsert, so an update keeps the schedule's album selections
-	if err := db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "device_id"}, {Name: "schedule_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"source", "image_connection_id", "rotation_order", "url"}),
-	}).Create(&b).Error; err != nil {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		var existing int64
+		if err := tx.Model(&model.DeviceScheduleBinding{}).
+			Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Count(&existing).Error; err != nil {
+			return err
+		}
+		// An upsert, so an update keeps the schedule's album selections
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "device_id"}, {Name: "schedule_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"source", "image_connection_id", "rotation_order", "url"}),
+		}).Create(&b).Error; err != nil {
+			return err
+		}
+		if existing > 0 {
+			return nil
+		}
+		return seedFromFrameAlbums(tx, &b)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return &b, nil
+}
+
+// seedFromFrameAlbums gives a new binding on the frame's own source the
+// frame's album selection there. Until it had a binding the schedule was
+// served that selection, so it stays restricted even if the albums the
+// client sends next never arrive.
+func seedFromFrameAlbums(tx *gorm.DB, b *model.DeviceScheduleBinding) error {
+	var device model.Device
+	if err := tx.Select("id", "source", "image_connection_id").First(&device, b.DeviceID).Error; err != nil {
+		return err
+	}
+	// The frame on every connection covers the one the binding names
+	within := device.ImageConnectionID == nil ||
+		(b.ImageConnectionID != nil && *device.ImageConnectionID == *b.ImageConnectionID)
+	if device.Source != b.Source || !within {
+		return nil
+	}
+	q := tx.Model(&model.DeviceAlbumMapping{}).
+		Joins("JOIN albums ON albums.id = device_album_mappings.album_id").
+		Where("device_album_mappings.device_id = ? AND albums.source = ?", b.DeviceID, b.Source)
+	if b.ImageConnectionID != nil {
+		q = q.Where("albums.connection_id = ?", *b.ImageConnectionID)
+	}
+	var ids []uint
+	if err := q.Pluck("device_album_mappings.album_id", &ids).Error; err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := tx.Create(&model.DeviceScheduleAlbumMapping{DeviceID: b.DeviceID,
+			ScheduleID: b.ScheduleID, AlbumID: id}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // clearScheduleBindings drops bindings with their albums and rounds (the

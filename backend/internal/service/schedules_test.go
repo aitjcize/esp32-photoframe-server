@@ -160,6 +160,77 @@ func TestSetScheduleBinding_Validates(t *testing.T) {
 	assert.EqualValues(t, 1, n)
 }
 
+// A new binding on the frame's own source starts with the frame's albums
+// there, which the schedule was served until then; an update, or another
+// source or connection, doesn't.
+func TestSetScheduleBinding_SeedsTheFramesAlbums(t *testing.T) {
+	db := setupRotationDB(t)
+	require.NoError(t, db.AutoMigrate(&model.Connection{}))
+	home := model.Connection{Source: model.SourceImmich, Name: "Home"}
+	require.NoError(t, db.Create(&home).Error)
+	pets, trips := mkAlbum(t, db, "pets"), mkAlbum(t, db, "trips")
+	dev := mkRotationDevice(t, db, model.RotationRandom)
+	require.NoError(t, db.Model(dev).Updates(map[string]interface{}{
+		"source": model.SourceImmich, "image_connection_id": nil}).Error)
+	require.NoError(t, db.Create(&model.DeviceAlbumMapping{DeviceID: dev.ID, AlbumID: pets.ID}).Error)
+
+	scheduleAlbums := func(id string) []uint {
+		var ids []uint
+		db.Model(&model.DeviceScheduleAlbumMapping{}).Where("schedule_id = ?", id).Pluck("album_id", &ids)
+		return ids
+	}
+
+	_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, "")
+	require.NoError(t, err)
+	assert.Equal(t, []uint{pets.ID}, scheduleAlbums(morning), "the frame's selection")
+
+	// An update keeps what the schedule has
+	require.NoError(t, db.Where("schedule_id = ?", morning).Delete(&model.DeviceScheduleAlbumMapping{}).Error)
+	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: dev.ID, ScheduleID: morning, AlbumID: trips.ID}).Error)
+	_, err = SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, model.RotationNewestFirst)
+	require.NoError(t, err)
+	assert.Equal(t, []uint{trips.ID}, scheduleAlbums(morning))
+
+	// Another source than the frame's starts empty
+	_, err = SetScheduleBinding(db, dev.ID, evening, model.SourceGallery, nil, "")
+	require.NoError(t, err)
+	assert.Empty(t, scheduleAlbums(evening))
+
+	// The frame is on every connection, so one of them gets the frame's
+	// albums there (the page names the only connection there is)
+	homePets := model.Album{Source: model.SourceImmich, ExternalID: "home-pets", Kind: model.AlbumKindReal,
+		SyncEnabled: true, ConnectionID: &home.ID}
+	require.NoError(t, db.Create(&homePets).Error)
+	require.NoError(t, db.Create(&model.DeviceAlbumMapping{DeviceID: dev.ID, AlbumID: homePets.ID}).Error)
+	const third, fourth = "11223344", "55667788"
+	_, err = SetScheduleBinding(db, dev.ID, third, model.SourceImmich, &home.ID, "")
+	require.NoError(t, err)
+	assert.Equal(t, []uint{homePets.ID}, scheduleAlbums(third))
+
+	// A frame on one connection doesn't cover another
+	other := model.Connection{Source: model.SourceImmich, Name: "Work"}
+	require.NoError(t, db.Create(&other).Error)
+	require.NoError(t, db.Model(dev).Update("image_connection_id", home.ID).Error)
+	_, err = SetScheduleBinding(db, dev.ID, fourth, model.SourceImmich, &other.ID, "")
+	require.NoError(t, err)
+	assert.Empty(t, scheduleAlbums(fourth))
+}
+
+// A schedule without a binding is served the frame's source, and nothing at
+// all on a frame without one: never a source nobody picked.
+func TestScheduleBinding_UnboundKeepsTheFramesSource(t *testing.T) {
+	db := setupRotationDB(t)
+	dev := mkRotationDevice(t, db, model.RotationRandom)
+	m := forSchedule(t, db, dev, morning)
+	assert.Equal(t, "", m.Source)
+	assert.Equal(t, "", m.ScheduleID)
+
+	dev.Source = model.SourceImmich
+	m = forSchedule(t, db, dev, morning)
+	assert.Equal(t, model.SourceImmich, m.Source)
+	assert.Equal(t, "", m.ScheduleID, "the frame's own rounds")
+}
+
 func countSchedule(db *gorm.DB, scheduleID string) (bindings, albums, rounds int64) {
 	db.Model(&model.DeviceScheduleBinding{}).Where("schedule_id = ?", scheduleID).Count(&bindings)
 	db.Model(&model.DeviceScheduleAlbumMapping{}).Where("schedule_id = ?", scheduleID).Count(&albums)

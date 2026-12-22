@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A schedule's own photo source on this server, or the frame's settings.
+// A schedule's own photo source on this server.
 import { computed } from 'vue';
 import AlbumPicker from './AlbumPicker.vue';
 import type { DeviceSourceItem } from '../utils/deviceSettings';
@@ -20,13 +20,6 @@ const props = defineProps<{
   loadAlbums?: (source: string) => Promise<number[] | null>;
 }>();
 
-// Its own value: the list's headings and dividers have ''
-const FRAME = 'frame';
-const items = computed<DeviceSourceItem[]>(() => [
-  { value: FRAME, title: "This frame's photo source", icon: 'mdi-image-frame' },
-  { type: 'divider', title: '', value: '' },
-  ...props.sourceItems,
-]);
 const source = computed(() =>
   props.binding.key ? props.sourceOf(props.binding.key) : ''
 );
@@ -34,8 +27,7 @@ const albums = computed(() =>
   props.albumOptions(props.binding.key, props.binding.album_ids || [])
 );
 
-async function setKey(picked: string) {
-  const key = picked === FRAME ? '' : picked;
+async function setKey(key: string) {
   const b = props.binding;
   const from = source.value;
   const to = key ? props.sourceOf(key) : '';
@@ -60,8 +52,8 @@ async function setKey(picked: string) {
 <template>
   <div>
     <v-select
-      :model-value="binding.key || FRAME"
-      :items="items"
+      :model-value="binding.key"
+      :items="sourceItems"
       item-title="title"
       item-value="value"
       label="Photos from this server"
