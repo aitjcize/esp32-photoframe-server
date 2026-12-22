@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.26.0
+
+### Changed
+
+- **Each schedule's photo source is set in its own dialog only.** For
+  frames on firmware v2.26.0, the frame-wide "Photos from this server"
+  card and the schedule dialog's "This frame's photo source" option are
+  gone: each schedule fetching from this server picks its source, albums
+  and rotation order in its dialog. A new schedule starts on the whole
+  gallery in random order. A schedule that still uses the frame's settings
+  opens with them filled in, so it shows the same photos until you change
+  them, and saving makes them the schedule's own, albums included. Frames
+  on older firmware keep the image source card.
+
 ## v1.25.0
 
 ### Added
