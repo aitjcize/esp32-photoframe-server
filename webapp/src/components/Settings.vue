@@ -904,7 +904,9 @@
               <v-dialog
                 v-model="showEditDeviceDialog"
                 max-width="1100px"
-                :height="isAddingDevice || smAndDown ? undefined : '80vh'"
+                :height="
+                  isAddingDevice || smAndDown ? undefined : 'min(80vh, 540px)'
+                "
                 :fullscreen="smAndDown"
                 scrollable
               >

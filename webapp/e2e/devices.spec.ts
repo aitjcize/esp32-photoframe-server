@@ -170,7 +170,7 @@ test('a schedule fetches from this server with a photo source of its own', async
   await expect(schedule.getByLabel('Access token')).toHaveCount(0);
 });
 
-test('the frame dialog takes 80% of the window whichever tab is open', async ({
+test('the frame dialog stays compact across tabs and fits shorter windows', async ({
   app,
   frame,
 }) => {
@@ -181,14 +181,26 @@ test('the frame dialog takes 80% of the window whichever tab is open', async ({
   // Rounded: the dialog grows into place as it opens
   const height = async () =>
     Math.round((await card.boundingBox())!.height / 10) * 10;
-  await expect.poll(height).toBe(800);
+  await expect.poll(height).toBe(540);
   // Power is a short tab: the dialog keeps its size
   await card.getByRole('tab', { name: 'Power' }).click();
-  await expect.poll(height).toBe(800);
-  // A long tab scrolls inside; the tab bar keeps its height
+  await expect.poll(height).toBe(540);
+  // Enable rotation without opening the separate schedule editor.
   await card.getByRole('tab', { name: 'Auto Rotate' }).click();
   await card.getByLabel('Enable Auto-Rotate').check();
-  await expect.poll(height).toBe(800);
+  await expect.poll(height).toBe(540);
+  await app.setViewportSize({ width: 1280, height: 600 });
+  await expect.poll(height).toBe(480);
+  await card.getByRole('tab', { name: 'Processing' }).click();
+  const body = card.locator(':scope > .v-card-text');
+  await expect
+    .poll(() => body.evaluate((el) => el.scrollHeight > el.clientHeight))
+    .toBe(true);
+  await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(
+    card.getByRole('button', { name: 'Save', exact: true })
+  ).toBeInViewport();
+  await expect(card.getByRole('button', { name: 'Cancel' })).toBeInViewport();
   const tab = card.getByRole('tab', { name: 'Auto Rotate' });
   const bar = (await card.locator('.v-tabs').boundingBox())!;
   expect(bar.height).toBeGreaterThanOrEqual((await tab.boundingBox())!.height);
