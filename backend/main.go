@@ -153,7 +153,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	cleanupTempThumbnails(dataDir)
 
 	// Shared, so pushes and the Wake button never signal at the same time
-	waker := service.NewFrameWaker(btwake.Wake)
+	waker := service.NewFrameWaker(btwake.Waker(settingsService.HomeAssistant, btwake.Wake))
 
 	// Initialize Device Service
 	deviceService := service.NewDeviceService(service.DeviceServiceDeps{

@@ -4,6 +4,7 @@ import { getSettings, updateSettings } from '../api';
 // The server never returns these, only has_<key>: whether one is stored.
 const SECRET_SETTINGS = [
   'google_client_secret',
+  'home_assistant_token',
   'telegram_bot_token',
   'openai_api_key',
   'google_api_key',

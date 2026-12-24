@@ -27,14 +27,15 @@ const (
 
 var (
 	ErrUnavailable = errors.New("Bluetooth wake needs a Linux server with BlueZ")
-	// Both are ErrUnavailable too
-	ErrNoBus     = unavailable("Bluetooth wake cannot reach the server's system D-Bus. Rebuild or update the Home Assistant app, or give the Docker container access to the bus")
-	ErrNoAdapter = unavailable("Bluetooth wake found no powered Bluetooth adapter on the server")
-	ErrConnected = errors.New("Bluetooth module is already connected, disconnect it before waking")
-	ErrRelease   = errors.New("could not release the Bluetooth wake button, check the module")
-	ErrBusy      = errors.New("Bluetooth wake is already in progress")
-	ErrNotOnline = errors.New("the wake signal was sent, but the frame did not come online, check that it is in WiFi range")
-	address      = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
+	// These are ErrUnavailable too
+	ErrNoBus      = unavailable("Bluetooth wake cannot reach the server's system D-Bus. Rebuild or update the Home Assistant app, or give the Docker container access to the bus")
+	ErrOutOfReach = unavailable("the frame is out of range of Home Assistant's Bluetooth adapters and proxies")
+	ErrNoAdapter  = unavailable("Bluetooth wake found no powered Bluetooth adapter on the server")
+	ErrConnected  = errors.New("Bluetooth module is already connected, disconnect it before waking")
+	ErrRelease    = errors.New("could not release the Bluetooth wake button, check the module")
+	ErrBusy       = errors.New("Bluetooth wake is already in progress")
+	ErrNotOnline  = errors.New("the wake signal was sent, but the frame did not come online, check that it is in WiFi range")
+	address       = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
 )
 
 // unavailable is a reason for ErrUnavailable that the user can act on.
@@ -68,6 +69,8 @@ func Reason(err error) string {
 		return "Bluetooth wake timed out, check the module and range"
 	case errors.Is(err, ErrNoBus):
 		return ErrNoBus.Error()
+	case errors.Is(err, ErrOutOfReach):
+		return ErrOutOfReach.Error()
 	case errors.Is(err, ErrNoAdapter):
 		return ErrNoAdapter.Error()
 	case errors.Is(err, ErrUnavailable):

@@ -14,6 +14,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
@@ -55,6 +56,8 @@ func TestGetSettingsHidesSecrets(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"google_client_id":         "client-id",
 		"has_google_client_secret": true,
+		"has_home_assistant_token": false,
+		"home_assistant_app":       false,
 		"has_openai_api_key":       true,
 		"has_google_api_key":       false,
 		"has_telegram_bot_token":   false,
@@ -124,4 +127,64 @@ func TestTelegramTargetsMustBeDeviceIDs(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	v, _ := s.Get("telegram_target_device_id")
 	assert.Equal(t, "1, 3", v)
+}
+
+func postJSON(t *testing.T, handle echo.HandlerFunc, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	_ = handle(echo.New().NewContext(req, rec)) // a refusal is in the response too
+	return rec
+}
+
+func TestHomeAssistantTokenStaysWithItsAddress(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "")
+	h, s := settingsHandler(t, nil)
+	assert.Nil(t, s.HomeAssistant())
+
+	postJSON(t, h.UpdateSettings, `{"settings":{"home_assistant_url":"http://ha:8123","home_assistant_token":"one"}}`)
+	assert.Equal(t, &btwake.HomeAssistant{URL: "http://ha:8123", Token: "one"}, s.HomeAssistant())
+	postJSON(t, h.UpdateSettings, `{"settings":{"home_assistant_url":"http://ha:8123","home_assistant_token":""}}`)
+	assert.Equal(t, "one", s.HomeAssistant().Token, "unchanged")
+	postJSON(t, h.UpdateSettings, `{"settings":{"home_assistant_url":"http://other:8123"}}`)
+	assert.Nil(t, s.HomeAssistant(), "the token was for the old address")
+	postJSON(t, h.UpdateSettings, `{"settings":{"home_assistant_url":"http://ha:8123","home_assistant_token":"two"}}`)
+	assert.Equal(t, "two", s.HomeAssistant().Token)
+}
+
+func TestHomeAssistantAsItsApp(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "given")
+	h, s := settingsHandler(t, map[string]string{"home_assistant_url": "http://old", "home_assistant_token": "old"})
+	assert.Equal(t, &btwake.HomeAssistant{URL: "http://supervisor/core", Token: "given"}, s.HomeAssistant())
+	rec := httptest.NewRecorder()
+	require.NoError(t, h.GetSettings(echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)))
+	assert.Contains(t, rec.Body.String(), `"home_assistant_app":true`)
+	assert.NotContains(t, rec.Body.String(), "given")
+}
+
+func TestCheckHomeAssistant(t *testing.T) {
+	t.Setenv("SUPERVISOR_TOKEN", "")
+	h, s := settingsHandler(t, nil)
+	assert.Equal(t, http.StatusBadRequest, postJSON(t, h.CheckHomeAssistant, "").Code)
+
+	code, services := http.StatusOK, `[{"domain":"esp32_photoframe","services":{"wake":{}}}]`
+	ha := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(code)
+		fmt.Fprint(w, services)
+	}))
+	defer ha.Close()
+	require.NoError(t, s.Set("home_assistant_url", ha.URL))
+	require.NoError(t, s.Set("home_assistant_token", "tok"))
+	assert.Equal(t, http.StatusOK, postJSON(t, h.CheckHomeAssistant, "").Code)
+
+	services = "[]"
+	assert.Contains(t, postJSON(t, h.CheckHomeAssistant, "").Body.String(), "install or update")
+	code = http.StatusUnauthorized
+	assert.Contains(t, postJSON(t, h.CheckHomeAssistant, "").Body.String(), "refused the access token")
+	ha.Close()
+	rec := postJSON(t, h.CheckHomeAssistant, "")
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+	assert.Contains(t, rec.Body.String(), "did not answer")
+	assert.NotContains(t, rec.Body.String(), "127.0.0.1")
 }

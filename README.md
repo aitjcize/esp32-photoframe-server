@@ -324,8 +324,22 @@ must be given access to the system bus. Prefer a restricted D-Bus proxy. For a t
 host bus available. Even a read-only socket mount allows calls to other
 services permitted by host policy.
 
-If only an ESPHome Bluetooth proxy is in range, use the **Wake via
-Bluetooth** button of the Home Assistant integration instead.
+#### Through Home Assistant's Bluetooth proxies
+
+With Home Assistant, the server can also wake frames near one of its Bluetooth
+adapters or ESPHome Bluetooth proxies (with active connections enabled). It
+asks Home Assistant first and uses its own adapter if none of them reaches the
+frame. Home Assistant needs the
+[ESP32 PhotoFrame integration](https://github.com/aitjcize/ha-esp32-photoframe),
+later than v2.15.0, with at least one frame added.
+
+- As a Home Assistant add-on, the server needs no settings.
+- Elsewhere, create a long-lived access token in Home Assistant (your profile
+  → **Security**) and enter it with Home Assistant's address under
+  **Settings** → **System** → **Home Assistant**.
+
+**Save and check** there (**Check connection** in the add-on) tells whether
+Home Assistant is ready. Without Home Assistant, leave it empty.
 
 The dashboard calls `POST /api/devices/:id/wake` with a login session and
 no body. Only the frame's own `/api/system-info` sets the target

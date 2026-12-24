@@ -275,6 +275,11 @@ export const refreshDevice = async (id: number) => {
   return response.data;
 };
 
+// Whether frames can be woken through Home Assistant; rejects with the reason.
+export const checkHomeAssistant = async () => {
+  await api.post('home-assistant/check');
+};
+
 export const wakeDevice = async (id: number) => {
   const response = await api.post(`/devices/${id}/wake`);
   return response.data;

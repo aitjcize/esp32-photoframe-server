@@ -654,6 +654,66 @@
 
               <v-divider class="my-6"></v-divider>
 
+              <h3 class="text-h6 mb-3">Home Assistant</h3>
+              <p class="text-body-2 mb-4">
+                <template v-if="store.settings.home_assistant_app">
+                  Sleeping frames are woken through Home Assistant's Bluetooth
+                  adapters and proxies, or this server's own adapter if none
+                  reaches the frame. This needs the ESP32 PhotoFrame integration
+                  in Home Assistant.
+                </template>
+                <template v-else>
+                  Optional. Wakes sleeping frames through Home Assistant's
+                  Bluetooth adapters and proxies, for frames out of reach of
+                  this server's own adapter. This needs the ESP32 PhotoFrame
+                  integration in Home Assistant and a long-lived access token,
+                  created under your profile there, in the Security tab.
+                </template>
+              </p>
+
+              <template v-if="!store.settings.home_assistant_app">
+                <v-text-field
+                  v-model="homeAssistant.url"
+                  label="Home Assistant address"
+                  placeholder="http://homeassistant.local:8123"
+                  variant="outlined"
+                  density="compact"
+                  class="mb-2"
+                ></v-text-field>
+
+                <v-text-field
+                  v-model="homeAssistant.token"
+                  label="Access token"
+                  type="password"
+                  autocomplete="off"
+                  variant="outlined"
+                  density="compact"
+                  :placeholder="secretPlaceholder('home_assistant_token')"
+                  :persistent-placeholder="hasSecret('home_assistant_token')"
+                  :append-inner-icon="
+                    hasSecret('home_assistant_token')
+                      ? 'mdi-delete-outline'
+                      : undefined
+                  "
+                  @click:append-inner="removeSecret('home_assistant_token')"
+                  class="mb-4"
+                ></v-text-field>
+              </template>
+
+              <v-btn
+                color="grey-darken-1"
+                class="mb-2"
+                :loading="homeAssistant.busy"
+                @click="saveHomeAssistant"
+                >{{
+                  store.settings.home_assistant_app
+                    ? 'Check connection'
+                    : 'Save and check'
+                }}</v-btn
+              >
+
+              <v-divider class="my-6"></v-divider>
+
               <SecurityTab :devices="availableDevices" />
             </v-card-text>
           </v-window-item>
@@ -2548,6 +2608,7 @@ import {
   setDeviceHttpPassword,
   changeFramePassword,
   refreshDevice,
+  checkHomeAssistant,
   wakeDevice,
   type Device,
   createURLSource,
@@ -4881,6 +4942,49 @@ const saveTelegramAllowedChats = async () => {
   await store.saveSettings({
     telegram_allowed_chat_ids: telegramAllowedChats.value.trim(),
   });
+};
+
+// Saved on its own: other fields save the whole form while they are typed in,
+// and a half-typed address would drop the stored token.
+const homeAssistant = reactive({ url: '', token: '', busy: false });
+watch(
+  () => store.settings.home_assistant_url,
+  (v) => {
+    homeAssistant.url = v || '';
+  },
+  { immediate: true }
+);
+const saveHomeAssistant = async () => {
+  homeAssistant.busy = true;
+  try {
+    if (!store.settings.home_assistant_app) {
+      const url = homeAssistant.url.trim();
+      const token = homeAssistant.token.trim();
+      // The server drops a token entered for another address
+      const moved = url !== (store.settings.home_assistant_url || '');
+      await store.saveSettings(
+        { home_assistant_url: url, home_assistant_token: token },
+        moved && !token ? ['home_assistant_token'] : []
+      );
+      homeAssistant.url = url;
+      homeAssistant.token = '';
+      if (!url) {
+        showMessage('Home Assistant is not used');
+        return;
+      }
+    }
+    await checkHomeAssistant();
+    showMessage('Home Assistant can wake frames');
+  } catch (err: any) {
+    showMessage(
+      err.response?.data?.error ||
+        err.message ||
+        'Failed to reach Home Assistant',
+      true
+    );
+  } finally {
+    homeAssistant.busy = false;
+  }
 };
 
 const hasSecret = (key: string) => !!store.settings[`has_${key}`];

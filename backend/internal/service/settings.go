@@ -1,8 +1,10 @@
 package service
 
 import (
+	"os"
 	"sync"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/googlephotos"
 	"gorm.io/gorm"
@@ -79,6 +81,20 @@ func (s *SettingsService) GetAll() (map[string]string, error) {
 		settingsMap[setting.Key] = setting.Value
 	}
 	return settingsMap, nil
+}
+
+// HomeAssistant returns the Home Assistant to wake frames through, or nil.
+// As its app, the server is given access to it; elsewhere it is a setting.
+func (s *SettingsService) HomeAssistant() *btwake.HomeAssistant {
+	if token := os.Getenv("SUPERVISOR_TOKEN"); token != "" {
+		return &btwake.HomeAssistant{URL: "http://supervisor/core", Token: token}
+	}
+	url, _ := s.Get("home_assistant_url")
+	token, _ := s.Get("home_assistant_token")
+	if url == "" || token == "" {
+		return nil
+	}
+	return &btwake.HomeAssistant{URL: url, Token: token}
 }
 
 func (s *SettingsService) GetGoogleConfig() (googlephotos.Config, error) {

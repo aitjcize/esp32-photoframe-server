@@ -1,10 +1,14 @@
 package handler
 
 import (
+	"errors"
+	"log"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/version"
 	"github.com/labstack/echo/v4"
@@ -40,6 +44,7 @@ var plainSettings = map[string]bool{
 	"weather_lon":               true,
 	"device_image_base_url":     true,
 	"google_client_id":          true,
+	"home_assistant_url":        true,
 	"telegram_album_id":         true,
 	"telegram_push_enabled":     true,
 	"telegram_target_device_id": true,
@@ -52,6 +57,7 @@ var plainSettings = map[string]bool{
 // changes only through POST /api/auth/rotate-secret.
 var secretSettings = map[string]bool{
 	"google_client_secret": true,
+	"home_assistant_token": true,
 	"telegram_bot_token":   true,
 	"openai_api_key":       true,
 	"google_api_key":       true,
@@ -71,6 +77,8 @@ func (h *Handler) GetSettings(c echo.Context) error {
 	for k := range secretSettings {
 		out["has_"+k] = all[k] != ""
 	}
+	// Running as its app: nothing to set up
+	out["home_assistant_app"] = os.Getenv("SUPERVISOR_TOKEN") != ""
 	return c.JSON(http.StatusOK, out)
 }
 
@@ -86,6 +94,24 @@ func isIDList(v string) bool {
 		}
 	}
 	return true
+}
+
+// CheckHomeAssistant tells whether frames can be woken through Home Assistant.
+func (h *Handler) CheckHomeAssistant(c echo.Context) error {
+	ha := h.settings.HomeAssistant()
+	if ha == nil {
+		return respondError(c, http.StatusBadRequest, "enter Home Assistant's address and an access token")
+	}
+	if err := ha.Check(c.Request().Context()); err != nil {
+		log.Printf("Home Assistant check: %v", err)
+		for _, known := range []error{btwake.ErrHomeAssistantAddress, btwake.ErrHomeAssistantToken, btwake.ErrHomeAssistantService} {
+			if errors.Is(err, known) {
+				return respondError(c, http.StatusBadGateway, known.Error())
+			}
+		}
+		return respondError(c, http.StatusBadGateway, btwake.ErrHomeAssistantOffline.Error())
+	}
+	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
 }
 
 type UpdateSettingsRequest struct {
@@ -124,6 +150,12 @@ func (h *Handler) UpdateSettings(c echo.Context) error {
 	}
 	for _, k := range req.Clear {
 		writes[k] = ""
+	}
+	// A token is only ever sent to the address it was entered for
+	if url, ok := writes["home_assistant_url"]; ok && writes["home_assistant_token"] == "" {
+		if old, _ := h.settings.Get("home_assistant_url"); old != url {
+			writes["home_assistant_token"] = ""
+		}
 	}
 
 	for k, v := range writes {

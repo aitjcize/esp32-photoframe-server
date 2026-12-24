@@ -15,6 +15,8 @@ ingress: true
 ingress_port: 9607
 # BlueZ on the host, to wake sleeping frames over Bluetooth
 host_dbus: true
+# The same through Home Assistant's own adapters and Bluetooth proxies
+homeassistant_api: true
 panel_icon: mdi:image-frame
 panel_title: ESP32 PhotoFrame Server
 webui: http://[HOST]:[PORT:9607]

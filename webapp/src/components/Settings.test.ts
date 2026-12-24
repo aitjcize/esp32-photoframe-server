@@ -1291,3 +1291,67 @@ describe('Settings frame schedules', () => {
     );
   });
 });
+
+describe('Settings Home Assistant', () => {
+  const open = async (settings: any, over: Record<string, any> = {}) => {
+    await mountSettings({
+      'GET settings': { data: settings },
+      'POST home-assistant/check': { data: { status: 'ok' } },
+      ...over,
+    });
+    await click(tab('System')!);
+  };
+  const saved = () => backend.calls('POST settings').map((c: any) => c.body);
+
+  it('saves the address and token on their own, then checks them', async () => {
+    await open({});
+    await typeInto(
+      inputByLabel('Home Assistant address'),
+      ' http://ha.local:8123 '
+    );
+    await typeInto(inputByLabel('Access token'), 'tok');
+    await click(findButton('Save and check'));
+    expect(saved()).toEqual([
+      {
+        settings: {
+          home_assistant_url: 'http://ha.local:8123',
+          home_assistant_token: 'tok',
+        },
+        clear: [],
+      },
+    ]);
+    expect(backend.calls('POST home-assistant/check')).toHaveLength(1);
+    expect(snackbar.message).toBe('Home Assistant can wake frames');
+    expect(inputByLabel('Access token').value).toBe('');
+    expect(inputByLabel('Access token').placeholder).toBe('(unchanged)');
+  });
+
+  it('forgets the token of an address that is removed', async () => {
+    await open({
+      home_assistant_url: 'http://ha.local:8123',
+      has_home_assistant_token: true,
+    });
+    await typeInto(inputByLabel('Home Assistant address'), '');
+    await click(findButton('Save and check'));
+    expect(saved()[0].clear).toEqual(['home_assistant_token']);
+    expect(backend.calls('POST home-assistant/check')).toHaveLength(0);
+    expect(snackbar.message).toBe('Home Assistant is not used');
+    expect(inputByLabel('Access token').placeholder).toBe('');
+  });
+
+  it('needs no settings as a Home Assistant app', async () => {
+    await open(
+      { home_assistant_app: true },
+      {
+        'POST home-assistant/check': {
+          status: 502,
+          data: { error: 'install or update its integration' },
+        },
+      }
+    );
+    expect(document.body.textContent).not.toContain('Access token');
+    await click(findButton('Check connection'));
+    expect(saved()).toEqual([]);
+    expect(snackbar.message).toContain('install or update');
+  });
+});

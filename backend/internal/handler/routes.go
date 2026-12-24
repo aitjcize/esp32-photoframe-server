@@ -59,6 +59,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi := e.Group("/api", authMiddleware)
 	protectedApi.GET("/settings", r.Settings.GetSettings)
 	protectedApi.POST("/settings", r.Settings.UpdateSettings)
+	protectedApi.POST("/home-assistant/check", r.Settings.CheckHomeAssistant)
 
 	// Device Management (Protected)
 	protectedApi.GET("/devices", r.Devices.ListDevices)
