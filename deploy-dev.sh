@@ -100,6 +100,8 @@ if ! config_applied on_host "${CONFIG}" "${APPLIED_CONFIG}"; then
   echo "=== config.yaml changed: rebuilding on-device (slow, keeps the data) ==="
   ssh "${HA_HOST}" "ha apps rebuild ${ADDON_SLUG}"
   remember_config on_host "${CONFIG}" "${APPLIED_CONFIG}"
+  # A rebuild leaves a stopped add-on stopped
+  ssh "${HA_HOST}" "ha apps start ${ADDON_SLUG}" || true
   echo "=== Rebuilt. Subsequent runs use the fast local-build path. ==="
   exit 0
 fi
