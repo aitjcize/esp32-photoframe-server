@@ -55,17 +55,13 @@ build_from:
 args:
   ADDON_PORT: "${ADDON_PORT}"
 EOF
-# Get the supervisor to pick up the synced add-on. `ha apps reload` refreshes the
-# git-based store repos but does NOT rescan the LOCAL add-ons folder, so a
-# brand-new local add-on stays invisible ("... does not exist in the store")
-# until the supervisor restarts. Reload first (cheap, enough for updates); if the
-# add-on still isn't in the store, restart the supervisor to force a local
-# rescan.
+# Have the supervisor read the synced config.yaml, which a rebuild takes from
+# its store. `ha apps reload` doesn't do that. A brand-new local add-on may
+# still not show up until the supervisor restarts.
 in_store() { ssh "${HA_HOST}" "ha apps info ${ADDON_SLUG}" >/dev/null 2>&1; }
 
 echo "=== Reloading add-on store ==="
-ssh "${HA_HOST}" "ha apps reload" >/dev/null 2>&1 || true
-sleep 2
+ssh "${HA_HOST}" "ha store reload" >/dev/null
 if ! in_store; then
   echo "=== New local add-on: restarting supervisor so it detects ${ADDON_SLUG} ==="
   ssh "${HA_HOST}" "ha supervisor restart" >/dev/null 2>&1 || true
