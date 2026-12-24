@@ -53,7 +53,6 @@ func TestWakerPrefersHomeAssistant(t *testing.T) {
 		"out of reach, no adapter":   {200, reply("unreachable"), ErrNoAdapter, true, ErrOutOfReach},
 		"out of reach of both":       {200, reply("unreachable"), timedOut, true, timedOut},
 		"old integration":            {400, "", nil, true, nil},
-		"old integration, no bus":    {400, "", ErrNoBus, true, ErrNoBus},
 		"token refused":              {401, "", nil, true, nil},
 		"no access as an app":        {403, "", nil, true, nil},
 		"Home Assistant not running": {502, "", nil, true, nil},
@@ -85,6 +84,38 @@ func TestWakerPrefersHomeAssistant(t *testing.T) {
 }
 
 var errAny = errors.New("any")
+
+func TestWakerSuggestsTheIntegration(t *testing.T) {
+	for name, tc := range map[string]struct {
+		code  int
+		local error
+		hint  bool
+	}{
+		"no adapter":                 {400, ErrNoAdapter, true},
+		"no bus":                     {400, ErrNoBus, true},
+		"out of the adapter's range": {400, context.DeadlineExceeded, true},
+		"BlueZ failure":              {400, errAny, true},
+		"busy":                       {400, ErrBusy, false},
+		"module in use":              {400, ErrConnected, false},
+		"module not released":        {400, ErrRelease, false},
+		"Home Assistant is down":     {502, ErrNoAdapter, false},
+		"token refused":              {401, ErrNoAdapter, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ha, _ := fakeHomeAssistant(t, tc.code, "")
+			err := Waker(func() *HomeAssistant { return ha }, func(context.Context, string, string) error { return tc.local })(t.Context(), mac, ModePulse)
+			require.ErrorIs(t, err, tc.local)
+			for _, reason := range []string{Reason(err), (&AsleepError{Err: err}).Error()} {
+				require.Contains(t, reason, Reason(tc.local))
+				if tc.hint {
+					require.Contains(t, reason, "install or update its ESP32 PhotoFrame integration")
+				} else {
+					require.NotContains(t, reason, "integration")
+				}
+			}
+		})
+	}
+}
 
 func TestWakerWithoutHomeAssistant(t *testing.T) {
 	stopped, _ := fakeHomeAssistant(t, 200, "")

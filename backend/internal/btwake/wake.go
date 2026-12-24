@@ -54,9 +54,18 @@ func (e *AsleepError) Error() string {
 
 func (e *AsleepError) Unwrap() error { return e.Err }
 
+// noIntegrationError is a failure of the server's own adapter where Home
+// Assistant might have reached the frame, but has no wake service.
+type noIntegrationError struct{ error }
+
+func (e *noIntegrationError) Unwrap() error { return e.error }
+
 // Reason explains a failed wake to the user, without BlueZ's own wording.
 func Reason(err error) string {
+	var hint *noIntegrationError
 	switch {
+	case errors.As(err, &hint):
+		return Reason(hint.error) + ". To use Home Assistant's Bluetooth proxies, install or update its ESP32 PhotoFrame integration and add a frame to it"
 	case errors.Is(err, ErrBusy):
 		return ErrBusy.Error()
 	case errors.Is(err, ErrNotOnline):

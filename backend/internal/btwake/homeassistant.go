@@ -26,6 +26,8 @@ var (
 
 	// errNotSent wraps failures after which another radio may be tried
 	errNotSent = errors.New("Home Assistant sent no wake signal")
+	// errNoService is errNotSent because the integration is missing or old
+	errNoService = fmt.Errorf("%w: it has no wake service", errNotSent)
 )
 
 // HomeAssistant is a Home Assistant whose Bluetooth adapters and proxies can
@@ -53,6 +55,11 @@ func Waker(homeAssistant func() *HomeAssistant, local func(ctx context.Context, 
 		if errors.Is(err, ErrUnavailable) && errors.Is(haErr, ErrOutOfReach) {
 			return ErrOutOfReach
 		}
+		// The others are about the module, which was reached
+		if err != nil && errors.Is(haErr, errNoService) &&
+			!errors.Is(err, ErrBusy) && !errors.Is(err, ErrConnected) && !errors.Is(err, ErrRelease) {
+			return &noIntegrationError{err}
+		}
 		return err
 	}
 }
@@ -77,8 +84,10 @@ func (h *HomeAssistant) wake(ctx context.Context, mac, mode string) error {
 	}
 	switch code {
 	case http.StatusOK:
-	// Not set up, refused, or (from the supervisor) not running
-	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
+	case http.StatusBadRequest: // its answer for an unknown service
+		return errNoService
+	// Refused, or (from the supervisor) not running
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound,
 		http.StatusBadGateway, http.StatusServiceUnavailable:
 		return fmt.Errorf("%w: HTTP %d", errNotSent, code)
 	default:
