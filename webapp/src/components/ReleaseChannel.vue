@@ -47,6 +47,9 @@
       </div>
     </div>
   </div>
+  <div v-else-if="!error" class="text-body-2 text-medium-emphasis">
+    {{ status ? noChannel[status.state] : 'Reading the release channel…' }}
+  </div>
   <div v-if="error" role="alert" class="text-body-2 text-error mt-2">
     {{ error }}
   </div>
@@ -75,6 +78,11 @@ const title = (channel: Channel) =>
 const status = ref<Status>();
 const error = ref('');
 const busy = ref(false);
+// Why there is no channel to show
+const noChannel: Record<string, string> = {
+  unsupported: "This frame's firmware has no release channels.",
+  offline: 'Frame unreachable. Reopen these settings while it is awake.',
+};
 const messages: Record<string, string> = {
   auth: 'Check the stored frame password before changing channels.',
   busy: 'The frame is checking or installing an update.',

@@ -25,6 +25,7 @@ test('adding a frame reads its name and model, and opens it for editing', async 
   );
   const d = dialog(app);
   await expect(d.locator('.v-card-title')).toHaveText('Living Room');
+  await d.getByRole('tab', { name: 'Network' }).click();
   await expect(d.getByLabel('Host / IP')).toHaveValue(f.host);
   // A color panel: palette calibration, no grayscale tab.
   await expect(d.getByRole('tab', { name: 'Palette' })).toBeVisible();
@@ -360,7 +361,7 @@ test('changing the password on the frame changes it there and on the server', as
   const f = await frame({ name: 'Office' });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await d.getByRole('tab', { name: 'Network' }).click();
   await d.getByRole('button', { name: 'Set a password on the frame' }).click();
   await d.getByLabel('New frame password', { exact: true }).fill('new-pass');
   await d.getByLabel('Repeat new frame password').fill('other');

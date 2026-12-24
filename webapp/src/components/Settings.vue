@@ -948,6 +948,7 @@
                     class="flex-shrink-0"
                   >
                     <v-tab value="general">General</v-tab>
+                    <v-tab value="network">Network</v-tab>
                     <v-tab value="autoRotate">Auto Rotate</v-tab>
                     <v-tab value="power">Power</v-tab>
                     <v-tab value="processing">Processing</v-tab>
@@ -978,7 +979,7 @@
                     </v-alert>
                     <!-- The frame refuses the server: say so up front, since
                          nothing saved here reaches it until its password is
-                         entered (the field is under Advanced). -->
+                         entered (the field is in the Network tab). -->
                     <v-alert
                       v-if="!isAddingDevice && editingDevice.auth_required"
                       type="warning"
@@ -1044,17 +1045,6 @@
                             <v-text-field
                               v-model="editingDevice.name"
                               label="Device Name"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                            ></v-text-field>
-                          </v-col>
-                        </v-row>
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model="editingDevice.host"
-                              label="Host / IP"
                               variant="outlined"
                               density="compact"
                               hide-details
@@ -1166,181 +1156,16 @@
                         </v-row>
                         <!-- Advanced, collapsed by default. The auto update
                              switch renders only when the firmware reports
-                             auto_update. Network settings (NTP, static IP,
-                             DNS) and the Home Assistant URL are set on the
-                             frame itself: it ignores them in a server push. -->
-                        <v-expansion-panels class="mt-2" variant="accordion">
+                             auto_update. -->
+                        <v-expansion-panels
+                          v-if="showsReleaseChannel || deviceSupportsAutoUpdate"
+                          class="mt-2"
+                          variant="accordion"
+                        >
                           <v-expansion-panel title="Advanced" elevation="0">
                             <v-expansion-panel-text>
-                              <!-- Frame password (#130), where the frame's own web
-                                   interface keeps it. Two different things: the
-                                   field records the password the frame already
-                                   has; the card below changes the frame itself. -->
-                              <div class="text-subtitle-2 mt-6">
-                                Frame password
-                              </div>
-                              <v-row>
-                                <v-col cols="12" md="6">
-                                  <v-text-field
-                                    v-model="deviceHttpPassword"
-                                    :label="
-                                      editingDevice.http_password_set &&
-                                      deviceHostMoved
-                                        ? 'Frame password (enter it again for the new host)'
-                                        : editingDevice.http_password_set
-                                          ? 'Frame password (set — blank keeps it)'
-                                          : 'Frame password (only if enabled on the frame)'
-                                    "
-                                    type="password"
-                                    maxlength="63"
-                                    variant="outlined"
-                                    density="compact"
-                                    hint="The password the frame already has, so this server can reach it. Saving it here does not change the frame."
-                                    persistent-hint
-                                  ></v-text-field>
-                                  <v-btn
-                                    v-if="editingDevice.http_password_set"
-                                    size="small"
-                                    variant="text"
-                                    color="error"
-                                    class="mt-1"
-                                    :disabled="framePasswordBusy"
-                                    @click="clearDeviceHttpPassword"
-                                    >Forget password</v-btn
-                                  >
-                                </v-col>
-                              </v-row>
-                              <!-- Changes the frame itself, unlike the field above,
-                                   which only tells this server what the frame has. -->
-                              <v-row>
-                                <v-col cols="12">
-                                  <v-card variant="outlined" class="pa-3">
-                                    <div class="text-subtitle-2">
-                                      Password on the frame
-                                    </div>
-                                    <div
-                                      class="text-body-2 text-medium-emphasis"
-                                    >
-                                      {{
-                                        editingDevice.http_password_set
-                                          ? 'Changes the password the frame itself requires.'
-                                          : 'Makes the frame itself require a password.'
-                                      }}
-                                      The server signs in to the frame with the
-                                      password it has stored, sets the new one
-                                      on the frame, then stores that too. If the
-                                      frame does not accept it, nothing changes.
-                                    </div>
-                                    <div
-                                      v-if="framePasswordHostUnsaved"
-                                      class="text-caption text-warning mt-2"
-                                    >
-                                      Save the new Host / IP first: this acts on
-                                      the frame at the saved address.
-                                    </div>
-                                    <div
-                                      v-if="framePasswordTypedUnsaved"
-                                      class="text-caption text-warning mt-2"
-                                    >
-                                      Save the password typed above first: the
-                                      server signs in to the frame with the
-                                      saved one.
-                                    </div>
-                                    <div
-                                      v-if="!framePasswordFormOpen"
-                                      class="d-flex flex-wrap ga-2 mt-2"
-                                    >
-                                      <v-btn
-                                        size="small"
-                                        variant="tonal"
-                                        :disabled="
-                                          framePasswordBusy ||
-                                          !framePasswordReady
-                                        "
-                                        @click="openFramePasswordForm"
-                                        >{{
-                                          editingDevice.http_password_set
-                                            ? 'Change password on the frame'
-                                            : 'Set a password on the frame'
-                                        }}</v-btn
-                                      >
-                                      <v-btn
-                                        v-if="editingDevice.http_password_set"
-                                        size="small"
-                                        variant="tonal"
-                                        color="error"
-                                        :loading="framePasswordBusy"
-                                        :disabled="!framePasswordReady"
-                                        @click="turnOffFramePassword"
-                                        >Turn off password on the frame</v-btn
-                                      >
-                                    </div>
-                                    <div v-else class="mt-2">
-                                      <v-row dense>
-                                        <v-col cols="12" md="6">
-                                          <v-text-field
-                                            v-model="newFramePassword"
-                                            label="New frame password"
-                                            type="password"
-                                            autocomplete="new-password"
-                                            variant="outlined"
-                                            density="compact"
-                                            hide-details="auto"
-                                          ></v-text-field>
-                                        </v-col>
-                                        <v-col cols="12" md="6">
-                                          <v-text-field
-                                            v-model="newFramePasswordRepeat"
-                                            label="Repeat new frame password"
-                                            type="password"
-                                            autocomplete="new-password"
-                                            variant="outlined"
-                                            density="compact"
-                                            hide-details="auto"
-                                            :error-messages="
-                                              framePasswordTouched
-                                                ? framePasswordProblem || []
-                                                : []
-                                            "
-                                          ></v-text-field>
-                                        </v-col>
-                                      </v-row>
-                                      <div class="d-flex flex-wrap ga-2 mt-2">
-                                        <v-btn
-                                          size="small"
-                                          color="primary"
-                                          :loading="framePasswordBusy"
-                                          :disabled="!framePasswordReady"
-                                          @click="applyFramePassword"
-                                          >Change on the frame</v-btn
-                                        >
-                                        <v-btn
-                                          size="small"
-                                          variant="text"
-                                          :disabled="framePasswordBusy"
-                                          @click="closeFramePasswordForm"
-                                          >Cancel</v-btn
-                                        >
-                                      </div>
-                                    </div>
-                                    <v-alert
-                                      v-if="framePasswordNote"
-                                      :type="framePasswordNote.type"
-                                      variant="tonal"
-                                      density="compact"
-                                      class="mt-3"
-                                      >{{ framePasswordNote.text }}</v-alert
-                                    >
-                                  </v-card>
-                                </v-col>
-                              </v-row>
                               <ReleaseChannel
-                                v-if="
-                                  showEditDeviceDialog &&
-                                  editingDevice.id &&
-                                  editingDeviceSavedHost &&
-                                  !deviceHostMoved
-                                "
+                                v-if="editingDevice.id && showsReleaseChannel"
                                 :key="
                                   editingDevice.id +
                                   ':' +
@@ -1362,6 +1187,180 @@
                             </v-expansion-panel-text>
                           </v-expansion-panel>
                         </v-expansion-panels>
+                      </v-tabs-window-item>
+
+                      <!-- Network Tab: how this server reaches the frame. The
+                           frame's own network settings (WiFi, static IP, DNS,
+                           NTP) and Home Assistant URL are set on the frame: it
+                           ignores them in a server push. -->
+                      <v-tabs-window-item value="network">
+                        <v-row class="mt-1">
+                          <v-col cols="12" md="6">
+                            <v-text-field
+                              v-model="editingDevice.host"
+                              label="Host / IP"
+                              variant="outlined"
+                              density="compact"
+                              hide-details
+                            ></v-text-field>
+                          </v-col>
+                        </v-row>
+                        <!-- Frame password (#130), where the frame's own web
+                             interface keeps it. Two different things: the
+                             field records the password the frame already
+                             has; the card below changes the frame itself. -->
+                        <div class="text-subtitle-2 mt-4">Frame password</div>
+                        <v-row>
+                          <v-col cols="12" md="6">
+                            <v-text-field
+                              v-model="deviceHttpPassword"
+                              :label="
+                                editingDevice.http_password_set &&
+                                deviceHostMoved
+                                  ? 'Frame password (enter it again for the new host)'
+                                  : editingDevice.http_password_set
+                                    ? 'Frame password (set — blank keeps it)'
+                                    : 'Frame password (only if enabled on the frame)'
+                              "
+                              type="password"
+                              maxlength="63"
+                              variant="outlined"
+                              density="compact"
+                              hint="The password the frame already has, so this server can reach it. Saving it here does not change the frame."
+                              persistent-hint
+                            ></v-text-field>
+                            <v-btn
+                              v-if="editingDevice.http_password_set"
+                              size="small"
+                              variant="text"
+                              color="error"
+                              class="mt-1"
+                              :disabled="framePasswordBusy"
+                              @click="clearDeviceHttpPassword"
+                              >Forget password</v-btn
+                            >
+                          </v-col>
+                        </v-row>
+                        <!-- Changes the frame itself, unlike the field above,
+                             which only tells this server what the frame has. -->
+                        <v-row>
+                          <v-col cols="12">
+                            <v-card variant="outlined" class="pa-3">
+                              <div class="text-subtitle-2">
+                                Password on the frame
+                              </div>
+                              <div class="text-body-2 text-medium-emphasis">
+                                {{
+                                  editingDevice.http_password_set
+                                    ? 'Changes the password the frame itself requires.'
+                                    : 'Makes the frame itself require a password.'
+                                }}
+                                The server signs in to the frame with the
+                                password it has stored, sets the new one on the
+                                frame, then stores that too. If the frame does
+                                not accept it, nothing changes.
+                              </div>
+                              <div
+                                v-if="framePasswordHostUnsaved"
+                                class="text-caption text-warning mt-2"
+                              >
+                                Save the new Host / IP first: this acts on the
+                                frame at the saved address.
+                              </div>
+                              <div
+                                v-if="framePasswordTypedUnsaved"
+                                class="text-caption text-warning mt-2"
+                              >
+                                Save the password typed above first: the server
+                                signs in to the frame with the saved one.
+                              </div>
+                              <div
+                                v-if="!framePasswordFormOpen"
+                                class="d-flex flex-wrap ga-2 mt-2"
+                              >
+                                <v-btn
+                                  size="small"
+                                  variant="tonal"
+                                  :disabled="
+                                    framePasswordBusy || !framePasswordReady
+                                  "
+                                  @click="openFramePasswordForm"
+                                  >{{
+                                    editingDevice.http_password_set
+                                      ? 'Change password on the frame'
+                                      : 'Set a password on the frame'
+                                  }}</v-btn
+                                >
+                                <v-btn
+                                  v-if="editingDevice.http_password_set"
+                                  size="small"
+                                  variant="tonal"
+                                  color="error"
+                                  :loading="framePasswordBusy"
+                                  :disabled="!framePasswordReady"
+                                  @click="turnOffFramePassword"
+                                  >Turn off password on the frame</v-btn
+                                >
+                              </div>
+                              <div v-else class="mt-2">
+                                <v-row dense>
+                                  <v-col cols="12" md="6">
+                                    <v-text-field
+                                      v-model="newFramePassword"
+                                      label="New frame password"
+                                      type="password"
+                                      autocomplete="new-password"
+                                      variant="outlined"
+                                      density="compact"
+                                      hide-details="auto"
+                                    ></v-text-field>
+                                  </v-col>
+                                  <v-col cols="12" md="6">
+                                    <v-text-field
+                                      v-model="newFramePasswordRepeat"
+                                      label="Repeat new frame password"
+                                      type="password"
+                                      autocomplete="new-password"
+                                      variant="outlined"
+                                      density="compact"
+                                      hide-details="auto"
+                                      :error-messages="
+                                        framePasswordTouched
+                                          ? framePasswordProblem || []
+                                          : []
+                                      "
+                                    ></v-text-field>
+                                  </v-col>
+                                </v-row>
+                                <div class="d-flex flex-wrap ga-2 mt-2">
+                                  <v-btn
+                                    size="small"
+                                    color="primary"
+                                    :loading="framePasswordBusy"
+                                    :disabled="!framePasswordReady"
+                                    @click="applyFramePassword"
+                                    >Change on the frame</v-btn
+                                  >
+                                  <v-btn
+                                    size="small"
+                                    variant="text"
+                                    :disabled="framePasswordBusy"
+                                    @click="closeFramePasswordForm"
+                                    >Cancel</v-btn
+                                  >
+                                </div>
+                              </div>
+                              <v-alert
+                                v-if="framePasswordNote"
+                                :type="framePasswordNote.type"
+                                variant="tonal"
+                                density="compact"
+                                class="mt-3"
+                                >{{ framePasswordNote.text }}</v-alert
+                              >
+                            </v-card>
+                          </v-col>
+                        </v-row>
                       </v-tabs-window-item>
 
                       <!-- Auto Rotate Tab -->
@@ -3300,6 +3299,13 @@ const deviceHostMoved = computed(
   () =>
     !!editingDevice.id &&
     (editingDevice.host || '').trim() !== editingDeviceSavedHost.value.trim()
+);
+const showsReleaseChannel = computed(
+  () =>
+    showEditDeviceDialog.value &&
+    !!editingDevice.id &&
+    !!editingDeviceSavedHost.value &&
+    !deviceHostMoved.value
 );
 const deviceDialogTab = ref('general');
 

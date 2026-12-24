@@ -371,6 +371,44 @@ describe('Settings device dialog', () => {
     expect(backend.calls('PUT devices/1/ota/channel')).toHaveLength(1);
   });
 
+  it('never opens an empty Advanced panel', async () => {
+    const panel = () =>
+      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
+        (t) => (t.textContent || '').includes('Advanced')
+      ) as HTMLElement | undefined;
+    await mountSettings({
+      'GET devices/1/ota/channel': {
+        data: { channel: '', pending: '', state: 'unsupported' },
+      },
+    });
+    await click(editButton(0));
+    await click(panel()!);
+    expect(document.body.textContent).toContain(
+      "This frame's firmware has no release channels."
+    );
+    // At a host not saved yet there is nothing to ask
+    await click(tab('Network')!);
+    await typeInto(inputByLabel('Host / IP'), '192.168.1.99');
+    await click(tab('General')!);
+    expect(panel()).toBeUndefined();
+  });
+
+  it('says that a frame that never told its channel is unreachable', async () => {
+    await mountSettings({
+      'GET devices/1/ota/channel': {
+        data: { device_id: '', channel: '', pending: '', state: 'offline' },
+      },
+    });
+    await click(editButton(0));
+    await click(
+      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
+        (t) => t.textContent?.includes('Advanced')
+      ) as HTMLElement
+    );
+    expect(document.body.textContent).toContain('Frame unreachable.');
+    expect(document.body.textContent).not.toContain('no release channels');
+  });
+
   it('neither shows nor sends the mirror setting older firmware reports', async () => {
     await mountSettings({
       'GET devices/1/config': {
@@ -518,6 +556,7 @@ describe('Settings device dialog', () => {
     });
     await click(editButton(0));
     await typeInto(inputByLabel('Device Name'), 'Guest Room 2');
+    await click(tab('Network')!);
     expect(inputByLabel('Host / IP').value).toBe('guest-room-2.local');
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
