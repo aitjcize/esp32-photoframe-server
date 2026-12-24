@@ -26,13 +26,22 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("Bluetooth wake requires a powered Linux BlueZ adapter and access to the system bus")
-	ErrConnected   = errors.New("Bluetooth module is already connected, disconnect it before waking")
-	ErrRelease     = errors.New("could not release the Bluetooth wake button, check the module")
-	ErrBusy        = errors.New("Bluetooth wake is already in progress")
-	ErrNotOnline   = errors.New("the wake signal was sent, but the frame did not come online, check that it is in WiFi range")
-	address        = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
+	ErrUnavailable = errors.New("Bluetooth wake needs a Linux server with BlueZ")
+	// Both are ErrUnavailable too
+	ErrNoBus     = unavailable("Bluetooth wake cannot reach the server's system D-Bus. Rebuild or update the Home Assistant app, or give the Docker container access to the bus")
+	ErrNoAdapter = unavailable("Bluetooth wake found no powered Bluetooth adapter on the server")
+	ErrConnected = errors.New("Bluetooth module is already connected, disconnect it before waking")
+	ErrRelease   = errors.New("could not release the Bluetooth wake button, check the module")
+	ErrBusy      = errors.New("Bluetooth wake is already in progress")
+	ErrNotOnline = errors.New("the wake signal was sent, but the frame did not come online, check that it is in WiFi range")
+	address      = regexp.MustCompile(`^([0-9A-F]{2}:){5}[0-9A-F]{2}$`)
 )
+
+// unavailable is a reason for ErrUnavailable that the user can act on.
+type unavailable string
+
+func (e unavailable) Error() string        { return string(e) }
+func (e unavailable) Is(target error) bool { return target == ErrUnavailable }
 
 // AsleepError is a push given up because its frame sleeps and Err kept it
 // from being woken.
@@ -57,6 +66,10 @@ func Reason(err error) string {
 		return ErrRelease.Error()
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Bluetooth wake timed out, check the module and range"
+	case errors.Is(err, ErrNoBus):
+		return ErrNoBus.Error()
+	case errors.Is(err, ErrNoAdapter):
+		return ErrNoAdapter.Error()
 	case errors.Is(err, ErrUnavailable):
 		return ErrUnavailable.Error()
 	default:
@@ -78,15 +91,23 @@ func Wake(ctx context.Context, mac, mode string) error {
 	// Keep the connection alive for cleanup after caller cancellation.
 	lifetime, closeBus := context.WithTimeout(context.Background(), 20*time.Second)
 	defer closeBus()
-	conn, err := dbus.ConnectSystemBus(dbus.WithContext(lifetime))
+	conn, err := connectBus(lifetime)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return err
 	}
 	defer conn.Close()
 	call := func(ctx context.Context, path dbus.ObjectPath, method string, args ...any) *dbus.Call {
 		return conn.Object("org.bluez", path).CallWithContext(ctx, method, 0, args...)
 	}
 	return send(ctx, call, mac, mode)
+}
+
+func connectBus(ctx context.Context) (*dbus.Conn, error) {
+	conn, err := dbus.ConnectSystemBus(dbus.WithContext(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNoBus, err)
+	}
+	return conn, nil
 }
 
 type bluez func(context.Context, dbus.ObjectPath, string, ...any) *dbus.Call
@@ -126,7 +147,7 @@ func (call bluez) locate(ctx context.Context, mac string) (dbus.ObjectPath, bool
 		}
 	}
 	if len(radios) == 0 {
-		return "", false, ErrUnavailable
+		return "", false, ErrNoAdapter
 	}
 	slices.Sort(radios)
 	radio := radios[0]

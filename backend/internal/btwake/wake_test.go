@@ -105,8 +105,28 @@ func TestNoWritesToAnotherDeviceOrCharacteristic(t *testing.T) {
 	all[parent][service]["Device"] = v(target + "0")
 	all[parent][service]["UUID"] = v(serviceUUID)
 	require.ErrorContains(t, send(t.Context(), call, mac, ModePulse), "no writable")
-	delete(all, radio)
-	require.ErrorIs(t, send(t.Context(), call, mac, ModePulse), ErrUnavailable)
+}
+
+func TestUnavailableSaysWhatIsMissing(t *testing.T) {
+	// Like a container without the host's bus
+	t.Setenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path="+t.TempDir()+"/missing")
+	_, noBus := connectBus(t.Context())
+
+	managed := func(call *dbus.Call) bluez {
+		return func(context.Context, dbus.ObjectPath, string, ...any) *dbus.Call { return call }
+	}
+	off := objects{radio: {adapter: {"Powered": dbus.MakeVariant(false)}}}
+	for name, tc := range map[string]struct{ err, reason error }{
+		"no bus":      {noBus, ErrNoBus},
+		"no adapter":  {send(t.Context(), managed(&dbus.Call{Body: []any{objects{}}}), mac, ModeLink), ErrNoAdapter},
+		"adapter off": {send(t.Context(), managed(&dbus.Call{Body: []any{off}}), mac, ModeLink), ErrNoAdapter},
+		"no BlueZ":    {send(t.Context(), managed(&dbus.Call{Err: errors.New("no such name")}), mac, ModeLink), ErrUnavailable},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.ErrorIs(t, tc.err, ErrUnavailable)
+			require.Equal(t, tc.reason.Error(), Reason(tc.err))
+		})
+	}
 }
 
 func TestScanTimeoutReleasesDiscovery(t *testing.T) {

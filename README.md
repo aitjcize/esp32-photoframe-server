@@ -316,7 +316,7 @@ wait for the frame's next image fetch. Each push to a frame that is awake
 also updates the cached address and wake method.
 
 This requires Linux with BlueZ, a powered BLE adapter and permission to use
-`org.bluez` on the system D-Bus. The server uses the first powered adapter
+`org.bluez` on the system D-Bus. The error says which one is missing. The server uses the first powered adapter
 in BlueZ path order. The Home Assistant add-on uses the host's adapter, the
 same one as Home Assistant's own Bluetooth integration. Another container
 must be given access to the system bus. Prefer a restricted D-Bus proxy. For a trusted Docker deployment, mounting
@@ -402,7 +402,8 @@ Use the included `deploy-dev.sh` script for rapid local testing:
 This script:
 - Syncs code to Home Assistant's local add-on directory
 - Modifies config for development (port 9608, dev slug)
-- Triggers Supervisor to rebuild and restart the add-on
+- Builds the image locally and restarts the add-on with it
+- Rebuilds the add-on on the Home Assistant host instead, which is slow, when `config.yaml` changed: a restart doesn't apply new permissions
 
 ## Support
 

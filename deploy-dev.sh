@@ -3,7 +3,8 @@
 #
 # Builds the add-on image LOCALLY (native arm64 on Apple Silicon = fast) and
 # loads it straight into the HA host's Docker, instead of compiling on the
-# (slow) Raspberry Pi. First-time installs still build once on-device.
+# (slow) Raspberry Pi. First-time installs and changes to config.yaml still
+# build once on-device.
 #
 # Requirements on the HA host:
 #   - HAOS host debug SSH enabled on port 22222 (your key in the boot CONFIG
@@ -24,6 +25,11 @@ LOCAL_DIR="$(cd "$(dirname "$0")" && pwd)"
 REMOTE_DIR="/addons/${ADDON_NAME}"
 # shellcheck source=scripts/deploy-dev/sync.sh
 . "${LOCAL_DIR}/scripts/deploy-dev/sync.sh"
+# shellcheck source=scripts/deploy-dev/config.sh
+. "${LOCAL_DIR}/scripts/deploy-dev/config.sh"
+on_host() { ssh "${HA_HOST}" "$1"; }
+CONFIG="${REMOTE_DIR}/config.yaml"
+APPLIED_CONFIG="/addons/.${ADDON_NAME}.applied" # beside the folder, which is mirrored
 
 # HAOS host debug SSH (port 22222): direct access to the real Docker daemon.
 HOST_SSH_PORT="${HOST_SSH_PORT:-22222}"
@@ -82,8 +88,19 @@ fi
 if ssh "${HA_HOST}" "ha apps info ${ADDON_SLUG}" 2>/dev/null | grep -qE '^state: *unknown'; then
   echo "=== First-time install (one slow on-device build) ==="
   ssh "${HA_HOST}" "ha apps install ${ADDON_SLUG}"
+  remember_config on_host "${CONFIG}" "${APPLIED_CONFIG}"
   ssh "${HA_HOST}" "ha apps start ${ADDON_SLUG}" || true
   echo "=== Installed. Subsequent runs use the fast local-build path. ==="
+  exit 0
+fi
+
+# A restart keeps the permissions (such as host_dbus) and ports the add-on was
+# installed with: only a rebuild, which is slow on-device, reads them again.
+if ! config_applied on_host "${CONFIG}" "${APPLIED_CONFIG}"; then
+  echo "=== config.yaml changed: rebuilding on-device (slow, keeps the data) ==="
+  ssh "${HA_HOST}" "ha apps rebuild ${ADDON_SLUG}"
+  remember_config on_host "${CONFIG}" "${APPLIED_CONFIG}"
+  echo "=== Rebuilt. Subsequent runs use the fast local-build path. ==="
   exit 0
 fi
 
