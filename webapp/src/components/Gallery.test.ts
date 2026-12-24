@@ -204,7 +204,7 @@ describe('Gallery', () => {
     });
   });
 
-  it('pushes to the only device and remembers the choice for the session', async () => {
+  it('pushes to the only device and remembers it for the session', async () => {
     await mountGallery(
       galleryRoutes({
         'GET devices': { data: [{ id: 7, name: 'Kitchen', host: 'k.local' }] },
@@ -213,13 +213,28 @@ describe('Gallery', () => {
     );
     await click(card(0));
     expect(bodyText()).toContain('Kitchen (k.local)');
-    await click(inputByLabel('Remember my choice (this session)'));
     await click(findButton('Push'));
     expect(backend.calls('POST devices/7/push')[0].body).toEqual({
       image_id: 1,
     });
     expect(sessionStorage.getItem('photoframe_preferred_device')).toBe('7');
     expect(bodyText()).toContain('Image pushed to device successfully');
+  });
+
+  it('selects none of several when the remembered device is gone', async () => {
+    sessionStorage.setItem('photoframe_preferred_device', '9');
+    await mountGallery(
+      galleryRoutes({
+        'GET devices': {
+          data: [
+            { id: 7, name: 'Kitchen', host: 'k.local' },
+            { id: 8, name: 'Hall', host: 'h.local' },
+          ],
+        },
+      })
+    );
+    await click(card(0));
+    expect(findButton('Push').hasAttribute('disabled')).toBe(true);
   });
 
   it('preselects the remembered device among several and shows push errors', async () => {

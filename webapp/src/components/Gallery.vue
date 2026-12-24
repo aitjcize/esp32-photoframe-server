@@ -292,14 +292,6 @@
                 </v-radio>
               </v-radio-group>
 
-              <v-checkbox
-                v-model="pushDialog.remember"
-                label="Remember my choice (this session)"
-                density="compact"
-                hide-details
-                class="mt-2"
-              ></v-checkbox>
-
               <v-alert
                 v-if="pushDialog.error"
                 type="error"
@@ -732,26 +724,16 @@ const pushDialog = reactive({
   show: false,
   imageId: 0,
   selectedDevice: null as number | null,
-  remember: false,
   loading: false,
   error: '',
 });
 
-// Session memory for device preference
+// The frame last pushed to, kept over a reload
 const SESSION_KEY_PREFERRED_DEVICE = 'photoframe_preferred_device';
 
 const openPushDialog = async (imageId: number) => {
   pushDialog.imageId = imageId;
   pushDialog.error = ''; // Clear previous error
-
-  // Check session preference
-  const savedId = sessionStorage.getItem(SESSION_KEY_PREFERRED_DEVICE);
-  if (savedId) {
-    const id = parseInt(savedId);
-    if (!isNaN(id)) {
-      // Auto-push could go here if implemented
-    }
-  }
 
   pushDialog.show = true;
   loadingDevices.value = true;
@@ -760,18 +742,11 @@ const openPushDialog = async (imageId: number) => {
     const list = await listDevices();
     devices.value = list;
 
-    // If we have a saved preference and it's in the list, pre-select it
-    if (savedId) {
-      const found = list.find((d: Device) => d.id === parseInt(savedId));
-      if (found) {
-        pushDialog.selectedDevice = found.id;
-      }
-    }
-
-    // If no selection yet and only 1 device, pre-select it
-    if (!pushDialog.selectedDevice && list.length === 1) {
-      pushDialog.selectedDevice = list[0].id;
-    }
+    const last = Number(sessionStorage.getItem(SESSION_KEY_PREFERRED_DEVICE));
+    const preselected =
+      list.find((d: Device) => d.id === last) ??
+      (list.length === 1 ? list[0] : undefined);
+    pushDialog.selectedDevice = preselected?.id ?? null;
   } catch (e) {
     console.error(e);
     pushDialog.error = 'Failed to load devices';
@@ -785,12 +760,10 @@ const confirmPush = async () => {
 
   pushDialog.error = ''; // Clear previous error
 
-  if (pushDialog.remember) {
-    sessionStorage.setItem(
-      SESSION_KEY_PREFERRED_DEVICE,
-      String(pushDialog.selectedDevice)
-    );
-  }
+  sessionStorage.setItem(
+    SESSION_KEY_PREFERRED_DEVICE,
+    String(pushDialog.selectedDevice)
+  );
 
   pushDialog.loading = true;
   try {
