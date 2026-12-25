@@ -1,0 +1,161 @@
+<template>
+  <!-- The page the server makes the frame's pictures from, shrunk -->
+  <div
+    ref="box"
+    class="layout-preview-box"
+    :style="{ aspectRatio: String(shape), '--shape': shape }"
+  >
+    <iframe
+      v-if="page"
+      :srcdoc="page"
+      :style="{
+        width: `${size.width}px`,
+        height: `${size.height}px`,
+        transform: `scale(${scale})`,
+      }"
+      title="How the picture is laid out"
+      sandbox="allow-scripts"
+      tabindex="-1"
+    ></iframe>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { api, previewLayout, type LayoutSettings } from '../api';
+import sample from '../assets/sample.jpg';
+import { useAuthStore } from '../stores/auth';
+
+const props = defineProps<{
+  settings: LayoutSettings;
+  collage: boolean;
+  // Of the server's photos
+  photo?: number;
+}>();
+
+const box = ref<HTMLElement>();
+const page = ref('');
+const size = ref({ width: 1, height: 1 });
+const wide = ref(0);
+const scale = computed(() => wide.value / size.value.width);
+// As it will hang, before the server has answered too
+const shape = computed(() => {
+  const { width, height, orientation } = props.settings;
+  const long = Math.max(width, height) / Math.min(width, height);
+  if (orientation === 'portrait') return 1 / long;
+  return orientation === 'landscape' ? long : width / height;
+});
+
+const load = (url: string) =>
+  new Promise<HTMLImageElement | undefined>((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(undefined);
+    image.src = url;
+  });
+// The frame's, or the sample until it has one
+const loadPhoto = async () => {
+  const token = encodeURIComponent(useAuthStore().token || '');
+  const own =
+    props.photo &&
+    `${api.defaults.baseURL}/gallery/thumbnail/${props.photo}?token=${token}`;
+  return (own && (await load(own))) || load(sample);
+};
+let photo: Promise<HTMLImageElement | undefined> | undefined;
+
+// The photo as a JPEG in base64: whole, for the layout to crop, or twice side
+// by side in the shape of the frame
+const draw = (image: HTMLImageElement | undefined) => {
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!image || !context) return '';
+  const as = props.collage ? shape.value : image.width / image.height;
+  const width = (canvas.width = Math.round(as > 1 ? 800 : 800 * as));
+  const height = (canvas.height = Math.round(as > 1 ? 800 / as : 800));
+  const [across, down] = !props.collage ? [1, 1] : as > 1 ? [2, 1] : [1, 2];
+  const w = width / across,
+    h = height / down;
+  const zoom = Math.max(w / image.width, h / image.height);
+  const seenW = w / zoom,
+    seenH = h / zoom;
+  for (let i = 0; i < across * down; i++) {
+    context.drawImage(
+      image,
+      (image.width - seenW) / 2,
+      (image.height - seenH) / 2,
+      seenW,
+      seenH,
+      across > 1 ? i * w : 0,
+      down > 1 ? i * h : 0,
+      w,
+      h
+    );
+  }
+  return canvas.toDataURL('image/jpeg', 0.85).split(',')[1] ?? '';
+};
+
+let asked = 0;
+let late = false;
+const update = async () => {
+  // On a hidden tab the page can't tell which events fit
+  late = !wide.value;
+  if (late) return;
+  const mine = ++asked;
+  try {
+    const [made, image] = await Promise.all([
+      previewLayout(props.settings),
+      (photo ??= loadPhoto()),
+    ]);
+    if (mine !== asked) return;
+    const empty = 'data:image/jpeg;base64,"';
+    page.value = made.html
+      .split(empty)
+      .join(`data:image/jpeg;base64,${draw(image)}"`);
+    size.value = { width: made.width, height: made.height };
+  } catch (e) {
+    // Only a preview: the settings work without it
+    console.error('Failed to preview the layout', e);
+  }
+};
+let soon: ReturnType<typeof setTimeout> | undefined;
+watch(
+  () => [props.settings, props.collage, props.photo],
+  (now, before) => {
+    if (now[2] !== before?.[2]) photo = undefined;
+    clearTimeout(soon);
+    soon = setTimeout(update, 100);
+  },
+  { immediate: true }
+);
+
+const measure = () => {
+  wide.value = box.value?.clientWidth ?? 0;
+  if (late && wide.value) update();
+};
+const resized = new ResizeObserver(measure);
+onMounted(() => {
+  measure();
+  if (box.value) resized.observe(box.value);
+});
+onBeforeUnmount(() => {
+  clearTimeout(soon);
+  resized.disconnect();
+});
+</script>
+
+<style scoped>
+.layout-preview-box {
+  width: min(100%, calc(min(220px, 28vh) * var(--shape)));
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #d9dcda;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+iframe {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+</style>

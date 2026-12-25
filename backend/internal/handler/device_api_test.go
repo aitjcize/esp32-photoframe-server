@@ -286,6 +286,9 @@ func TestDeleteDeviceDropsItsRound(t *testing.T) {
 	img := model.Image{Source: model.SourceGallery}
 	require.NoError(t, a.db.Create(&img).Error)
 	require.NoError(t, service.RecordServed(a.db, d.ID, "", []uint{img.ID}))
+	listed := decodeJSON[[]model.Device](t, a.admin(http.MethodGet, "/api/devices", nil))
+	require.Len(t, listed, 1)
+	assert.Equal(t, img.ID, listed[0].LastPhotoID)
 
 	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil).Code)
 	var n int64

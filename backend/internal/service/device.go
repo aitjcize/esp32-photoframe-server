@@ -78,8 +78,13 @@ func (s *DeviceService) ListDevices() ([]model.Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	last, err := lastPhotos(s.db)
+	if err != nil {
+		log.Printf("Last photo of each frame: %v", err) // Only for a preview
+	}
 	for i := range devices {
 		devices[i].PictureAt = s.pictures.SentAt(devices[i].ID)
+		devices[i].LastPhotoID = last[devices[i].ID]
 		devices[i].ScheduleBindings = bindings[devices[i].ID]
 		if devices[i].ScheduleBindings == nil {
 			devices[i].ScheduleBindings = []model.DeviceScheduleBinding{}

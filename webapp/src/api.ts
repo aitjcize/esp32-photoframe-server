@@ -104,6 +104,8 @@ export interface Device {
   battery_reported_at?: string;
   // When the picture at devices/:id/picture was sent; absent without one
   picture_at?: string;
+  // The photo its rotation was given last; missing until there is one.
+  last_photo_id?: number;
   firmware_version?: string;
   show_calendar?: boolean;
   calendar_id?: string;
@@ -437,3 +439,37 @@ export const rotateJWTSecret = async () => {
   const response = await api.post('auth/rotate-secret');
   return response.data;
 };
+
+export interface WeatherPlace {
+  name: string;
+  region: string;
+  country: string;
+  lat: number;
+  lon: number;
+}
+
+// The towns called something like name, the likeliest first.
+export const findPlaces = async (name: string): Promise<WeatherPlace[]> =>
+  (await api.get('weather/places', { params: { q: name } })).data ?? [];
+
+// A frame's size and layout settings, saved or not, named as in Device.
+export type LayoutSettings = Pick<
+  Device,
+  | 'width'
+  | 'height'
+  | 'orientation'
+  | 'layout'
+  | 'display_mode'
+  | 'show_date'
+  | 'show_photo_date'
+  | 'date_format'
+  | 'show_weather'
+  | 'show_calendar'
+  | 'max_calendar_events'
+>;
+
+// The page the server would make the frame's picture from, without the photo.
+export const previewLayout = async (
+  settings: LayoutSettings
+): Promise<{ html: string; width: number; height: number }> =>
+  (await api.post('layout-preview', settings)).data;

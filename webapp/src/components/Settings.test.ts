@@ -574,9 +574,7 @@ describe('Settings device dialog', () => {
     await click(tab('Auto rotate')!);
     await click(inputByLabel('Weather'));
     await click(findButton('Save', '.v-dialog'));
-    expect(snackbar.message).toBe(
-      'Latitude and longitude are required for weather'
-    );
+    expect(snackbar.message).toBe('Choose a place for the weather');
     expect(backend.calls('PUT devices/1')).toHaveLength(0);
   });
 

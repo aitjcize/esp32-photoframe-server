@@ -1433,6 +1433,16 @@
               <div class="text-body-1 font-weight-medium mb-4">
                 Picture style
               </div>
+              <div
+                v-if="editingDevice.id && editingDevice.width"
+                class="sticky-preview"
+              >
+                <LayoutPreview
+                  :settings="layoutSettings"
+                  :collage="!!editingDevice.enable_collage"
+                  :photo="editingDevice.last_photo_id"
+                ></LayoutPreview>
+              </div>
               <div class="ml-sm-10">
                 <v-checkbox
                   v-model="editingDevice.enable_collage"
@@ -1496,28 +1506,12 @@
                   "
                   class="mt-3"
                 ></v-select>
-                <v-row v-if="editingDevice.show_weather" dense class="mt-3">
-                  <v-col cols="12" sm="6">
-                    <v-text-field
-                      v-model.number="editingDevice.weather_lat"
-                      label="Latitude"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      type="number"
-                    ></v-text-field>
-                  </v-col>
-                  <v-col cols="12" sm="6">
-                    <v-text-field
-                      v-model.number="editingDevice.weather_lon"
-                      label="Longitude"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      type="number"
-                    ></v-text-field>
-                  </v-col>
-                </v-row>
+                <WeatherPlace
+                  v-if="editingDevice.show_weather"
+                  v-model:latitude="editingDevice.weather_lat"
+                  v-model:longitude="editingDevice.weather_lon"
+                  class="mt-3"
+                ></WeatherPlace>
                 <v-tooltip
                   :disabled="calendarAccounts.length > 0"
                   location="top"
@@ -1681,7 +1675,7 @@
             <!-- Processing Tab (matches device webapp ProcessingControls) -->
             <v-tabs-window-item value="processing">
               <ProcessingPreview
-                class="processing-preview"
+                class="sticky-preview"
                 :panel="previewPanel"
                 :settings="deviceProcessing"
               />
@@ -2238,6 +2232,7 @@ import {
   wakeDevice,
   type AiSettings,
   type Device,
+  type LayoutSettings,
   getDeviceConfig,
   updateDeviceConfig,
   getScheduleAlbums,
@@ -2261,7 +2256,9 @@ import RotationSchedule from './RotationSchedule.vue';
 import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import AiFields from './AiFields.vue';
+import LayoutPreview from './LayoutPreview.vue';
 import ProcessingPreview from './ProcessingPreview.vue';
+import WeatherPlace from './WeatherPlace.vue';
 import type { Panel } from '../utils/processingPreview';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {
@@ -2979,10 +2976,10 @@ const showsReleaseChannel = computed(
     !deviceHostMoved.value
 );
 const deviceDialogTab = ref('general');
-// Taller for the preview above the processing settings
+// Taller for the previews above the picture settings
 const editDialogHeight = computed(() => {
   if (isAddingDevice.value || smAndDown.value) return undefined;
-  return deviceDialogTab.value === 'processing'
+  return ['autoRotate', 'processing'].includes(deviceDialogTab.value)
     ? 'min(92vh, 860px)'
     : 'min(80vh, 540px)';
 });
@@ -3576,6 +3573,21 @@ const syncFromDevice = async () => {
   }
 };
 
+const layoutSettings = computed<LayoutSettings>(() => ({
+  width: editingDevice.width || 0,
+  height: editingDevice.height || 0,
+  orientation:
+    deviceConfig.display_orientation || editingDevice.orientation || '',
+  layout: editingDevice.layout,
+  display_mode: deviceProcessing.scaleMode,
+  show_date: editingDevice.show_date,
+  show_photo_date: editingDevice.show_photo_date,
+  date_format: editingDevice.date_format,
+  show_weather: editingDevice.show_weather,
+  show_calendar: editingDevice.show_calendar,
+  max_calendar_events: editingDevice.max_calendar_events,
+}));
+
 const filteredLayoutOptions = computed(() =>
   layoutsForOrientation(
     deviceConfig.display_orientation || editingDevice.orientation || 'landscape'
@@ -3728,7 +3740,8 @@ const openAddDeviceDialog = () => {
 };
 
 const editDevice = async (device: Device) => {
-  Object.assign(editingDevice, device);
+  // Left out for a frame without one, and not the last frame's then
+  Object.assign(editingDevice, { last_photo_id: undefined }, device);
   deviceAddresses.value = (device.image_urls || []).join('\n');
   editingDeviceSavedHost.value = device.host || '';
   if (!editingDevice.background_color) {
@@ -3839,15 +3852,9 @@ const saveDevice = async () => {
     return;
   }
   if (editingDevice.show_weather) {
-    if (
-      editingDevice.weather_lat === null ||
-      editingDevice.weather_lat === undefined ||
-      isNaN(editingDevice.weather_lat) ||
-      editingDevice.weather_lon === null ||
-      editingDevice.weather_lon === undefined ||
-      isNaN(editingDevice.weather_lon)
-    ) {
-      showMessage('Latitude and longitude are required for weather', true);
+    // 0 is none to the server
+    if (!editingDevice.weather_lat || !editingDevice.weather_lon) {
+      showMessage('Choose a place for the weather', true);
       return;
     }
   }
@@ -4765,7 +4772,7 @@ const getImageUrl = (source?: string) =>
   height: 48px !important;
 }
 /* The preview stays in sight while the controls scroll */
-.processing-preview {
+.sticky-preview {
   position: sticky;
   /* Up to the edge, over the padding of what scrolls */
   top: -16px;
@@ -4785,7 +4792,7 @@ const getImageUrl = (source?: string) =>
 
 <style>
 /* Its overflow: hidden would keep the preview from sticking */
-.v-window:has(.processing-preview) {
+.v-window:has(.sticky-preview) {
   overflow: clip;
 }
 </style>

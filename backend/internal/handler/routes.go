@@ -100,6 +100,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 
 	protectedApi.POST("/ai/generate", r.AI.Generate)
 	protectedApi.GET("/weather/places", r.Images.Places)
+	protectedApi.POST("/layout-preview", r.Images.LayoutPreview)
 
 	// Gallery (Protected) - Unified
 	protectedApi.GET("/gallery/photos", r.Gallery.ListPhotos)

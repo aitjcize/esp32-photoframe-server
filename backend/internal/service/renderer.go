@@ -11,6 +11,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -212,6 +213,26 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 		return nil, fmt.Errorf("failed to encode photo: %w", err)
 	}
 
+	html, err := s.layoutHTML(opts, photoBase64)
+	if err != nil {
+		return nil, err
+	}
+	return s.screenshot(html, opts.Width, opts.Height)
+}
+
+// PreviewHTML is the layout of opts as a page of its own, for a browser to
+// show at opts.Width × opts.Height. It has no photo: each one's address is
+// "data:image/jpeg;base64,", for the browser to put one there.
+func (s *RendererService) PreviewHTML(opts RenderOptions) (string, error) {
+	html, err := s.layoutHTML(opts, "")
+	if err != nil {
+		return "", err
+	}
+	fit := "<script>document.fonts.ready.then(" + dropOverflowingEventsJS + ")</script>\n</body>"
+	return strings.Replace(html, "</body>", fit, 1), nil
+}
+
+func (s *RendererService) layoutHTML(opts RenderOptions, photoBase64 string) (string, error) {
 	// Calculate DPI-aware sizes
 	dpmm := calcDPMM(opts.Width, opts.Height, opts.NativeWidth, opts.NativeHeight)
 
@@ -287,10 +308,13 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 
 	var htmlBuf bytes.Buffer
 	if err := s.tmpl.Execute(&htmlBuf, data); err != nil {
-		return nil, fmt.Errorf("failed to execute template: %w", err)
+		return "", fmt.Errorf("failed to execute template: %w", err)
 	}
+	return htmlBuf.String(), nil
+}
 
-	// Render HTML to image using headless Chrome
+// screenshot renders HTML to an image using headless Chrome
+func (s *RendererService) screenshot(html string, width, height int) (image.Image, error) {
 	page, err := s.browser.Page(proto.TargetCreateTarget{URL: "about:blank"})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create page: %w", err)
@@ -299,14 +323,14 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 
 	// Set viewport to exact device dimensions
 	if err := page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{
-		Width:             opts.Width,
-		Height:            opts.Height,
+		Width:             width,
+		Height:            height,
 		DeviceScaleFactor: 1,
 	}); err != nil {
 		return nil, fmt.Errorf("failed to set viewport: %w", err)
 	}
 
-	if err := page.SetDocumentContent(htmlBuf.String()); err != nil {
+	if err := page.SetDocumentContent(html); err != nil {
 		return nil, fmt.Errorf("failed to set page content: %w", err)
 	}
 
@@ -323,8 +347,8 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 		Clip: &proto.PageViewport{
 			X:      0,
 			Y:      0,
-			Width:  float64(opts.Width),
-			Height: float64(opts.Height),
+			Width:  float64(width),
+			Height: float64(height),
 			Scale:  1,
 		},
 	})

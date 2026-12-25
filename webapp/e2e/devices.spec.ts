@@ -246,13 +246,13 @@ test('the frame dialog stays compact across tabs and fits shorter windows', asyn
   await card.getByRole('tab', { name: 'Power' }).click();
   await expect.poll(height).toBe(540);
   // Enable rotation without opening the separate schedule editor.
+  // The previews above the picture settings need more
   await card.getByRole('tab', { name: 'Auto rotate' }).click();
   await card.getByLabel('Auto rotate').check();
-  await expect.poll(height).toBe(540);
-  // The preview above the processing settings needs more
+  await expect.poll(height).toBe(860);
   await card.getByRole('tab', { name: 'Image processing' }).click();
   await expect.poll(height).toBe(860);
-  await card.getByRole('tab', { name: 'Auto rotate' }).click();
+  await card.getByRole('tab', { name: 'Power' }).click();
   await expect.poll(height).toBe(540);
   await app.setViewportSize({ width: 1280, height: 600 });
   await expect.poll(height).toBe(480);
@@ -808,4 +808,69 @@ test('the Home Assistant URL set here reaches the frame', async ({
   await save(app);
   await expect(snackbar(app)).toContainText('Frame saved');
   expect(f.state.config.ha_url).toBe('http://ha.local:8123');
+});
+
+test('the weather is for a town found by name', async ({ app, frame }) => {
+  // Not the real place search
+  await app.route('**/api/weather/places?*', (route) =>
+    route.fulfill({
+      json: [
+        {
+          name: 'Taipei',
+          region: 'Taipei City',
+          country: 'Taiwan',
+          lat: 25.05,
+          lon: 121.53,
+        },
+      ],
+    })
+  );
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await d.getByLabel('Weather', { exact: true }).check();
+  await d.getByLabel('Weather for').fill('taip');
+  await app.getByRole('option', { name: 'Taipei, Taipei City' }).click();
+  await expect(d.getByLabel('Weather for')).toHaveValue(/Taipei City, Taiwan/);
+  if (process.env.SHOTS) {
+    await app.screenshot({ path: `${process.env.SHOTS}/weather.png` });
+  }
+  await save(app);
+  await expect(d).toBeHidden();
+  await frameTile(app, 'Hall').click();
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await expect(d.getByText('25.05, 121.53')).toBeVisible();
+});
+
+test('the picture style is previewed as the server lays it out', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
+  await expect(preview.locator('img.photo')).toBeVisible();
+  await expect(preview.locator('.overlay')).toHaveCount(0);
+
+  await d.getByLabel("Today's date").check();
+  await expect(preview.locator('.overlay .date')).toBeVisible();
+  await d.getByLabel('Weather', { exact: true }).check();
+  await expect(preview.getByText('21.5')).toBeVisible();
+  await d.getByText('Side panel').click();
+  await expect(preview.locator('.layout-side_panel .date')).toBeVisible();
+
+  // Still in sight down here, all of it
+  await expect(d.locator('.layout-preview-box')).toBeInViewport({ ratio: 1 });
+  const box = (await d.locator('.layout-preview-box').boundingBox())!;
+  const page = (await d.locator('.layout-preview-box iframe').boundingBox())!;
+  expect(Math.abs(page.width - box.width)).toBeLessThan(2);
+  expect(Math.abs(page.height - box.height)).toBeLessThan(2);
+  if (process.env.SHOTS) {
+    await app.screenshot({ path: `${process.env.SHOTS}/layout.png` });
+    await app.setViewportSize({ width: 390, height: 700 });
+    await app.screenshot({ path: `${process.env.SHOTS}/layout_390.png` });
+  }
 });

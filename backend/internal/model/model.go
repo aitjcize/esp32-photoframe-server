@@ -150,6 +150,9 @@ type Device struct {
 	// When the picture at /api/devices/:id/picture was sent to the frame;
 	// filled by ListDevices, left out when there is none.
 	PictureAt *time.Time `json:"picture_at,omitempty" gorm:"-"`
+	// The last photo its rotation was given that is still here, as it is
+	// without a layout; filled by ListDevices, left out when there is none.
+	LastPhotoID uint `json:"last_photo_id,omitempty" gorm:"-"`
 
 	// Kept outside synced settings. The dashboard only needs to know whether to offer Wake.
 	BTWakeMAC   string `gorm:"column:bt_wake_mac;default:''" json:"-"`

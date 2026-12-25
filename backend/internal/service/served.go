@@ -68,3 +68,17 @@ func RecordServedWithCursor(db *gorm.DB, deviceID uint, scheduleID string, image
 			Delete(&model.DeviceHistory{}).Error
 	})
 }
+
+// lastPhotos is the photo each frame was served last, of those not deleted.
+func lastPhotos(db *gorm.DB) (map[uint]uint, error) {
+	var served []model.DeviceHistory
+	if err := db.Where("image_id IN (?)", db.Model(&model.Image{}).Select("id")).
+		Order("served_at").Find(&served).Error; err != nil {
+		return nil, err
+	}
+	last := make(map[uint]uint)
+	for _, s := range served {
+		last[s.DeviceID] = s.ImageID
+	}
+	return last, nil
+}
