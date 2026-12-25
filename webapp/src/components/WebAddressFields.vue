@@ -9,7 +9,7 @@
     placeholder="https://example.com/picture.jpg"
     hint="One on each line. With several, one of them is picked at random each time."
     persistent-hint
-    :error-messages="addressProblem(modelValue)"
+    :error-messages="modelValue.trim() ? addressProblem(modelValue) : ''"
     @update:model-value="(text: string) => emit('update:modelValue', text)"
   ></v-textarea>
 </template>
