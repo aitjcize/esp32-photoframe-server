@@ -603,8 +603,9 @@ func parseFileID(externalID string) (int64, error) {
 	return id, nil
 }
 
-// GetThumbnail returns a small preview of a file for the gallery.
-func (s *NextcloudService) GetThumbnail(externalID string) ([]byte, error) {
+// GetThumbnail returns a preview of a file for the gallery, at most size
+// pixels on each side.
+func (s *NextcloudService) GetThumbnail(externalID string, size int) ([]byte, error) {
 	id, err := parseFileID(externalID)
 	if err != nil {
 		return nil, err
@@ -613,7 +614,7 @@ func (s *NextcloudService) GetThumbnail(externalID string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.GetPreview(id, 256)
+	return client.GetPreview(id, size)
 }
 
 // DownloadPhoto returns the full image as an upright JPEG: Memories'

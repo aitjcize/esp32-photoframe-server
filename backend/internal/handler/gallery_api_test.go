@@ -249,6 +249,42 @@ func TestGalleryThumbnailIsGeneratedAndCached(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "source file missing")
 }
 
+func jpegWidth(t *testing.T, data []byte) int {
+	t.Helper()
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	require.NoError(t, err)
+	return cfg.Width
+}
+
+// For looking at one photo by itself. The grid's stays small.
+func TestGalleryThumbnailInLarge(t *testing.T) {
+	a := newTestApp(t)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write(jpegBytes(t, 2560, 1280))
+	}))
+	defer remote.Close()
+	pexels := model.Image{Source: model.SourcePexels, FilePath: remote.URL + "/p.jpg"}
+	require.NoError(t, a.db.Create(&pexels).Error)
+
+	for _, c := range []struct{ id, small, large any }{
+		{a.uploadPhoto(2560, 1280), 400, 1280},
+		{pexels.ID, 400, 1280},
+		{a.uploadPhoto(800, 400), 400, 800}, // No larger than it is
+	} {
+		path := fmt.Sprintf("/api/gallery/thumbnail/%v", c.id)
+		// Whichever is asked for first
+		for _, ask := range []struct {
+			query string
+			width any
+		}{{"?size=large", c.large}, {"", c.small}, {"?size=large", c.large}, {"", c.small}} {
+			rec := a.admin(http.MethodGet, path+ask.query, nil)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			assert.Equal(t, ask.width, jpegWidth(t, rec.Body.Bytes()), ask.query)
+			assert.Contains(t, rec.Header().Get("Cache-Control"), "max-age")
+		}
+	}
+}
+
 func TestGalleryThumbnailErrors(t *testing.T) {
 	a := newTestApp(t)
 	noPath := model.Image{Source: model.SourceGallery}
@@ -267,6 +303,7 @@ func TestGalleryThumbnailErrors(t *testing.T) {
 		{"/api/gallery/thumbnail/999", http.StatusNotFound},
 		{fmt.Sprintf("/api/gallery/thumbnail/%d", noPath.ID), http.StatusNotFound},
 		{fmt.Sprintf("/api/gallery/thumbnail/%d", bad.ID), http.StatusInternalServerError},
+		{fmt.Sprintf("/api/gallery/thumbnail/%d?size=large", bad.ID), http.StatusInternalServerError},
 	}
 	for _, tc := range cases {
 		assert.Equal(t, tc.want, a.admin(http.MethodGet, tc.path, nil).Code, tc.path)

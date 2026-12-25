@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
@@ -9,6 +10,7 @@ import (
 	_ "image/png"
 	"io"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -448,6 +450,7 @@ func proxiedThumbnail(c echo.Context, item model.Image, data []byte) error {
 // GetThumbnail serves the thumbnail for a photo.
 // If it's a local/google photo, it serves/generates from disk.
 // If it's a Synology photo, it proxies from Synology API.
+// With ?size=large it is one to look at by itself, not in a grid.
 func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 	idStr := c.Param("id")
 	id, err := strconv.Atoi(idStr)
@@ -459,11 +462,16 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 	if err := h.db.First(&item, id).Error; err != nil {
 		return respondError(c, http.StatusNotFound, "photo not found")
 	}
+	large := c.QueryParam("size") == "large"
+	// The small size, by the name each service has for it
+	synologySize, immichSize, nextcloudSize := "small", "thumbnail", 256
+	if large {
+		synologySize, immichSize, nextcloudSize = "large", "preview", largeThumbnail
+	}
 
 	// Case 1: Synology (Proxy)
 	if item.Source == model.SourceSynologyPhotos {
 		// Synology thumbnail is fetched via service
-		// We request 'small' (typically ~256px) or 'medium'
 		// Synology sizes: small, medium, large, original
 		// Synology rows carry the photo id in ExternalID.
 		synoID, _ := strconv.Atoi(item.ExternalID)
@@ -471,7 +479,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
-		thumbBytes, err := svc.GetPhoto(synoID, item.ThumbnailKey, "small")
+		thumbBytes, err := svc.GetPhoto(synoID, item.ThumbnailKey, synologySize)
 		if err != nil {
 			fmt.Printf("Failed to fetch synology thumbnail (ID=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch synology thumbnail")
@@ -485,7 +493,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
-		thumbBytes, err := svc.GetPhoto(item.ExternalID, "thumbnail")
+		thumbBytes, err := svc.GetPhoto(item.ExternalID, immichSize)
 		if err != nil {
 			fmt.Printf("Failed to fetch immich thumbnail (asset=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch immich thumbnail")
@@ -499,7 +507,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
-		thumbBytes, err := svc.GetThumbnail(item.ExternalID)
+		thumbBytes, err := svc.GetThumbnail(item.ExternalID, nextcloudSize)
 		if err != nil {
 			fmt.Printf("Failed to fetch nextcloud thumbnail (file=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch nextcloud thumbnail")
@@ -512,7 +520,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 	// the full image on every load.
 	if strings.HasPrefix(item.FilePath, "http://") || strings.HasPrefix(item.FilePath, "https://") {
 		thumbPath := filepath.Join(h.dataDir, "thumbnails", fmt.Sprintf("%d.jpg", item.ID))
-		if _, err := os.Stat(thumbPath); err == nil {
+		if _, err := os.Stat(thumbPath); err == nil && !large {
 			c.Response().Header().Set("Cache-Control", "public, max-age=86400")
 			return c.File(thumbPath)
 		}
@@ -522,6 +530,9 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 			return respondError(c, http.StatusBadGateway, "failed to fetch source image")
 		}
 		defer os.Remove(tmpPath)
+		if large {
+			return serveLargeThumbnail(c, item, tmpPath)
+		}
 		if err := h.generateThumbnail(tmpPath, thumbPath); err != nil {
 			fmt.Printf("Thumbnail generation failed for %d: %v\n", item.ID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to generate thumbnail")
@@ -534,7 +545,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 	thumbPath := filepath.Join(h.dataDir, "thumbnails", fmt.Sprintf("%d.jpg", item.ID))
 
 	// Check cache
-	if _, err := os.Stat(thumbPath); err == nil {
+	if _, err := os.Stat(thumbPath); err == nil && !large {
 		c.Response().Header().Set("Cache-Control", "public, max-age=86400")
 		return c.File(thumbPath)
 	}
@@ -548,6 +559,9 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 		return respondError(c, http.StatusNotFound, "source file missing")
 	}
 
+	if large {
+		return serveLargeThumbnail(c, item, item.FilePath)
+	}
 	if err := h.generateThumbnail(item.FilePath, thumbPath); err != nil {
 		fmt.Printf("Thumbnail generation failed for %d: %v\n", item.ID, err)
 		return respondError(c, http.StatusInternalServerError, "failed to generate thumbnail")
@@ -555,6 +569,44 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 
 	c.Response().Header().Set("Cache-Control", "public, max-age=86400")
 	return c.File(thumbPath)
+}
+
+// largeThumbnail is the longest side of a large one, in pixels.
+const largeThumbnail = 1280
+
+// serveLargeThumbnail makes one for this request: they are looked at one by
+// one, and too large to keep for every photo.
+func serveLargeThumbnail(c echo.Context, item model.Image, srcPath string) error {
+	data, err := largeThumbnailOf(srcPath)
+	if err != nil {
+		log.Printf("Large thumbnail of photo %d failed: %v", item.ID, err)
+		return respondError(c, http.StatusInternalServerError, "failed to generate thumbnail")
+	}
+	return proxiedThumbnail(c, item, data)
+}
+
+func largeThumbnailOf(srcPath string) ([]byte, error) {
+	f, err := os.Open(srcPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	img, _, err := imageops.Decode(f)
+	if err != nil {
+		return nil, err
+	}
+	bounds := img.Bounds()
+	// Not larger than the photo is
+	scale := min(1, largeThumbnail/float64(max(1, bounds.Dx(), bounds.Dy())))
+	w := max(1, int(math.Round(float64(bounds.Dx())*scale)))
+	h := max(1, int(math.Round(float64(bounds.Dy())*scale)))
+	dst := image.NewRGBA(image.Rect(0, 0, w, h))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, draw.Over, nil)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 // downloadToTemp fetches url into a temp file and returns its path; the caller

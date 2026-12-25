@@ -138,7 +138,7 @@ func TestNextcloudDownloadPhotoAndThumbnail(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, full, data)
 
-	thumb, err := svc.GetThumbnail("11")
+	thumb, err := svc.GetThumbnail("11", 256)
 	require.NoError(t, err)
 	assert.Equal(t, prev, thumb)
 
@@ -158,12 +158,12 @@ func TestNextcloudDownloadPhotoAndThumbnail(t *testing.T) {
 	f.preview.Store([]byte(nil))
 	_, err = svc.DownloadPhoto("11")
 	assert.ErrorContains(t, err, "preview fallback also failed")
-	_, err = svc.GetThumbnail("11")
+	_, err = svc.GetThumbnail("11", 256)
 	assert.Error(t, err)
 
 	_, err = svc.DownloadPhoto("not-a-number")
 	assert.ErrorContains(t, err, "invalid nextcloud file id")
-	_, err = svc.GetThumbnail("x")
+	_, err = svc.GetThumbnail("x", 256)
 	assert.Error(t, err)
 }
 
@@ -173,7 +173,7 @@ func TestNextcloudServiceNeedsCredentials(t *testing.T) {
 	svc := NewNextcloudService(db, NewConnectionStore(db), conn.ID)
 	_, err := svc.DownloadPhoto("1")
 	assert.ErrorContains(t, err, "not configured")
-	_, err = svc.GetThumbnail("1")
+	_, err = svc.GetThumbnail("1", 256)
 	assert.Error(t, err)
 	assert.Error(t, svc.TestConnection())
 	assert.Error(t, svc.ImportPhotos())

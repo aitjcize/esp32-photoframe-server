@@ -58,7 +58,7 @@ const loadPhoto = async () => {
   const token = encodeURIComponent(useAuthStore().token || '');
   const own =
     props.photo &&
-    `${api.defaults.baseURL}/gallery/thumbnail/${props.photo}?token=${token}`;
+    `${api.defaults.baseURL}/gallery/thumbnail/${props.photo}?size=large&token=${token}`;
   return (own && (await load(own))) || load(sample);
 };
 let photo: Promise<HTMLImageElement | undefined> | undefined;

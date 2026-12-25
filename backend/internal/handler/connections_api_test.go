@@ -35,7 +35,7 @@ func fakeImmich(t *testing.T) *httptest.Server {
 // fakeImmichWith answers photos with instead's bytes when it has any.
 func fakeImmichWith(t *testing.T, instead func() []byte) *httptest.Server {
 	t.Helper()
-	photo := jpegBytes(t, 120, 80)
+	photo, preview := jpegBytes(t, 120, 80), jpegBytes(t, 240, 160)
 	asset := func(id string) map[string]any {
 		return map[string]any{
 			"id": id, "type": "IMAGE", "originalFileName": id + ".jpg",
@@ -60,6 +60,8 @@ func fakeImmichWith(t *testing.T, instead func() []byte) *httptest.Server {
 			})
 		case r.URL.Path == "/api/search/metadata":
 			json.NewEncoder(w).Encode(map[string]any{"assets": map[string]any{"items": []any{asset("fav1")}, "nextPage": nil}})
+		case r.URL.Query().Get("size") == "preview":
+			w.Write(preview)
 		case strings.HasPrefix(r.URL.Path, "/api/assets/"):
 			if other := instead(); other != nil {
 				w.Write(other)
@@ -139,6 +141,10 @@ func TestImmichConnectionEndToEnd(t *testing.T) {
 	rec = a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d", img.ID), nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, "image/jpeg", rec.Header().Get("Content-Type"))
+	assert.Equal(t, 120, jpegWidth(t, rec.Body.Bytes()))
+	rec = a.admin(http.MethodGet, fmt.Sprintf("/api/gallery/thumbnail/%d?size=large", img.ID), nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, 240, jpegWidth(t, rec.Body.Bytes()))
 
 	// A frame bound to the connection is served one of its photos.
 	_, tok := a.device(model.Device{Source: model.SourceImmich, ImageConnectionID: &id, Width: 64, Height: 40})

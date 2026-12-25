@@ -90,7 +90,7 @@ describe('LayoutPreview', () => {
       photo: 'PHOTO',
     });
     expect(loaded).toEqual([
-      expect.stringContaining('/gallery/thumbnail/11?token='),
+      expect.stringContaining('/gallery/thumbnail/11?size=large&token='),
     ]);
     expect(page()!.getAttribute('srcdoc')).toBe(
       '<img src="data:image/jpeg;base64,PHOTO"><p>Mon, Jan 02</p>'
