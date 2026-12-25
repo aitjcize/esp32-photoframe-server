@@ -180,7 +180,7 @@ Frames can show today's events of a Google Calendar next to the photo. Calendar 
 2. Name the connection and enter your **NAS URL** (e.g., `https://192.168.1.10:5001`), **Account**, and **Password**, then click **Connect**.
 3. If using 2FA, the dialog asks for the **OTP Code**; enter it and click **Connect** again.
 4. Click **Refresh albums** and pick the albums to sync. Albums other DSM users shared with your account are listed too, badged **Shared with me**. **All Photos** syncs the whole Personal Space, and under **Folders to sync** you can pick folders instead; a folder includes its subfolders. Album and photo listings are paged, so large libraries (hundreds of albums, thousands of photos per album) sync in full.
-5. Click **Sync now** to import metadata, or enable **Auto sync album** to keep it current.
+5. Click **Sync now** to import metadata, or enable **Sync automatically** to keep it current.
 6. Repeat with **Add source** for a second NAS or account; each connection has its own albums and schedule. In the frame's settings a frame picks one connection as its source, or **Any Synology Photos connection** to draw from all of them.
 
 > [!NOTE]

@@ -52,12 +52,12 @@
       @update:model-value="emit('update:randomizeResults', !!$event)"
     ></v-checkbox>
 
-    <!-- Auto sync -->
+    <!-- Syncing automatically -->
     <v-row class="mt-0">
       <v-col cols="12" md="6">
         <v-checkbox
           :model-value="autoSyncEnabled"
-          label="Auto sync topics"
+          label="Sync automatically"
           color="primary"
           density="compact"
           hide-details
@@ -70,7 +70,7 @@
           :items="autoSyncOptions"
           item-title="title"
           item-value="value"
-          label="Auto sync interval"
+          label="How often"
           variant="outlined"
           density="compact"
           :disabled="!autoSyncEnabled"

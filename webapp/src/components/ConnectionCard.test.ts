@@ -364,7 +364,7 @@ describe('ConnectionCard albums', () => {
       })
     );
     await flushPromises();
-    await click(inputByLabel('Auto sync album'));
+    await click(inputByLabel('Sync automatically'));
     expect(backend.calls('PUT connections/3')[0].body).toEqual({
       config: {
         memory_mode: 'all',

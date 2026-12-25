@@ -203,7 +203,7 @@
           <v-col cols="12" md="6">
             <v-checkbox
               v-model="autoSyncEnabled"
-              label="Auto sync album"
+              label="Sync automatically"
               color="primary"
               density="compact"
               hide-details
@@ -216,7 +216,7 @@
               :items="intervalOptions"
               item-title="title"
               item-value="value"
-              label="Auto sync interval"
+              label="How often"
               variant="outlined"
               density="compact"
               :disabled="!autoSyncEnabled"

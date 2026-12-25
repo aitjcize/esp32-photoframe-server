@@ -231,7 +231,7 @@ describe('TopicManager', () => {
       (c.textContent || '').trim()
     );
     expect(chips).toEqual(['b', 'c']);
-    await click(inputByLabel('Auto sync topics'));
+    await click(inputByLabel('Sync automatically'));
     await click(findButton('Sync now'));
     expect(wrapper.emitted('update:autoSyncEnabled')).toEqual([[false]]);
     expect(wrapper.emitted('sync')).toHaveLength(1);
