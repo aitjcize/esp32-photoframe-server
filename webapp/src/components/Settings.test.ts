@@ -550,6 +550,74 @@ describe('Settings device dialog', () => {
     expect(() => inputByLabel('Rotation order')).toThrow();
   });
 
+  it('edits the Home Assistant URL of a frame that has one', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({ ha_url: 'http://old.local:8123' }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Network')!);
+    expect(inputByLabel('Home Assistant URL').value).toBe(
+      'http://old.local:8123'
+    );
+    await typeInto(
+      inputByLabel('Home Assistant URL'),
+      ' http://ha.local:8123/ '
+    );
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1/config')[0].body.config).toHaveProperty(
+      'ha_url',
+      'http://ha.local:8123'
+    );
+  });
+
+  it('leaves the Home Assistant URL out for a frame that reports none', async () => {
+    await mountSettings({
+      'GET devices/1/config': { data: deviceConfig({}) },
+    });
+    await click(editButton(0));
+    await click(tab('Network')!);
+    expect(() => inputByLabel('Home Assistant URL')).toThrow();
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/config')[0].body.config
+    ).not.toHaveProperty('ha_url');
+  });
+
+  it("never sends one frame's Home Assistant URL to another", async () => {
+    await mountSettings({
+      'GET devices': {
+        data: [colorFrame, { ...colorFrame, id: 2, name: 'Unreadable' }],
+      },
+      'GET devices/1/config': {
+        data: deviceConfig({ ha_url: 'http://ha.local:8123' }),
+      },
+      'GET devices/2/config': { status: 500, data: { error: 'boom' } },
+    });
+    await click(editButton(0));
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/2/config')[0].body.config
+    ).not.toHaveProperty('ha_url');
+  });
+
+  it('says which network settings are on the frame, linking to its saved address', async () => {
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },
+    });
+    await click(editButton(0));
+    await click(tab('Network')!);
+    expect(document.body.textContent).toContain('WiFi, static IP, DNS and NTP');
+    await typeInto(inputByLabel('Host / IP'), 'elsewhere.local');
+    const link = Array.from(document.querySelectorAll('.v-dialog a')).find(
+      (a) => a.textContent === 'its web page'
+    );
+    expect(link?.getAttribute('href')).toBe('http://living-room.local');
+  });
+
   it('renaming a .local frame renames its host', async () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },

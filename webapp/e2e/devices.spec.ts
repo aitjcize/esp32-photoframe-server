@@ -597,3 +597,17 @@ test('Bluetooth wake uses the server from both device layouts', async ({
   await expect(snackbar(app)).toHaveText('Bluetooth unavailable');
   expect(posts).toBe(2);
 });
+
+test('the Home Assistant URL set here reaches the frame', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Hall', config: { ha_url: '' } });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Network' }).click();
+  await d.getByLabel('Home Assistant URL').fill('http://ha.local:8123');
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+  expect(f.state.config.ha_url).toBe('http://ha.local:8123');
+});

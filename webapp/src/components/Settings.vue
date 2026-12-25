@@ -1251,8 +1251,8 @@
 
                       <!-- Network Tab: how this server reaches the frame. The
                            frame's own network settings (WiFi, static IP, DNS,
-                           NTP) and Home Assistant URL are set on the frame: it
-                           ignores them in a server push. -->
+                           NTP) are set on the frame: it ignores them in a
+                           server push. -->
                       <v-tabs-window-item value="network">
                         <v-row class="mt-1">
                           <v-col cols="12" md="6">
@@ -1262,6 +1262,32 @@
                               variant="outlined"
                               density="compact"
                               hide-details
+                            ></v-text-field>
+                          </v-col>
+                        </v-row>
+                        <div class="text-caption text-medium-emphasis mt-2">
+                          WiFi, static IP, DNS and NTP are set on the frame
+                          itself, under Settings &gt; Network on
+                          <a
+                            v-if="editingDeviceSavedHost"
+                            :href="deviceURLFor(editingDeviceSavedHost)"
+                            target="_blank"
+                            rel="noopener"
+                            >its web page</a
+                          ><template v-else>its web page</template>, while it is
+                          awake.
+                        </div>
+                        <v-row v-if="deviceSupportsHaUrl" class="mt-2">
+                          <v-col cols="12" md="6">
+                            <v-text-field
+                              v-model="deviceConfig.ha_url"
+                              label="Home Assistant URL"
+                              placeholder="http://homeassistant.local:8123"
+                              maxlength="255"
+                              variant="outlined"
+                              density="compact"
+                              hint="Where the frame reports to Home Assistant. On firmware v2.26.0 or older, save while the frame is awake."
+                              persistent-hint
                             ></v-text-field>
                           </v-col>
                         </v-row>
@@ -3409,6 +3435,7 @@ const deviceConfig = reactive<Record<string, any>>({
   display_orientation: 'landscape',
   display_rotation_deg: 180,
   auto_update: false,
+  ha_url: '',
   // The POSIX TZ rule the frame stores, kept verbatim (#128). It is never
   // reduced to an offset: a DST rule used to load as 0 and save as "UTC0".
   timezone: DEFAULT_TZ_RULE,
@@ -3513,6 +3540,8 @@ let loadedScheduleBindings = new Set<string>();
 // Installing firmware releases unattended exists only on firmware reporting
 // auto_update
 const deviceSupportsAutoUpdate = ref(false);
+// Likewise the Home Assistant URL, which other frames may not have
+const deviceSupportsHaUrl = ref(false);
 
 // Device processing settings (synced remotely)
 const deviceProcessing = reactive({
@@ -3689,6 +3718,8 @@ const loadDeviceConfig = async (
   deviceId: number,
   generation = editLoadGeneration
 ) => {
+  // Not sent unless read: another frame's, or an empty one, would replace it
+  deviceSupportsHaUrl.value = false;
   try {
     const data = await getDeviceConfig(deviceId);
     if (generation !== editLoadGeneration) return;
@@ -3767,6 +3798,7 @@ const loadDeviceConfig = async (
         cfg.display_orientation ?? deviceConfig.display_orientation,
       display_rotation_deg: cfg.display_rotation_deg ?? 180,
       auto_update: cfg.auto_update === true,
+      ha_url: cfg.ha_url ?? '',
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,
       low_battery_indicator: cfg.low_battery_indicator ?? true,
       low_battery_threshold: cfg.low_battery_threshold ?? 10,
@@ -3774,6 +3806,7 @@ const loadDeviceConfig = async (
       google_api_key: cfg.google_api_key ?? '',
     });
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
+    deviceSupportsHaUrl.value = 'ha_url' in cfg;
     const startMin = cfg.sleep_schedule_start ?? 1380;
     deviceConfig.sleep_start_time = minutesToHHMM(startMin);
     const endMin = cfg.sleep_schedule_end ?? 420;
@@ -4061,7 +4094,10 @@ const openAddDeviceDialog = () => {
     deep_sleep_enabled: true,
     low_battery_indicator: true,
     low_battery_threshold: 10,
+    ha_url: '',
   });
+  // Until this frame's own is read: an empty one would clear it
+  deviceSupportsHaUrl.value = false;
   tzPicked.value = null;
   tzRuleOpened.value = false;
   // The Display Settings selects bind to deviceProcessing; without a reset
@@ -4410,6 +4446,10 @@ const saveDevice = async () => {
           // Older firmware has no auto update setting; don't send it there
           ...(deviceSupportsAutoUpdate.value
             ? { auto_update: deviceConfig.auto_update }
+            : {}),
+          // Without the trailing slashes, as the frame stores it
+          ...(deviceSupportsHaUrl.value
+            ? { ha_url: (deviceConfig.ha_url || '').trim().replace(/\/+$/, '') }
             : {}),
           timezone: deviceConfig.timezone,
           deep_sleep_enabled: deviceConfig.deep_sleep_enabled,
