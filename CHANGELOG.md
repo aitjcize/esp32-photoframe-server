@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.27.0
+
+### Added
+
+- **Wake sleeping frames over Bluetooth.** Pushing a photo or saving
+  settings wakes a sleeping frame first, and the device list has a Wake
+  button. It goes through Home Assistant's adapters and Bluetooth proxies
+  (with the ESP32 PhotoFrame integration v2.16.0), or else the server's own
+  adapter. The add-on needs no setup; elsewhere, enter Home Assistant's
+  address and a token under Settings, System. For the Bloomin8 Canvas 13.3"
+  Gen 2, and for frames with a Bluetooth wake module wired to them, on
+  firmware v2.27.0.
+- **Home Assistant URL** in a frame's Network tab. A sleeping frame takes
+  it on firmware v2.27.0; with older firmware, save while it is awake.
+- **Firmware channel.** Choose Stable or Dev for a frame, on firmware
+  v2.27.0.
+
+### Changed
+
+- A frame's address and password have a Network tab of their own.
+- The gallery always remembers the frame you last pushed to, until the
+  browser is closed.
+
+### Fixed
+
+- **One frame's settings could be saved to another** when its own failed to
+  load, or when it had no image processing settings or palette yet. Saving
+  now waits for the frame's settings.
+- On phones, the device list cut off the battery level and the Grayscale
+  label.
+
 ## v1.26.0
 
 ### Changed
