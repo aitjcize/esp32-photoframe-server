@@ -795,19 +795,15 @@
                   ></v-select>
                 </v-col>
                 <v-col cols="12" md="6">
-                  <v-select
-                    v-model="deviceConfig.display_rotation_deg"
-                    :items="[
-                      { title: '0°', value: 0 },
-                      { title: '90°', value: 90 },
-                      { title: '180°', value: 180 },
-                      { title: '270°', value: 270 },
-                    ]"
-                    label="Display Rotation (deg)"
-                    variant="outlined"
+                  <v-switch
+                    v-model="upsideDown"
+                    :disabled="!editingDevice.board_name"
+                    label="Upside down"
+                    hint="For a frame hung the other way up"
+                    persistent-hint
+                    color="primary"
                     density="compact"
-                    hide-details
-                  ></v-select>
+                  ></v-switch>
                 </v-col>
               </v-row>
               <!-- Time zone (#128). The frame stores a POSIX TZ
@@ -2291,6 +2287,8 @@ import {
   deviceURL,
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
+  isUpsideDown,
+  usualRotation,
   deviceSourceKeyFor as sourceKeyFor,
   getLayoutPreviewSvg,
   hhmmToMinutes,
@@ -3030,7 +3028,7 @@ const deviceConfig = reactive<Record<string, any>>({
   sleep_start_time: '23:00',
   sleep_end_time: '07:00',
   display_orientation: 'landscape',
-  display_rotation_deg: 180,
+  display_rotation_deg: undefined as number | undefined,
   auto_update: false,
   ha_url: '',
   // The POSIX TZ rule the frame stores, kept verbatim (#128). It is never
@@ -3138,6 +3136,15 @@ let loadedScheduleBindings = new Set<string>();
 // Installing firmware releases unattended exists only on firmware reporting
 // auto_update
 const deviceSupportsAutoUpdate = ref(false);
+const upsideDown = computed({
+  get: () =>
+    isUpsideDown(deviceConfig.display_rotation_deg, editingDevice.board_name),
+  set: (on: boolean) => {
+    const usual = usualRotation(editingDevice.board_name);
+    deviceConfig.display_rotation_deg = on ? 180 - usual : usual;
+  },
+});
+
 // Likewise the Home Assistant URL, which other frames may not have
 const deviceSupportsHaUrl = ref(false);
 // Boards that can be woken over Bluetooth report the switch
@@ -3411,7 +3418,8 @@ const loadDeviceConfig = async (
       sleep_schedule_enabled: cfg.sleep_schedule_enabled ?? false,
       display_orientation:
         cfg.display_orientation ?? deviceConfig.display_orientation,
-      display_rotation_deg: cfg.display_rotation_deg ?? 180,
+      // Left out of what is saved if the frame has not said
+      display_rotation_deg: cfg.display_rotation_deg,
       auto_update: cfg.auto_update === true,
       ha_url: cfg.ha_url ?? '',
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,

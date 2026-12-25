@@ -16,6 +16,7 @@ import {
   hhmmToMinutes,
   imageUrlFor,
   isGrayscaleDisplay,
+  isUpsideDown,
   layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
@@ -442,5 +443,21 @@ describe('calendarEventCountOptions', () => {
     expect(calendarEventCountOptions.slice(1).map((o) => o.value)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
+  });
+});
+
+describe('isUpsideDown', () => {
+  it.each([
+    ['seeedstudio_reterminal_e1002', 0, false],
+    ['seeedstudio_reterminal_e1002', 180, true],
+    // Its picture is turned when it hangs as it is meant to
+    ['waveshare_photopainter_73', 180, false],
+    ['waveshare_photopainter_73', 0, true],
+    ['waveshare_photopainter_73', undefined, false],
+    [undefined, 180, false],
+    // Frames never took these, which the server used to offer
+    ['seeedstudio_reterminal_e1002', 90, false],
+  ])('%s at %s°: %s', (board, degrees, flipped) => {
+    expect(isUpsideDown(degrees, board)).toBe(flipped);
   });
 });

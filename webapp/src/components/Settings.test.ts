@@ -863,6 +863,26 @@ describe('Settings device dialog', () => {
     await click(findButton('Save', '.v-dialog'));
     const put = backend.calls('PUT devices/1/config')[0].body;
     expect(put.processing_settings.shadowBoost).toBe(-0.5);
+  it.each([
+    ['reTerminal E1002', 180],
+    ['waveshare_photopainter_73', 0],
+  ])('turns a %s upside down', async (board_name, flipped) => {
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, board_name }] },
+    });
+    await click(editButton(0));
+    expect(inputByLabel('Upside down').checked).toBe(false);
+    await click(findButton('Save'));
+    await click(editButton(0));
+    await click(inputByLabel('Upside down'));
+    await click(findButton('Save'));
+    expect(
+      backend
+        .calls('PUT devices/1/config')
+        .map((c) => c.body.config.display_rotation_deg)
+    ).toEqual([undefined, flipped]);
+  });
+
   });
 
   it('switching the AI provider picks its default model', async () => {

@@ -15,6 +15,16 @@ import {
 export const isGrayscaleDisplay = (displayType?: string | null) =>
   !!displayType && (displayType.startsWith('gc') || displayType === 'bw');
 
+// How a board's picture is turned when the frame hangs as it is meant to:
+// BOARD_HAL_DISPLAY_ROTATION_DEG in the firmware's board_*.h.
+export const usualRotation = (board?: string) =>
+  board === 'waveshare_photopainter_73' ? 180 : 0;
+
+// Whether it is flipped from that; firmware takes no other angle. Without the
+// board there is no telling.
+export const isUpsideDown = (degrees: unknown, board?: string) =>
+  !!board && degrees === 180 - usualRotation(board);
+
 // The device's mDNS hostname for a device name. Matches the firmware's
 // sanitize_hostname: lowercase, non-alnum → hyphen, no
 // leading/trailing/consecutive hyphens.

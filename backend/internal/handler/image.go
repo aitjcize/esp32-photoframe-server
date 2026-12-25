@@ -682,10 +682,18 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 			"http_password cannot be set through the device config; use POST /api/devices/:id/frame-password")
 	}
 
+	var turned bool
 	if configMap != nil {
 		// A schedule's fields the edit leaves out keep the frame's values
 		service.FillScheduleFields(configMap, device.DeviceConfig)
-		if h.addDeviceToken(c, device, configMap) || configMap["rotate_schedules"] != nil {
+		// The dashboard used to offer 90 and 270; a frame refuses them, and
+		// with them the whole push
+		deg, ok := configMap["display_rotation_deg"]
+		turned = ok && deg != 0.0 && deg != 180.0
+		if turned {
+			delete(configMap, "display_rotation_deg")
+		}
+		if h.addDeviceToken(c, device, configMap) || turned || configMap["rotate_schedules"] != nil {
 			req.Config, _ = json.Marshal(configMap)
 		}
 	}
@@ -695,7 +703,8 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 	// nothing the frame holds changed, there is nothing to store, and nothing
 	// to push unless an earlier push of these same settings failed: trying an
 	// asleep frame only makes the save wait for the timeout.
-	unchanged := subsetOfStored(req.Config, device.DeviceConfig) &&
+	// A refused angle in the edit may be stored too: replace that.
+	unchanged := !turned && subsetOfStored(req.Config, device.DeviceConfig) &&
 		subsetOfStored(req.ProcessingSettings, device.DeviceProcessingSettings) &&
 		subsetOfStored(req.ColorPalette, device.DeviceColorPalette)
 	canPush := device.Host != "" && configMap != nil

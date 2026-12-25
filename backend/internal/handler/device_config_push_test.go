@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -83,6 +84,33 @@ func TestUpdateDeviceConfigSkipsUnchangedSettings(t *testing.T) {
 	require.NoError(t, db.First(&d, id).Error)
 	assert.Equal(t, int64(100), d.ConfigLastUpdated)
 	assert.Contains(t, d.DeviceConfig, "firmware_only")
+}
+
+// An angle the dashboard once offered would have the frame refuse the push.
+func TestUpdateDeviceConfigDropsAnglesFramesRefuse(t *testing.T) {
+	for deg, kept := range map[string]bool{"0": true, "90": false, "180": true, "270": false} {
+		var body []byte
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/config" {
+				body, _ = io.ReadAll(r.Body)
+			}
+		}))
+		db, id := frameAt(t, srv, "")
+		config := `{"device_name":"Hall","display_rotation_deg":` + deg + `}`
+		// Stored by an older version, and refused since
+		require.NoError(t, db.Model(&model.Device{}).Where("id = ?", id).Updates(map[string]interface{}{
+			"device_config": config, "config_last_updated": 100, "config_undelivered": true,
+		}).Error)
+		h := &ImageHandler{db: db}
+		putDeviceConfig(t, h, id, `{"config":`+config+`}`)
+		srv.Close()
+
+		var d model.Device
+		require.NoError(t, db.First(&d, id).Error)
+		assert.Contains(t, string(body), "Hall")
+		assert.Equal(t, kept, strings.Contains(string(body), "display_rotation_deg"), deg)
+		assert.Equal(t, kept, strings.Contains(d.DeviceConfig, "display_rotation_deg"), deg)
+	}
 }
 
 // Any field the frame holds that differs, or that the stored copy lacks,
