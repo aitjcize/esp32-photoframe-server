@@ -589,11 +589,15 @@ test('Bluetooth wake uses the server from both device layouts', async ({
   await button.click();
   await expect(snackbar(app)).toHaveText('Wake signal sent to Sleeper');
   await app.setViewportSize({ width: 390, height: 844 });
-  await app
-    .locator('.v-list-item')
-    .filter({ hasText: 'Sleeper' })
-    .getByRole('button', { name: 'Wake', exact: true })
-    .click();
+  const item = app.locator('.v-list-item').filter({ hasText: 'Sleeper' });
+  const wake = item.getByRole('button', { name: 'Wake', exact: true });
+  // Lined up with the text above it, not indented by the button's padding
+  const title = await item.locator('.v-list-item-title').boundingBox();
+  const icon = await wake.locator('.v-icon').boundingBox();
+  expect(Math.abs(icon!.x - title!.x)).toBeLessThanOrEqual(4);
+  // The row clips what sticks out, such as the tap highlight
+  expect((await wake.boundingBox())!.x).toBeGreaterThanOrEqual(title!.x);
+  await wake.click();
   await expect(snackbar(app)).toHaveText('Bluetooth unavailable');
   expect(posts).toBe(2);
 });

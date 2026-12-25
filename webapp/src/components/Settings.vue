@@ -883,7 +883,9 @@
                       <v-list-item-title class="text-truncate">
                         {{ device.name }}
                       </v-list-item-title>
-                      <v-list-item-subtitle class="text-truncate">
+                      <v-list-item-subtitle
+                        class="d-flex flex-wrap align-center ga-1"
+                      >
                         {{
                           device.board_name ||
                           `${device.width}x${device.height}`
@@ -891,14 +893,12 @@
                         <v-chip
                           v-if="isGrayscaleDisplay(device.display_type)"
                           size="x-small"
-                          class="ml-2"
                         >
                           Grayscale
                         </v-chip>
                         <v-chip
                           v-else-if="device.display_type === 'skip-dithering'"
                           size="x-small"
-                          class="ml-2"
                           title="The panel dithers on its own and is sent full-color images"
                         >
                           Dithers on device
@@ -923,6 +923,7 @@
                       </v-list-item-subtitle>
                       <v-list-item-subtitle
                         v-if="(device.battery_level ?? -1) >= 0"
+                        class="d-flex align-center ga-1"
                         :title="
                           'Last reported ' +
                           formatReportedAt(device.battery_reported_at)
@@ -942,6 +943,7 @@
                         color="primary"
                         variant="text"
                         size="small"
+                        class="px-1"
                         prepend-icon="mdi-bluetooth"
                         title="Wake via server Bluetooth"
                         :loading="wakingDevice === device.id"
