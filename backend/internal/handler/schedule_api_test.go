@@ -65,6 +65,23 @@ func TestScheduleBindingAPI(t *testing.T) {
 	assert.Empty(t, a.bindings(d), "cleared")
 }
 
+func TestScheduleBindingAPI_AIPrompt(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery})
+	put := func(body map[string]any) int {
+		return a.admin(http.MethodPut, schedulePath(d, morningID), body).Code
+	}
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceAIGeneration,
+		"ai_provider": "google", "ai_model": "gemini-3-pro-image", "ai_prompt": "a lighthouse"}))
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceAIGeneration}))
+	got := a.bindings(d)[0]
+	assert.Equal(t, []string{"google", "gemini-3-pro-image", "a lighthouse"},
+		[]string{got.AIProvider, got.AIModel, got.AIPrompt}, "kept when not sent")
+	assert.Equal(t, http.StatusBadRequest, put(map[string]any{"source": model.SourceAIGeneration, "ai_prompt": "a boat"}))
+	require.Equal(t, http.StatusOK, put(map[string]any{"source": model.SourceAIGeneration, "ai_prompt": ""}))
+	assert.Empty(t, a.bindings(d)[0].AIPrompt)
+}
+
 func TestScheduleAlbumsAPI(t *testing.T) {
 	a := newTestApp(t)
 	d, _ := a.device(model.Device{Name: "Hall"})

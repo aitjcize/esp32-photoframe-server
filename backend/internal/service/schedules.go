@@ -34,6 +34,9 @@ func ApplyScheduleBinding(db *gorm.DB, device *model.Device, scheduleID string) 
 	device.ImageConnectionID = b.ImageConnectionID
 	device.RotationOrder = b.RotationOrder
 	device.ScheduleID = scheduleID
+	if b.AIPrompt != "" {
+		device.AIProvider, device.AIModel, device.AIPrompt = b.AIProvider, b.AIModel, b.AIPrompt
+	}
 	return true
 }
 
@@ -57,9 +60,30 @@ func ScheduleBindingsFor(db *gorm.DB, deviceIDs []uint) (map[uint][]model.Device
 // ErrInvalidBinding is a binding a client may not store (a 400).
 var ErrInvalidBinding = errors.New("invalid schedule binding")
 
+// ScheduleAI is what AI Generation makes for a schedule. Without a prompt it
+// makes what the frame is set to.
+type ScheduleAI struct {
+	Provider, Model, Prompt string
+}
+
+func (ai ScheduleAI) checked() (ScheduleAI, error) {
+	ai.Prompt = strings.TrimSpace(ai.Prompt)
+	if ai.Prompt == "" {
+		return ScheduleAI{}, nil
+	}
+	if ai.Provider != "openai" && ai.Provider != "google" {
+		return ai, fmt.Errorf("%w: ai_provider must be openai or google", ErrInvalidBinding)
+	}
+	if ai.Model == "" {
+		ai.Model = CurrentAIModel(ai.Provider, "")
+	}
+	return ai, nil
+}
+
 // SetScheduleBinding stores the binding of one schedule, or clears it when
-// source is "" (the schedule then uses the frame's settings again).
-func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string) (*model.DeviceScheduleBinding, error) {
+// source is "" (the schedule then uses the frame's settings again). A nil ai
+// keeps what the schedule has.
+func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI) (*model.DeviceScheduleBinding, error) {
 	if !model.ValidScheduleID(scheduleID) {
 		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
 	}
@@ -81,6 +105,15 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 	}
 	b := model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, Source: source,
 		ImageConnectionID: conn, RotationOrder: order, URL: storedScheduleURL(db, deviceID, scheduleID)}
+	columns := []string{"source", "image_connection_id", "rotation_order", "url"}
+	if ai != nil {
+		own, err := ai.checked()
+		if err != nil {
+			return nil, err
+		}
+		b.AIProvider, b.AIModel, b.AIPrompt = own.Provider, own.Model, own.Prompt
+		columns = append(columns, "ai_provider", "ai_model", "ai_prompt")
+	}
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var existing int64
 		if err := tx.Model(&model.DeviceScheduleBinding{}).
@@ -90,12 +123,13 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		// An upsert, so an update keeps the schedule's album selections
 		if err := tx.Clauses(clause.OnConflict{
 			Columns:   []clause.Column{{Name: "device_id"}, {Name: "schedule_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{"source", "image_connection_id", "rotation_order", "url"}),
+			DoUpdates: clause.AssignmentColumns(columns),
 		}).Create(&b).Error; err != nil {
 			return err
 		}
 		if existing > 0 {
-			return nil
+			// With what it kept
+			return tx.Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Take(&b).Error
 		}
 		return seedFromFrameAlbums(tx, &b)
 	})

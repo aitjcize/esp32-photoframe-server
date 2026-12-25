@@ -371,6 +371,10 @@ type DeviceScheduleBinding struct {
 	RotationOrder     string `json:"rotation_order" gorm:"default:'random'"`
 	// The schedule's URL when bound: kept while the schedule still has it
 	URL string `json:"url" gorm:"default:''"`
+	// What AI Generation makes for it; without a prompt, the frame's
+	AIProvider string `gorm:"column:ai_provider;default:''" json:"ai_provider"`
+	AIModel    string `gorm:"column:ai_model;default:''" json:"ai_model"`
+	AIPrompt   string `gorm:"column:ai_prompt;default:''" json:"ai_prompt"`
 }
 
 // DeviceScheduleAlbumMapping is a bound schedule's album selection, kept per
