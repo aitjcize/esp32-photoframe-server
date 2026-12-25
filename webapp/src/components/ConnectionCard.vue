@@ -742,11 +742,11 @@ const memoryModeOptions = [
 const intervalOptions = [
   { title: 'Every 15 minutes', value: 15 },
   { title: 'Every 30 minutes', value: 30 },
-  { title: 'Every 1 hour', value: 60 },
+  { title: 'Every hour', value: 60 },
   { title: 'Every 3 hours', value: 180 },
   { title: 'Every 6 hours', value: 360 },
   { title: 'Every 12 hours', value: 720 },
-  { title: 'Every 24 hours', value: 1440 },
+  { title: 'Every day', value: 1440 },
 ];
 const applyOptions = () => {
   const cfg = props.connection.config || {};

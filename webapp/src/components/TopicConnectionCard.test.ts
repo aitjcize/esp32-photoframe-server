@@ -222,7 +222,7 @@ describe('TopicManager', () => {
         randomizeResults: false,
         autoSyncEnabled: true,
         autoSyncInterval: 60,
-        autoSyncOptions: [{ title: 'Every 1 hour', value: 60 }],
+        autoSyncOptions: [{ title: 'Every hour', value: 60 }],
       },
     });
     expect(bodyText()).toContain('3 photos');
