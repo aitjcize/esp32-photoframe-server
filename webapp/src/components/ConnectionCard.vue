@@ -56,26 +56,32 @@
           density="compact"
           icon="mdi-check-circle"
         >
-          <span v-if="isImmich">
-            Connected to Immich ({{ connection.config.url }})
-          </span>
-          <span v-else-if="isNextcloud">
-            Connected to Nextcloud Memories ({{ connection.config.username }} @
-            {{ connection.config.url }})
-          </span>
-          <span v-else>
-            Connected to Synology Photos ({{ connection.config.account }} @
-            {{ connection.config.url }})
-          </span>
-          <span class="text-grey"> · {{ count }} photos synced</span>
-          <template #append>
+          <!-- The button goes below the text where there is no room -->
+          <div class="d-flex flex-wrap align-center ga-2">
+            <div class="connected">
+              <span v-if="isImmich">
+                Connected to Immich ({{ connection.config.url }})
+              </span>
+              <span v-else-if="isNextcloud">
+                Connected to Nextcloud Memories ({{
+                  connection.config.username
+                }}
+                @ {{ connection.config.url }})
+              </span>
+              <span v-else>
+                Connected to Synology Photos ({{ connection.config.account }} @
+                {{ connection.config.url }})
+              </span>
+              <span class="text-grey"> · {{ count }} photos synced</span>
+            </div>
+            <v-spacer></v-spacer>
             <v-btn
               size="small"
               variant="text"
               @click="editingCredentials = true"
               >Edit connection</v-btn
             >
-          </template>
+          </div>
         </v-alert>
 
         <v-row class="mt-2">
@@ -842,6 +848,9 @@ watch(
 </script>
 
 <style scoped>
+.connected {
+  overflow-wrap: anywhere;
+}
 .connection-name-field {
   max-width: 320px;
 }

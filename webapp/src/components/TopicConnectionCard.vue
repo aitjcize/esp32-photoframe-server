@@ -56,13 +56,17 @@
           density="compact"
           icon="mdi-check-circle"
         >
-          Connected to {{ sourceLabel }}
-          <span class="text-grey"> · {{ count }} photos synced</span>
-          <template #append>
+          <!-- The button goes below the text where there is no room -->
+          <div class="d-flex flex-wrap align-center ga-2">
+            <div class="connected">
+              Connected to {{ sourceLabel }}
+              <span class="text-grey"> · {{ count }} photos synced</span>
+            </div>
+            <v-spacer></v-spacer>
             <v-btn size="small" variant="text" @click="editingKey = true"
               >Change key</v-btn
             >
-          </template>
+          </div>
         </v-alert>
 
         <TopicManager
@@ -408,6 +412,9 @@ watch(
 </script>
 
 <style scoped>
+.connected {
+  overflow-wrap: anywhere;
+}
 .connection-name-field {
   max-width: 320px;
 }
