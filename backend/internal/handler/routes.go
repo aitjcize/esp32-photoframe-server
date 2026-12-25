@@ -99,6 +99,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.POST("/auth/rotate-secret", r.Auth.RotateJWTSecret)
 
 	protectedApi.POST("/ai/generate", r.AI.Generate)
+	protectedApi.GET("/weather/places", r.Images.Places)
 
 	// Gallery (Protected) - Unified
 	protectedApi.GET("/gallery/photos", r.Gallery.ListPhotos)
