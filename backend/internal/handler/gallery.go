@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -326,6 +327,73 @@ func (h *GalleryHandler) SetPhotoAlbum(c echo.Context) error {
 		return h.galleryAlbumError(c, err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// maxSelectedPhotos is how many photos one request may name.
+const maxSelectedPhotos = 5000
+
+// selectedPhotos checks the photos a request names, dropping repeated ones.
+func selectedPhotos(ids []uint) ([]uint, error) {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 0 || ids[0] == 0 {
+		return nil, errors.New("ids must name photos")
+	}
+	if len(ids) > maxSelectedPhotos {
+		return nil, fmt.Errorf("at most %d photos at a time", maxSelectedPhotos)
+	}
+	return ids, nil
+}
+
+// SetPhotosAlbum files several gallery photos under one album (null or 0 for
+// none): all of them, or none when one isn't there.
+// PUT /api/gallery/photos/album  body: {ids, album_id}
+func (h *GalleryHandler) SetPhotosAlbum(c echo.Context) error {
+	var req struct {
+		IDs     []uint `json:"ids"`
+		AlbumID *uint  `json:"album_id"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	ids, err := selectedPhotos(req.IDs)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, err.Error())
+	}
+	if req.AlbumID != nil && *req.AlbumID == 0 {
+		req.AlbumID = nil
+	}
+	if err := service.SetGalleryPhotosAlbum(h.db, ids, req.AlbumID); err != nil {
+		return h.galleryAlbumError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]any{"status": "ok", "count": len(ids)})
+}
+
+// DeleteSelectedPhotos deletes the photos named, of any source. Ones already
+// gone are skipped.
+// POST /api/gallery/photos/delete  body: {ids}
+func (h *GalleryHandler) DeleteSelectedPhotos(c echo.Context) error {
+	var req struct {
+		IDs []uint `json:"ids"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	ids, err := selectedPhotos(req.IDs)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, err.Error())
+	}
+	var items []model.Image
+	if err := h.db.Select("id", "source", "file_path").Where("id IN ?", ids).Find(&items).Error; err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to find photos")
+	}
+	// The rows first: a file left behind is harmless, a row without one is not
+	if err := h.db.Unscoped().Where("id IN ?", ids).Delete(&model.Image{}).Error; err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to delete from db")
+	}
+	h.removePhotoFiles(items)
+	return c.JSON(http.StatusOK, map[string]any{"status": "deleted", "count": len(items)})
 }
 
 // removePhotoFiles deletes the files behind image rows that are already gone

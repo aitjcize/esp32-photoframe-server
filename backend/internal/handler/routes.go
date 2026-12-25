@@ -107,6 +107,8 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.GET("/gallery/thumbnail/:id", r.Gallery.GetThumbnail)
 	protectedApi.DELETE("/gallery/photos/:id", r.Gallery.DeletePhoto)
 	protectedApi.DELETE("/gallery/photos", r.Gallery.DeletePhotos)
+	protectedApi.POST("/gallery/photos/delete", r.Gallery.DeleteSelectedPhotos)
+	protectedApi.PUT("/gallery/photos/album", r.Gallery.SetPhotosAlbum)
 	// Gallery albums (folders inside the local gallery); listed via /albums?source=gallery
 	protectedApi.POST("/gallery/albums", r.Gallery.CreateGalleryAlbum)
 	protectedApi.PUT("/gallery/albums/:id", r.Gallery.UpdateGalleryAlbum)

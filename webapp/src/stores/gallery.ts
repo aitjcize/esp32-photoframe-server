@@ -121,14 +121,18 @@ export const useGalleryStore = defineStore('gallery', {
       }
     },
 
-    async deletePhoto(id: number) {
-      try {
-        await api.delete(`/gallery/photos/${id}`);
+    // After photos left the list: a page left empty makes way for the last one.
+    async refetchPhotos() {
+      await this.fetchPhotos();
+      if (this.page > 1 && this.photos.length === 0) {
+        this.page = Math.max(1, this.totalPages);
         await this.fetchPhotos();
-      } catch (e) {
-        console.error('Failed to delete photo', e);
-        throw e;
       }
+    },
+
+    async deletePhotos(ids: number[]) {
+      await api.post('/gallery/photos/delete', { ids });
+      await this.refetchPhotos();
     },
 
     async deleteAllPhotos() {
@@ -182,11 +186,11 @@ export const useGalleryStore = defineStore('gallery', {
       this.triggerRefresh();
     },
 
-    // Files one gallery photo under an album (null = unfiled).
-    async setPhotoAlbum(photoId: number, albumId: number | null) {
-      await api.put(`/gallery/photos/${photoId}/album`, { album_id: albumId });
+    // Files gallery photos under an album (null = unfiled), all of them or none.
+    async setPhotosAlbum(ids: number[], albumId: number | null) {
+      await api.put('/gallery/photos/album', { ids, album_id: albumId });
       await this.fetchAlbums();
-      await this.fetchPhotos();
+      await this.refetchPhotos();
     },
 
     // albumId files the uploads under that gallery album.

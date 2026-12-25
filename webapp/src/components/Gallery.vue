@@ -67,6 +67,15 @@
           >
             Add Photos via Google
           </v-btn>
+          <v-btn
+            v-if="galleryStore.photos.length > 0 && !selecting"
+            variant="outlined"
+            height="40"
+            prepend-icon="mdi-checkbox-multiple-marked-outline"
+            @click="selecting = true"
+          >
+            Select
+          </v-btn>
           <slot name="actions"></slot>
         </div>
       </div>
@@ -128,6 +137,43 @@
         </v-chip>
       </div>
 
+      <!-- What to do with the photos selected -->
+      <v-sheet
+        v-if="selecting"
+        class="selection-bar d-flex align-center flex-wrap ga-2 mb-4 py-2"
+        role="toolbar"
+        aria-label="Selected photos"
+      >
+        <span class="text-body-2 mr-2">{{ selected.length }} selected</span>
+        <v-btn variant="text" size="small" @click="toggleShown">
+          {{ allShownSelected ? 'Select none' : 'Select all on this page' }}
+        </v-btn>
+        <v-spacer />
+        <v-btn
+          v-if="galleryStore.source === 'gallery' && albumChips.length > 0"
+          variant="outlined"
+          size="small"
+          prepend-icon="mdi-folder-move-outline"
+          :disabled="selected.length === 0"
+          @click="requestMovePhotos(selected)"
+        >
+          Move to album
+        </v-btn>
+        <v-btn
+          color="error"
+          variant="outlined"
+          size="small"
+          prepend-icon="mdi-delete"
+          :disabled="selected.length === 0"
+          @click="requestDeletePhotos(selected)"
+        >
+          Delete
+        </v-btn>
+        <v-btn variant="text" size="small" @click="stopSelecting">
+          Cancel
+        </v-btn>
+      </v-sheet>
+
       <!-- Loading Spinner -->
       <div
         v-if="galleryStore.loading"
@@ -149,7 +195,8 @@
           <v-card
             variant="outlined"
             class="position-relative photo-card"
-            @click="openPushDialog(photo.id)"
+            :class="{ selected: selecting && selected.includes(photo.id) }"
+            @click="selecting ? toggle(photo.id) : openPushDialog(photo.id)"
           >
             <v-img
               :src="getThumbnailUrl(photo.thumbnail_url)"
@@ -167,7 +214,16 @@
                 </div>
               </template>
             </v-img>
-            <div class="delete-hotspot">
+            <v-checkbox-btn
+              v-if="selecting"
+              :model-value="selected.includes(photo.id)"
+              class="select-box"
+              color="primary"
+              aria-label="Select photo"
+              @click.stop
+              @update:model-value="toggle(photo.id)"
+            />
+            <div v-if="!selecting" class="delete-hotspot">
               <v-btn
                 icon="mdi-delete"
                 size="x-small"
@@ -175,11 +231,15 @@
                 class="delete-overlay"
                 title="Delete photo"
                 aria-label="Delete photo"
-                @click.stop="requestDeletePhoto(photo)"
+                @click.stop="requestDeletePhotos([photo.id])"
               />
             </div>
             <div
-              v-if="galleryStore.source === 'gallery' && albumChips.length > 0"
+              v-if="
+                !selecting &&
+                galleryStore.source === 'gallery' &&
+                albumChips.length > 0
+              "
               class="move-hotspot"
             >
               <v-btn
@@ -189,7 +249,7 @@
                 class="delete-overlay"
                 title="Move to album"
                 aria-label="Move to album"
-                @click.stop="requestMovePhoto(photo)"
+                @click.stop="requestMovePhotos([photo.id])"
               />
             </div>
           </v-card>
@@ -201,13 +261,23 @@
         <v-card>
           <v-card-title>
             <v-icon icon="mdi-delete" color="error" class="mr-2" />
-            Delete Image?
+            {{
+              deleteDialog.ids.length > 1
+                ? `Delete ${deleteDialog.ids.length} photos?`
+                : 'Delete photo?'
+            }}
           </v-card-title>
           <v-card-text>
-            <div class="mb-3">Are you sure you want to delete this image?</div>
-            <div v-if="deleteDialog.photo" class="d-flex justify-center">
+            <div class="mb-3">
+              {{
+                SYNCING_SOURCES.includes(galleryStore.source)
+                  ? 'Removed from this server only. A sync brings back what is still in a synced album.'
+                  : "This can't be undone."
+              }}
+            </div>
+            <div v-if="deletedPhoto" class="d-flex justify-center">
               <img
-                :src="getThumbnailUrl(deleteDialog.photo.thumbnail_url)"
+                :src="getThumbnailUrl(deletedPhoto.thumbnail_url)"
                 alt=""
                 class="confirm-thumb"
               />
@@ -221,7 +291,7 @@
             <v-btn
               color="error"
               :loading="deleteDialog.loading"
-              @click="confirmDeletePhoto"
+              @click="confirmDeletePhotos"
             >
               Delete
             </v-btn>
@@ -234,7 +304,11 @@
         <v-card>
           <v-card-title>
             <v-icon icon="mdi-folder-move-outline" class="mr-2" />
-            Move to Album
+            {{
+              moveDialog.ids.length > 1
+                ? `Move ${moveDialog.ids.length} photos to album`
+                : 'Move to album'
+            }}
           </v-card-title>
           <v-card-text>
             <v-radio-group v-model="moveDialog.albumId" hide-details>
@@ -255,7 +329,7 @@
             <v-btn
               color="primary"
               :loading="moveDialog.loading"
-              @click="confirmMovePhoto"
+              @click="confirmMovePhotos"
             >
               Move
             </v-btn>
@@ -408,6 +482,27 @@
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
+.photo-card.selected {
+  outline: 3px solid rgb(var(--v-theme-primary));
+  outline-offset: -1px;
+}
+
+/* Stays in sight while the page is scrolled for more photos */
+.selection-bar {
+  position: sticky;
+  top: var(--v-layout-top, 0);
+  z-index: 3;
+}
+
+.select-box {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 1;
+  background: rgb(var(--v-theme-surface));
+  border-radius: 50%;
+}
+
 .delete-hotspot {
   position: absolute;
   top: 0;
@@ -467,6 +562,14 @@
     flex: 0 0 16.6667%;
     max-width: 16.6667%;
   }
+}
+</style>
+
+<style>
+/* Their overflow: hidden would keep the bar from sticking to the window */
+.v-window:has(.selection-bar),
+.v-card:has(.selection-bar) {
+  overflow: clip;
 }
 </style>
 
@@ -652,6 +755,42 @@ watch(
   }
 );
 
+// --- Selecting photos, kept over the pages of what is viewed ---
+const selecting = ref(false);
+const selected = ref<number[]>([]);
+const shownIds = computed<number[]>(() =>
+  galleryStore.photos.map((p: any) => p.id)
+);
+const allShownSelected = computed(
+  () =>
+    shownIds.value.length > 0 &&
+    shownIds.value.every((id) => selected.value.includes(id))
+);
+const toggle = (id: number) => {
+  selected.value = selected.value.includes(id)
+    ? selected.value.filter((x) => x !== id)
+    : [...selected.value, id];
+};
+const toggleShown = () => {
+  selected.value = allShownSelected.value
+    ? []
+    : [...new Set([...selected.value, ...shownIds.value])];
+};
+const stopSelecting = () => {
+  selecting.value = false;
+  selected.value = [];
+};
+watch(
+  // The last changes when photos may have been deleted elsewhere on the page
+  () => [
+    galleryStore.source,
+    galleryStore.connectionId,
+    galleryStore.album,
+    galleryStore.refreshSignal,
+  ],
+  stopSelecting
+);
+
 const uploadInput = ref<HTMLInputElement | null>(null);
 
 const triggerUpload = () => {
@@ -667,31 +806,32 @@ const onFilesSelected = async (e: Event) => {
   await fetchAlbumChips();
 };
 
-// Move a gallery photo into another album (or out of every album).
+// Move gallery photos into another album (or out of every album).
 const moveDialog = reactive({
   show: false,
-  photo: null as any,
+  ids: [] as number[],
   albumId: 0,
   loading: false,
 });
-const requestMovePhoto = (photo: any) => {
-  moveDialog.photo = photo;
+const requestMovePhotos = (ids: number[]) => {
+  moveDialog.ids = [...ids];
   moveDialog.albumId = galleryStore.album ?? 0;
   moveDialog.show = true;
 };
-const confirmMovePhoto = async () => {
-  if (!moveDialog.photo) return;
+const confirmMovePhotos = async () => {
   moveDialog.loading = true;
   try {
-    await galleryStore.setPhotoAlbum(
-      moveDialog.photo.id,
+    await galleryStore.setPhotosAlbum(
+      moveDialog.ids,
       moveDialog.albumId || null
     );
-    await fetchAlbumChips();
+    stopSelecting();
     moveDialog.show = false;
-  } catch (e: any) {
+    await fetchAlbumChips();
+  } catch (e) {
+    moveDialog.show = false;
     galleryStore.importMessage =
-      'Failed to move photo: ' + (e.response?.data?.error || e.message);
+      'Failed to move: ' + getApiError(e, 'unknown error');
   } finally {
     moveDialog.loading = false;
   }
@@ -699,22 +839,32 @@ const confirmMovePhoto = async () => {
 
 const deleteDialog = reactive({
   show: false,
-  photo: null as any,
+  ids: [] as number[],
   loading: false,
 });
+// Shown when it is the only one
+const deletedPhoto = computed(() =>
+  deleteDialog.ids.length === 1
+    ? galleryStore.photos.find((p: any) => p.id === deleteDialog.ids[0])
+    : undefined
+);
 
-const requestDeletePhoto = (photo: any) => {
-  deleteDialog.photo = photo;
+const requestDeletePhotos = (ids: number[]) => {
+  deleteDialog.ids = [...ids];
   deleteDialog.show = true;
 };
 
-const confirmDeletePhoto = async () => {
-  if (!deleteDialog.photo) return;
+const confirmDeletePhotos = async () => {
   deleteDialog.loading = true;
   try {
-    await galleryStore.deletePhoto(deleteDialog.photo.id);
+    await galleryStore.deletePhotos(deleteDialog.ids);
+    stopSelecting();
     deleteDialog.show = false;
-    deleteDialog.photo = null;
+    await fetchAlbumChips();
+  } catch (e) {
+    deleteDialog.show = false;
+    galleryStore.importMessage =
+      'Failed to delete: ' + getApiError(e, 'unknown error');
   } finally {
     deleteDialog.loading = false;
   }

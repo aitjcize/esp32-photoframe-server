@@ -116,6 +116,43 @@ test('a photo moves between albums', async ({ app }) => {
   await expect(chip(app, 'Trips(0)')).toBeVisible();
 });
 
+test('selected photos are moved and deleted together', async ({
+  app,
+  server,
+}) => {
+  await createAlbum(app, 'Trips');
+  await app.locator('input[type="file"]').setInputFiles(PHOTOS);
+  await expect(app.locator('.photo-card')).toHaveCount(2);
+  const bar = app.getByRole('toolbar', { name: 'Selected photos' });
+  await app.getByRole('button', { name: 'Select', exact: true }).click();
+  await app.locator('.photo-card').first().click();
+  await app.getByLabel('Select photo').nth(1).check();
+  await expect(bar).toContainText('2 selected');
+  // It stays below the title bar while the photos scroll
+  await app.setViewportSize({ width: 800, height: 400 });
+  await app
+    .locator('.photo-card')
+    .first()
+    .evaluate((card) =>
+      window.scrollBy(0, card.getBoundingClientRect().top - 20)
+    );
+  await expect.poll(async () => (await bar.boundingBox())!.y).toBe(48);
+  await bar.getByRole('button', { name: 'Move to album' }).click();
+  await dialog(app).getByLabel('Trips').check();
+  await dialog(app).getByRole('button', { name: 'Move' }).click();
+  await expect(chip(app, 'Trips(2)')).toBeVisible();
+  await expect(bar).toHaveCount(0);
+
+  await app.getByRole('button', { name: 'Select', exact: true }).click();
+  await bar.getByRole('button', { name: 'Select all on this page' }).click();
+  await bar.getByRole('button', { name: 'Delete' }).click();
+  await expect(dialog(app)).toContainText('Delete 2 photos?');
+  await dialog(app).getByRole('button', { name: 'Delete' }).click();
+  await expect(app.getByRole('heading', { name: 'No photos' })).toBeVisible();
+  await expect(chip(app, 'Trips(0)')).toBeVisible();
+  expect((await server.api('GET', 'gallery/photos')).total).toBe(0);
+});
+
 test('deleting an album keeps its photos unless asked to delete them too', async ({
   app,
   server,

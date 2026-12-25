@@ -197,7 +197,7 @@ describe('Gallery', () => {
 
   it('deletes a photo after confirming, with a token on its thumbnail', async () => {
     await mountGallery(
-      galleryRoutes({ 'DELETE gallery/photos/2': { data: {} } })
+      galleryRoutes({ 'POST gallery/photos/delete': { data: {} } })
     );
     const del = card(1).querySelector('button[title="Delete photo"]')!;
     await click(del);
@@ -206,20 +206,98 @@ describe('Gallery', () => {
       'api/gallery/thumbnail/2?size=s&token=tok'
     );
     await click(findButton('Delete'));
-    expect(backend.calls('DELETE gallery/photos/2')).toHaveLength(1);
+    expect(backend.calls('POST gallery/photos/delete')[0].body).toEqual({
+      ids: [2],
+    });
     // The push dialog did not open from the delete click.
     expect(bodyText()).not.toContain('Push to Device');
   });
 
   it('moves a photo to another album', async () => {
     await mountGallery(
-      galleryRoutes({ 'PUT gallery/photos/1/album': { data: {} } })
+      galleryRoutes({ 'PUT gallery/photos/album': { data: {} } })
     );
     await click(card(0).querySelector('button[title="Move to album"]')!);
     await click(inputByLabel('Family'));
     await click(findButton('Move'));
-    expect(backend.calls('PUT gallery/photos/1/album')[0].body).toEqual({
+    expect(backend.calls('PUT gallery/photos/album')[0].body).toEqual({
+      ids: [1],
       album_id: 10,
+    });
+  });
+
+  describe('selecting photos', () => {
+    const page = (n: number) => ({
+      data: {
+        photos: [n * 2 - 1, n * 2].map((id) => ({
+          id,
+          thumbnail_url: `t/${id}`,
+        })),
+        total: 60,
+      },
+    });
+    const start = async (over: Record<string, any> = {}) => {
+      await mountGallery(
+        galleryRoutes({
+          'GET gallery/photos': (req: any) => page(+req.query.offset / 48 + 1),
+          'PUT gallery/photos/album': { data: {} },
+          'POST gallery/photos/delete': { data: {} },
+          ...over,
+        })
+      );
+      await click(findButton('Select'));
+    };
+
+    it('moves those of several pages at once', async () => {
+      await start();
+      expect(findButton('Move to album').disabled).toBe(true);
+      await click(card(0));
+      expect(bodyText()).not.toContain('Push to Device');
+      const g = useGalleryStore();
+      g.page = 2;
+      await g.fetchPhotos();
+      await flushPromises();
+      await click(findButton('Select all on this page'));
+      expect(bodyText()).toContain('3 selected');
+      await click(findButton('Move to album'));
+      expect(bodyText()).toContain('Move 3 photos to album');
+      await click(inputByLabel('Family'));
+      await click(findButton('Move'));
+      expect(backend.calls('PUT gallery/photos/album')[0].body).toEqual({
+        ids: [1, 3, 4],
+        album_id: 10,
+      });
+      expect(bodyText()).not.toContain('selected');
+    });
+
+    it('deletes them after confirming, and keeps them when that fails', async () => {
+      await start({
+        'POST gallery/photos/delete': { status: 500, data: { error: 'busy' } },
+      });
+      await click(document.querySelector('[aria-label="Select photo"]')!);
+      await click(card(1));
+      await click(findButton('Delete'));
+      expect(bodyText()).toContain('Delete 2 photos?');
+      await click(findButton('Delete', '.v-dialog'));
+      expect(backend.calls('POST gallery/photos/delete')[0].body).toEqual({
+        ids: [1, 2],
+      });
+      expect(bodyText()).toContain('Failed to delete: busy');
+      expect(bodyText()).toContain('2 selected');
+    });
+
+    it('ends when something else is viewed', async () => {
+      await start();
+      await click(card(0));
+      useGalleryStore().setAlbum(10);
+      await flushPromises();
+      expect(bodyText()).not.toContain('selected');
+      // Or photos were deleted elsewhere on the page
+      await click(findButton('Select'));
+      expect(bodyText()).toContain('0 selected');
+      useGalleryStore().triggerRefresh();
+      await flushPromises();
+      expect(bodyText()).not.toContain('selected');
     });
   });
 

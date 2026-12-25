@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -140,27 +141,40 @@ func DeleteGalleryAlbum(db *gorm.DB, id uint, withPhotos bool) ([]model.Image, e
 // when albumID is nil. Memberships in other gallery albums are dropped, so a
 // photo is never in two folders at once.
 func SetGalleryPhotoAlbum(db *gorm.DB, imageID uint, albumID *uint) error {
-	var img model.Image
-	if err := db.Where("id = ? AND source = ?", imageID, model.SourceGallery).First(&img).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("gallery photo %d not found", imageID)
-		}
-		return err
-	}
-	if albumID != nil {
-		if _, err := GalleryAlbum(db, *albumID); err != nil {
+	return SetGalleryPhotosAlbum(db, []uint{imageID}, albumID)
+}
+
+// SetGalleryPhotosAlbum does the same for several photos, for all of them or
+// none. imageIDs has no duplicates.
+func SetGalleryPhotosAlbum(db *gorm.DB, imageIDs []uint, albumID *uint) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		var found []uint
+		if err := tx.Model(&model.Image{}).Where("id IN ? AND source = ?", imageIDs, model.SourceGallery).
+			Pluck("id", &found).Error; err != nil {
 			return err
 		}
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
+		for _, id := range imageIDs {
+			if !slices.Contains(found, id) {
+				return fmt.Errorf("gallery photo %d not found", id)
+			}
+		}
+		if albumID != nil {
+			if _, err := GalleryAlbum(tx, *albumID); err != nil {
+				return err
+			}
+		}
 		sub := galleryScope.where(tx.Model(&model.Album{})).Select("id")
-		if e := tx.Where("image_id = ? AND album_id IN (?)", imageID, sub).
-			Delete(&model.ImageAlbumMembership{}).Error; e != nil {
-			return e
+		if err := tx.Where("image_id IN ? AND album_id IN (?)", imageIDs, sub).
+			Delete(&model.ImageAlbumMembership{}).Error; err != nil {
+			return err
 		}
 		if albumID == nil {
 			return nil
 		}
-		return tx.Create(&model.ImageAlbumMembership{ImageID: imageID, AlbumID: *albumID}).Error
+		rows := make([]model.ImageAlbumMembership, len(imageIDs))
+		for i, id := range imageIDs {
+			rows[i] = model.ImageAlbumMembership{ImageID: id, AlbumID: *albumID}
+		}
+		return tx.CreateInBatches(rows, 500).Error
 	})
 }

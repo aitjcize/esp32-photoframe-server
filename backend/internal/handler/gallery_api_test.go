@@ -327,6 +327,59 @@ func TestDeletePhotoRemovesRowFileAndThumbnail(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodDelete, "/api/gallery/photos/1=1", nil).Code)
 }
 
+func TestSelectedPhotosMoveAndDeleteTogether(t *testing.T) {
+	a := newTestApp(t)
+	album := decodeJSON[model.Album](t, a.admin(http.MethodPost, "/api/gallery/albums", map[string]string{"name": "Trips"}))
+	other := decodeJSON[model.Album](t, a.admin(http.MethodPost, "/api/gallery/albums", map[string]string{"name": "Old"}))
+	one, two, three := a.uploadPhoto(8, 4), a.uploadPhoto(8, 4), a.uploadPhoto(8, 4)
+	synced := model.Image{Source: model.SourceUnsplash, FilePath: "https://example.com/a.jpg"}
+	require.NoError(t, a.db.Create(&synced).Error)
+	in := func(album uint) (ids []uint) {
+		a.db.Model(&model.ImageAlbumMembership{}).Where("album_id = ?", album).Order("image_id").Pluck("image_id", &ids)
+		return ids
+	}
+	move := func(album any, ids ...uint) int {
+		return a.admin(http.MethodPut, "/api/gallery/photos/album", map[string]any{"ids": ids, "album_id": album}).Code
+	}
+	remove := func(ids ...uint) *httptest.ResponseRecorder {
+		return a.admin(http.MethodPost, "/api/gallery/photos/delete", map[string]any{"ids": ids})
+	}
+
+	require.Equal(t, http.StatusOK, move(other.ID, one))
+	require.Equal(t, http.StatusOK, move(album.ID, two, one, two))
+	assert.Equal(t, []uint{one, two}, in(album.ID))
+	assert.Empty(t, in(other.ID), "a photo is in one album")
+
+	// One that can't be moved: none are.
+	assert.Equal(t, http.StatusBadRequest, move(other.ID, one, 9999))
+	assert.Equal(t, http.StatusBadRequest, move(other.ID, one, synced.ID))
+	assert.Equal(t, http.StatusNotFound, move(9999, one))
+	assert.Equal(t, http.StatusBadRequest, move(other.ID))
+	assert.Equal(t, []uint{one, two}, in(album.ID))
+
+	require.Equal(t, http.StatusOK, move(nil, one))
+	assert.Equal(t, []uint{two}, in(album.ID))
+
+	assert.Equal(t, http.StatusBadRequest, remove().Code)
+	assert.Equal(t, http.StatusBadRequest, remove(0, one).Code)
+	many := make([]uint, 5001)
+	for i := range many {
+		many[i] = uint(i + 1)
+	}
+	assert.Equal(t, http.StatusBadRequest, remove(many...).Code)
+
+	var img model.Image
+	require.NoError(t, a.db.First(&img, two).Error)
+	rec := remove(two, synced.ID, 9999)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, float64(2), decodeJSON[map[string]any](t, rec)["count"])
+	assert.NoFileExists(t, img.FilePath)
+	var left []uint
+	a.db.Unscoped().Model(&model.Image{}).Order("id").Pluck("id", &left)
+	assert.Equal(t, []uint{one, three}, left)
+	assert.Empty(t, in(album.ID))
+}
+
 func TestDeletePhotosByFilter(t *testing.T) {
 	a := newTestApp(t)
 	conn := model.Connection{Source: model.SourceImmich, Name: "Home", Enabled: true}

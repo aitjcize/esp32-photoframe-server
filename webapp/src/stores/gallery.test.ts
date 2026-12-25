@@ -143,18 +143,26 @@ describe('gallery store: photos', () => {
     expect(g.importMessage).toBe('');
   });
 
-  it('deletePhoto refetches on success and rethrows on failure', async () => {
+  it('deletePhotos goes to the last page when its own is left empty', async () => {
+    let total = 49;
     backend = fakeBackend({
-      'DELETE gallery/photos/1': { data: {} },
-      'DELETE gallery/photos/2': { status: 404 },
-      'GET gallery/photos': { data: { photos: [{ id: 3 }], total: 1 } },
+      'POST gallery/photos/delete': (req) => {
+        if (req.body.ids.includes(9)) return { status: 500 };
+        total = 48;
+        return { data: { count: 1 } };
+      },
+      'GET gallery/photos': (req) => ({
+        data: { photos: +req.query.offset < total ? [{ id: 3 }] : [], total },
+      }),
     });
     freshPinia();
     const g = useGalleryStore();
-    await g.deletePhoto(1);
+    g.page = 2;
+    await g.deletePhotos([49]);
+    expect(g.page).toBe(1);
     expect(g.photos).toEqual([{ id: 3 }]);
-    await expect(g.deletePhoto(2)).rejects.toMatchObject({
-      response: { status: 404 },
+    await expect(g.deletePhotos([9])).rejects.toMatchObject({
+      response: { status: 500 },
     });
     // The failed delete leaves the list as it was.
     expect(g.photos).toEqual([{ id: 3 }]);
@@ -220,16 +228,17 @@ describe('gallery store: albums and uploads', () => {
     expect(g.albums).toEqual([{ id: 1 }]);
   });
 
-  it('setPhotoAlbum files the photo and refreshes albums and photos', async () => {
+  it('setPhotosAlbum files the photos and refreshes albums and photos', async () => {
     backend = fakeBackend({
-      'PUT gallery/photos/9/album': { data: {} },
+      'PUT gallery/photos/album': { data: {} },
       'GET albums': { data: [{ id: 1, asset_count: 1 }] },
       'GET gallery/photos': { data: { photos: [{ id: 9 }], total: 1 } },
     });
     freshPinia();
     const g = useGalleryStore();
-    await g.setPhotoAlbum(9, null);
-    expect(backend.calls('PUT gallery/photos/9/album')[0].body).toEqual({
+    await g.setPhotosAlbum([9, 8], null);
+    expect(backend.calls('PUT gallery/photos/album')[0].body).toEqual({
+      ids: [9, 8],
       album_id: null,
     });
     expect(g.albums).toEqual([{ id: 1, asset_count: 1 }]);
