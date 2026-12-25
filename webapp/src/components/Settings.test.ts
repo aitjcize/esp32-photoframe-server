@@ -696,6 +696,36 @@ describe('Settings device dialog', () => {
     ).not.toHaveProperty('ha_url');
   });
 
+  it('switches Bluetooth wake of a frame that has it', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({ bt_wake_enabled: true }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Power')!);
+    expect(inputByLabel('Bluetooth wake').checked).toBe(true);
+    await click(inputByLabel('Bluetooth wake'));
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1/config')[0].body.config).toHaveProperty(
+      'bt_wake_enabled',
+      false
+    );
+  });
+
+  it('leaves Bluetooth wake out for a frame that reports none', async () => {
+    await mountSettings({
+      'GET devices/1/config': { data: deviceConfig({}) },
+    });
+    await click(editButton(0));
+    await click(tab('Power')!);
+    expect(() => inputByLabel('Bluetooth wake')).toThrow();
+    await click(findButton('Save', '.v-dialog'));
+    expect(
+      backend.calls('PUT devices/1/config')[0].body.config
+    ).not.toHaveProperty('bt_wake_enabled');
+  });
+
   it("never saves one frame's settings to another that failed to load", async () => {
     let broken = true;
     await mountSettings({

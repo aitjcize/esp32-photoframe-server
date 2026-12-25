@@ -81,7 +81,7 @@ func TestFailedPushRestampsTheEdit(t *testing.T) {
 
 	version := d.ConfigLastUpdated
 	require.Error(t, h.pushIfCurrent(d, &version, storedOf(d), func(c *photoframe.Client) error {
-		return pushStored(c, d, map[string]interface{}{"timezone": "UTC0"})
+		return h.pushStored(c, d, map[string]interface{}{"timezone": "UTC0"})
 	}))
 	stamped := time.Now().Unix() // the frame's stamp from the processing settings
 	require.NoError(t, db.First(&d, id).Error)
@@ -143,7 +143,7 @@ func TestPullWaitsForAPushInFlight(t *testing.T) {
 		defer wg.Done()
 		version := d.ConfigLastUpdated
 		_ = h.pushIfCurrent(d, &version, storedOf(d), func(c *photoframe.Client) error {
-			return pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
+			return h.pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
 		})
 	}()
 	time.Sleep(100 * time.Millisecond) // the push is waiting on the frame
@@ -303,7 +303,7 @@ func TestFramePostWaitsForAPushInFlight(t *testing.T) {
 		defer close(done)
 		version := d.ConfigLastUpdated
 		_ = h.pushIfCurrent(d, &version, storedOf(d), func(c *photoframe.Client) error {
-			return pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
+			return h.pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
 		})
 	}()
 	time.Sleep(100 * time.Millisecond) // the processing settings applied, the stamp left
@@ -349,7 +349,7 @@ func TestRefreshWaitsForAPushInFlight(t *testing.T) {
 		defer close(done)
 		version := d.ConfigLastUpdated
 		_ = h.pushIfCurrent(d, &version, storedOf(d), func(c *photoframe.Client) error {
-			return pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
+			return h.pushStored(c, d, map[string]interface{}{"device_name": "Edit"})
 		})
 	}()
 	time.Sleep(100 * time.Millisecond)

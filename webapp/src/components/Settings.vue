@@ -1656,6 +1656,16 @@
                 </v-alert>
               </v-expand-transition>
 
+              <v-switch
+                v-if="deviceSupportsBtWake"
+                v-model="deviceConfig.bt_wake_enabled"
+                label="Bluetooth wake"
+                color="primary"
+                class="mt-2"
+                hint="Lets the app, this server and Home Assistant wake the frame while it sleeps. A module you added is set up on the frame's own web page. On firmware v2.27.0 or older, save while the frame is awake."
+                persistent-hint
+              />
+
               <v-divider class="my-4" />
 
               <v-switch
@@ -3007,6 +3017,7 @@ const deviceConfig = reactive<Record<string, any>>({
   // reduced to an offset: a DST rule used to load as 0 and save as "UTC0".
   timezone: DEFAULT_TZ_RULE,
   deep_sleep_enabled: true,
+  bt_wake_enabled: false,
   low_battery_indicator: true,
   low_battery_threshold: 10,
   openai_api_key: '',
@@ -3109,6 +3120,8 @@ let loadedScheduleBindings = new Set<string>();
 const deviceSupportsAutoUpdate = ref(false);
 // Likewise the Home Assistant URL, which other frames may not have
 const deviceSupportsHaUrl = ref(false);
+// Boards that can be woken over Bluetooth report the switch
+const deviceSupportsBtWake = ref(false);
 
 // Device processing settings (synced remotely)
 const deviceProcessing = reactive({
@@ -3291,6 +3304,7 @@ const loadDeviceConfig = async (
   // The form holds the previous frame's settings until this one's are read
   deviceConfigState.value = 'loading';
   deviceSupportsHaUrl.value = false;
+  deviceSupportsBtWake.value = false;
   try {
     const data = await getDeviceConfig(deviceId);
     if (generation !== editLoadGeneration) return;
@@ -3371,6 +3385,7 @@ const loadDeviceConfig = async (
       auto_update: cfg.auto_update === true,
       ha_url: cfg.ha_url ?? '',
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,
+      bt_wake_enabled: cfg.bt_wake_enabled === true,
       low_battery_indicator: cfg.low_battery_indicator ?? true,
       low_battery_threshold: cfg.low_battery_threshold ?? 10,
       openai_api_key: cfg.openai_api_key ?? '',
@@ -3378,6 +3393,7 @@ const loadDeviceConfig = async (
     });
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
     deviceSupportsHaUrl.value = 'ha_url' in cfg;
+    deviceSupportsBtWake.value = 'bt_wake_enabled' in cfg;
     const startMin = cfg.sleep_schedule_start ?? 1380;
     deviceConfig.sleep_start_time = minutesToHHMM(startMin);
     const endMin = cfg.sleep_schedule_end ?? 420;
@@ -3654,12 +3670,14 @@ const openAddDeviceDialog = () => {
     display_orientation: 'landscape',
     timezone: DEFAULT_TZ_RULE,
     deep_sleep_enabled: true,
+    bt_wake_enabled: false,
     low_battery_indicator: true,
     low_battery_threshold: 10,
     ha_url: '',
   });
   // Until this frame's own is read: an empty one would clear it
   deviceSupportsHaUrl.value = false;
+  deviceSupportsBtWake.value = false;
   tzPicked.value = null;
   tzRuleOpened.value = false;
   // The Display Settings selects bind to deviceProcessing; without a reset
@@ -4018,6 +4036,9 @@ const saveDevice = async () => {
             : {}),
           timezone: deviceConfig.timezone,
           deep_sleep_enabled: deviceConfig.deep_sleep_enabled,
+          ...(deviceSupportsBtWake.value
+            ? { bt_wake_enabled: deviceConfig.bt_wake_enabled }
+            : {}),
           low_battery_indicator: deviceConfig.low_battery_indicator,
           low_battery_threshold: deviceConfig.low_battery_threshold,
           openai_api_key: deviceConfig.openai_api_key,

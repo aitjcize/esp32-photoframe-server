@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -40,7 +41,7 @@ func TestWakeUsesCachedAddressOnly(t *testing.T) {
 	require.NotContains(t, rec.Body.String(), "AA:BB")
 	d := decodeJSON[model.Device](t, rec)
 	require.True(t, d.BTWakeReady)
-	require.JSONEq(t, `{"timezone":"UTC0"}`, d.DeviceConfig)
+	require.JSONEq(t, `{"bt_wake_enabled":true,"timezone":"UTC0"}`, d.DeviceConfig)
 	require.Equal(t, "AA:BB:CC:DD:EE:FF", a.reload(d).BTWakeMAC)
 	path := fmt.Sprintf("/api/devices/%d", d.ID)
 	before := hits.Load()
@@ -100,13 +101,13 @@ func TestOnlyDirectReadsSetWakeTarget(t *testing.T) {
 	require.Equal(t, 200, a.request("POST", "/api/device-config/sync", body, token).Code)
 	d = a.reload(d)
 	require.Empty(t, d.BTWakeMAC)
-	require.JSONEq(t, `{"timezone":"UTC0"}`, d.DeviceConfig)
+	require.JSONEq(t, `{"bt_wake_enabled":true,"timezone":"UTC0"}`, d.DeviceConfig)
 	ok, err := a.images.pullOnce(d, 100, false)
 	require.NoError(t, err)
 	require.True(t, ok)
 	d = a.reload(d)
 	require.Equal(t, "AA:BB:CC:DD:EE:FF", d.BTWakeMAC)
-	require.NotContains(t, d.DeviceConfig, "bt_wake")
+	require.NotContains(t, d.DeviceConfig, "bt_wake_gpio")
 	require.Equal(t, btwake.ModeLink, d.BTWakeMode)
 	require.Equal(t, 400, a.admin("PUT", path+"/config", `{"config":{"bt_wake_mode":"pulse"}}`).Code)
 	require.Equal(t, 200, a.request("POST", "/api/device-config/sync", body, token).Code)
@@ -136,8 +137,8 @@ func TestOnlyDirectReadsSetWakeTarget(t *testing.T) {
 	require.Empty(t, a.reload(d).BTWakeMode)
 }
 
-func TestWakeSettingsStayOutOfTheStoredConfig(t *testing.T) {
-	require.JSONEq(t, `{"timezone":"UTC0"}`, service.StripWakeConfig(wakeConfig))
+func TestOnlyTheWakeSwitchIsStoredAndSent(t *testing.T) {
+	require.JSONEq(t, `{"bt_wake_enabled":true,"timezone":"UTC0"}`, service.StripWakeConfig(wakeConfig))
 	for _, raw := range []string{`{"timezone":"UTC0"}`, `{oops`, ``} {
 		require.Equal(t, raw, service.StripWakeConfig(raw))
 	}
@@ -145,7 +146,8 @@ func TestWakeSettingsStayOutOfTheStoredConfig(t *testing.T) {
 		for _, omit := range []bool{false, true} {
 			payload := buildConfigPayload(&model.Device{DeviceConfig: raw}, omit, true, 0)
 			require.Contains(t, payload, "timezone")
-			require.NotContains(t, payload, "bt_wake")
+			require.Contains(t, payload, `"bt_wake_enabled":true`)
+			require.Equal(t, 1, strings.Count(payload, "bt_wake_"), payload)
 			require.NotContains(t, payload, "ota_channel")
 		}
 	}
@@ -171,7 +173,75 @@ func TestOldWakeConfigIsPrivateAndNotTrusted(t *testing.T) {
 	require.Equal(t, 409, a.admin("POST", path+"/wake", nil).Code)
 }
 
-// Whatever the config says: its wake fields are for the frame's own web UI.
+// The server may turn Bluetooth wake on and off. Waking follows once the frame
+// has the change.
+func TestWakeIsSwitchedOnTheServer(t *testing.T) {
+	a := newTestApp(t)
+	var on, asleep atomic.Bool
+	var pushed atomic.Value
+	on.Store(true)
+	f := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asleep.Load() {
+			http.Error(w, "asleep", http.StatusServiceUnavailable)
+			return
+		}
+		switch {
+		case r.URL.Path == "/api/system-info" && on.Load():
+			fmt.Fprint(w, `{"bt_wake":{"mode":"link","mac":"AA:BB:CC:DD:EE:FF"}}`)
+		case r.URL.Path == "/api/config" && r.Method == "POST":
+			var cfg map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&cfg)
+			pushed.Store(cfg)
+			on.Store(cfg["bt_wake_enabled"] == true)
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer f.Close()
+	d, _ := a.device(model.Device{Host: hostOf(f), DeviceConfig: `{"bt_wake_enabled":true,"timezone":"UTC0"}`,
+		BTWakeMAC: "AA:BB:CC:DD:EE:FF", BTWakeMode: btwake.ModeLink})
+	path := fmt.Sprintf("/api/devices/%d/config", d.ID)
+	save := func(value string) *httptest.ResponseRecorder {
+		return a.admin("PUT", path, `{"config":{"timezone":"UTC0","bt_wake_enabled":`+value+`}}`)
+	}
+	for _, bad := range []string{`1`, `"true"`, `null`} {
+		require.Equal(t, 400, save(bad).Code, bad)
+	}
+	require.Equal(t, 200, save(`false`).Code)
+	require.Equal(t, false, pushed.Load().(map[string]any)["bt_wake_enabled"])
+	require.Empty(t, a.reload(d).BTWakeMAC)
+	require.Empty(t, a.reload(d).BTWakeMode)
+	require.Equal(t, 200, save(`true`).Code)
+	require.Equal(t, "AA:BB:CC:DD:EE:FF", a.reload(d).BTWakeMAC)
+	require.Equal(t, btwake.ModeLink, a.reload(d).BTWakeMode)
+
+	// A push loaded before another one switched it, and one in the background
+	client, release, err := service.FrameClientAt(a.db, d.ID, d.Host)
+	require.NoError(t, err)
+	stale := a.reload(d)
+	require.Equal(t, 200, save(`false`).Code)
+	on.Store(true)
+	a.images.followWakeSwitch(client, stale, map[string]any{"bt_wake_enabled": true})
+	require.Equal(t, "AA:BB:CC:DD:EE:FF", a.reload(d).BTWakeMAC)
+	require.NoError(t, a.images.pushStored(client, stale, map[string]any{"bt_wake_enabled": false}))
+	require.Empty(t, a.reload(d).BTWakeMAC)
+	require.NoError(t, a.images.pushStored(client, stale, map[string]any{"bt_wake_enabled": true}))
+	require.Equal(t, "AA:BB:CC:DD:EE:FF", a.reload(d).BTWakeMAC)
+	release()
+	require.Equal(t, 200, save(`true`).Code)
+
+	// Not on the frame yet: it can still be woken
+	asleep.Store(true)
+	a.waker.Send = func(context.Context, string, string) error { return btwake.ErrUnavailable }
+	rec := save(`false`)
+	require.Equal(t, 200, rec.Code)
+	require.Contains(t, rec.Body.String(), "offline")
+	require.Equal(t, "AA:BB:CC:DD:EE:FF", a.reload(d).BTWakeMAC)
+	require.Contains(t, a.reload(d).DeviceConfig, `"bt_wake_enabled":false`)
+}
+
+// Whatever the config says: what wakes a frame is in its system info.
 func TestWakeTargetFollowsSystemInfo(t *testing.T) {
 	const mac = "AA:BB:CC:DD:EE:FF"
 	a := newTestApp(t)

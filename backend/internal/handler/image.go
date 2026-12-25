@@ -660,9 +660,12 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 	if len(req.Config) > 0 {
 		json.Unmarshal(req.Config, &configMap)
 	}
-	for key := range configMap {
-		if service.IsWakeSetting(key) {
-			return respondError(c, http.StatusBadRequest, "configure Bluetooth wake on the frame")
+	for key, value := range configMap {
+		if service.IsWakeWiring(key) {
+			return respondError(c, http.StatusBadRequest, "set up the Bluetooth module on the frame; only bt_wake_enabled can be changed here")
+		}
+		if _, ok := value.(bool); key == service.WakeEnabledKey && !ok {
+			return respondError(c, http.StatusBadRequest, "bt_wake_enabled must be true or false")
 		}
 		if service.IsChannelKey(key) {
 			return respondError(c, http.StatusBadRequest, "use PUT /api/devices/:id/ota/channel to change the firmware channel")
@@ -803,7 +806,11 @@ func (h *ImageHandler) pushDeviceConfig(device model.Device, version *int64, sto
 				return err
 			}
 		}
-		return client.PushConfig(service.ConfigForFrame(configMap))
+		if err := client.PushConfig(service.ConfigForFrame(configMap)); err != nil {
+			return err
+		}
+		h.followWakeSwitch(client, device, configMap)
+		return nil
 	})
 	if err != nil {
 		log.Printf("Could not push config to device %d: %v (will sync on next image fetch)", device.ID, err)
@@ -812,9 +819,31 @@ func (h *ImageHandler) pushDeviceConfig(device model.Device, version *int64, sto
 	return "synced"
 }
 
+// followWakeSwitch reads how to wake a frame that was just told to turn
+// Bluetooth wake on or off, so waking it is offered only while it works.
+func (h *ImageHandler) followWakeSwitch(client *photoframe.Client, device model.Device, cfg map[string]interface{}) {
+	on, ok := cfg[service.WakeEnabledKey].(bool)
+	if !ok {
+		return
+	}
+	// As it is now: another push may have changed it while this one waited
+	host := device.Host
+	if err := h.db.First(&device, device.ID).Error; err != nil || device.Host != host || on == (device.BTWakeMAC != "") {
+		return
+	}
+	// The settings arrived: without an answer the target stays until the next read
+	info, err := client.FetchSystemInfo()
+	if err == nil && service.UpdateWakeTarget(&device, info) {
+		err = service.StoreWakeTarget(h.db, &device)
+	}
+	if err != nil {
+		log.Printf("Could not update how to wake device %d: %v", device.ID, err)
+	}
+}
+
 // pushStored pushes the stored processing settings and palette, then cfg:
 // the config push advances the frame's version, so it goes last.
-func pushStored(client *photoframe.Client, device model.Device, cfg map[string]interface{}) error {
+func (h *ImageHandler) pushStored(client *photoframe.Client, device model.Device, cfg map[string]interface{}) error {
 	if p := strings.TrimSpace(device.DeviceProcessingSettings); p != "" && p != "{}" {
 		if err := client.PushProcessingSettings(json.RawMessage(p)); err != nil {
 			return err
@@ -825,7 +854,11 @@ func pushStored(client *photoframe.Client, device model.Device, cfg map[string]i
 			return err
 		}
 	}
-	return client.PushConfig(service.ConfigForFrame(cfg))
+	if err := client.PushConfig(service.ConfigForFrame(cfg)); err != nil {
+		return err
+	}
+	h.followWakeSwitch(client, device, cfg)
+	return nil
 }
 
 // storedPalette is a stored palette to push, or nil for none.
@@ -1391,7 +1424,7 @@ func (h *ImageHandler) pushConfigAsync(device model.Device) {
 		version := device.ConfigLastUpdated
 		for {
 			err := h.pushIfCurrent(device, &version, stored,
-				func(client *photoframe.Client) error { return pushStored(client, device, cfg) })
+				func(client *photoframe.Client) error { return h.pushStored(client, device, cfg) })
 			if errors.Is(err, errSuperseded) {
 				log.Printf("Config sync: device %d was saved meanwhile; not pushing the older config", device.ID)
 				return
@@ -1834,7 +1867,7 @@ func (h *ImageHandler) migrateEdit(device model.Device, got frameSettings, frame
 	}
 	stored := [3]string{migrated, device.DeviceProcessingSettings, device.DeviceColorPalette}
 	err = h.pushIfCurrent(device, &version, stored, func(client *photoframe.Client) error {
-		return pushStored(client, device, cfg)
+		return h.pushStored(client, device, cfg)
 	})
 	if err != nil {
 		log.Printf("Config sync: device %d: pushing the migrated config: %v", device.ID, err)

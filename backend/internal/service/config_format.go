@@ -126,7 +126,7 @@ func ConfigForFrame(cfg map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(cfg))
 	for k, v := range cfg {
 		_, legacy := LegacySourceKeys[k]
-		if !IsChannelKey(k) && !IsWakeSetting(k) && (!scheduled || (!legacy && k != "rotate_cron" && k != "rotate_interval")) {
+		if !IsChannelKey(k) && !IsWakeWiring(k) && (!scheduled || (!legacy && k != "rotate_cron" && k != "rotate_interval")) {
 			out[k] = v
 		}
 	}
@@ -147,7 +147,7 @@ func WithoutSchedule(cfg map[string]interface{}) map[string]interface{} {
 	out := make(map[string]interface{}, len(cfg))
 	for k, v := range cfg {
 		_, legacy := LegacySourceKeys[k]
-		if !IsChannelKey(k) && !IsWakeSetting(k) && !legacy && k != "rotate_cron" && k != "rotate_interval" && k != "rotate_schedules" {
+		if !IsChannelKey(k) && !IsWakeWiring(k) && !legacy && k != "rotate_cron" && k != "rotate_interval" && k != "rotate_schedules" {
 			out[k] = v
 		}
 	}

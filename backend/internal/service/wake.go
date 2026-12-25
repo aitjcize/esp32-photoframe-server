@@ -9,8 +9,8 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 )
 
-// StripWakeConfig keeps the frame owner's Bluetooth wake settings, which are
-// for the frame's own web UI, out of the stored config and its edits.
+// StripWakeConfig keeps how a frame's Bluetooth module is wired, which is set
+// on the frame itself, out of the stored config and its edits.
 func StripWakeConfig(raw string) string {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal([]byte(raw), &fields) != nil {
@@ -18,7 +18,7 @@ func StripWakeConfig(raw string) string {
 	}
 	count := len(fields)
 	for key := range fields {
-		if IsWakeSetting(key) {
+		if IsWakeWiring(key) {
 			delete(fields, key)
 		}
 	}
@@ -70,6 +70,10 @@ func reportedWakeTarget(raw json.RawMessage, storedMAC string) (mac, mode string
 	return strings.ToUpper(*wake.MAC), mode // "" if the owner entered none
 }
 
-func IsWakeSetting(key string) bool {
-	return strings.HasPrefix(strings.ToLower(key), "bt_wake_")
+// WakeEnabledKey switches Bluetooth wake: the one wake setting a server may
+// change.
+const WakeEnabledKey = "bt_wake_enabled"
+
+func IsWakeWiring(key string) bool {
+	return key != WakeEnabledKey && strings.HasPrefix(strings.ToLower(key), "bt_wake_")
 }
