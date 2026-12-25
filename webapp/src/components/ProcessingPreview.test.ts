@@ -8,9 +8,14 @@ import {
 } from '../test/helpers';
 import type { Panel } from '../utils/processingPreview';
 
-const { decodePhoto, renderPreview } = vi.hoisted(() => ({
+const { cropPosition, decodePhoto, renderPreview } = vi.hoisted(() => ({
+  cropPosition: vi.fn(),
   decodePhoto: vi.fn(),
   renderPreview: vi.fn(),
+}));
+vi.mock('../api', async (original) => ({
+  ...(await original<object>()),
+  cropPosition,
 }));
 vi.mock('../utils/processingPreview', async (original) => ({
   ...(await original<object>()),
@@ -40,6 +45,7 @@ beforeEach(() => {
     fetched.push(url);
     return new Response('sample');
   });
+  cropPosition.mockReset().mockResolvedValue({ x: 0.5, y: 0.5 });
   decodePhoto.mockReset().mockImplementation(async () => canvas(1));
   renderPreview
     .mockReset()
@@ -49,6 +55,7 @@ afterEach(() => {
   wrapper?.unmount();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const settle = async () => {
@@ -67,6 +74,26 @@ async function mountPreview(props: Record<string, any> = {}) {
 }
 const canvases = () => [...document.querySelectorAll('canvas')];
 const shown = () => canvases()[1]!;
+const point = async (
+  type: string,
+  clientX: number,
+  {
+    clientY = 0,
+    button = 0,
+    pointerId = 1,
+    pointerType = 'mouse',
+    isPrimary = true,
+  } = {}
+) => {
+  slider().dispatchEvent(
+    Object.assign(
+      new MouseEvent(type, { clientX, clientY, button, buttons: 1 }),
+      { pointerId, pointerType, isPrimary }
+    )
+  );
+  await flushPromises();
+  return slider().getAttribute('aria-valuenow');
+};
 const slider = () => document.querySelector<HTMLElement>('[role=slider]')!;
 async function pick(name = 'mine.jpg') {
   const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
@@ -87,23 +114,53 @@ describe('ProcessingPreview', () => {
     expect(slider().getAttribute('aria-valuenow')).toBe('0');
   });
 
+  it('crops one’s own photo with its faces in view', async () => {
+    cropPosition.mockResolvedValue({ x: 0.5, y: 0 });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,SMALL'
+    );
+    await mountPreview({ settings: { exposure: 1 } });
+    // The sample has no faces to ask about
+    expect(cropPosition).not.toHaveBeenCalled();
+    decodePhoto.mockResolvedValue(Object.assign(canvas(400), { height: 500 }));
+    await pick();
+    expect(cropPosition.mock.calls).toEqual([['SMALL', 800, 480]]);
+    const [source] = renderPreview.mock.lastCall!;
+    expect([source.width, source.height]).toEqual([400, 240]);
+    // Found once for a photo, not at each step of a slider
+    await wrapper.setProps({ settings: { exposure: 2 } });
+    await settle();
+    expect(renderPreview.mock.lastCall![2].exposure).toBe(2);
+    expect(cropPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('crops around the center while the server can not look for faces', async () => {
+    cropPosition.mockRejectedValue(new Error('offline'));
+    await mountPreview({ settings: {} });
+    const own = Object.assign(canvas(400), { height: 500 });
+    decodePhoto.mockResolvedValue(own);
+    await pick();
+    expect(renderPreview.mock.lastCall![0]).toBe(own);
+  });
+
   it('uncovers the original up to the pointer', async () => {
     await mountPreview();
     vi.spyOn(slider(), 'getBoundingClientRect').mockReturnValue(
       new DOMRect(100, 0, 200, 100)
     );
-    const to = async (clientX: number, buttons = 1) => {
-      slider().dispatchEvent(
-        new MouseEvent('pointermove', { clientX, buttons })
-      );
-      await flushPromises();
+    const at = async (type: string, clientX: number) => {
+      await point(type, clientX);
       return shown().style.clipPath;
     };
-    expect(await to(150)).toBe('inset(0 0 0 25%)');
-    // The mouse only passes over it
-    expect(await to(200, 0)).toBe('inset(0 0 0 25%)');
-    expect(await to(400)).toBe('inset(0 0 0 100%)');
-    expect(await to(50)).toMatch(/^inset\(0(px)? 0(px)? 0(px)? 0%\)$/);
+    expect(await at('pointerdown', 150)).toBe('inset(0 0 0 25%)');
+    expect(await at('pointermove', 400)).toBe('inset(0 0 0 100%)');
+    expect(await at('pointermove', 50)).toMatch(
+      /^inset\(0(px)? 0(px)? 0(px)? 0%\)$/
+    );
+    expect(await at('pointermove', 150)).toBe('inset(0 0 0 25%)');
+    await at('pointerup', 150);
+    // Held by another control, as it passes over the picture
+    expect(await at('pointermove', 200)).toBe('inset(0 0 0 25%)');
     expect(renderPreview).toHaveBeenCalledTimes(1);
   });
 
@@ -112,19 +169,48 @@ describe('ProcessingPreview', () => {
     vi.spyOn(slider(), 'getBoundingClientRect').mockReturnValue(
       new DOMRect(0, 0, 200, 100)
     );
-    const now = async (type: string, pointerType: string) => {
-      slider().dispatchEvent(
-        Object.assign(new MouseEvent(type, { clientX: 50, buttons: 1 }), {
-          pointerType,
-        })
-      );
-      await flushPromises();
-      return slider().getAttribute('aria-valuenow');
-    };
-    expect(await now('pointerdown', 'touch')).toBe('0');
-    expect(await now('click', 'touch')).toBe('25');
-    slider().dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }));
-    expect(await now('pointerdown', 'mouse')).toBe('25');
+    const touch = { pointerType: 'touch' };
+    expect(await point('pointerdown', 50, touch)).toBe('0');
+    expect(await point('pointermove', 52, { ...touch, clientY: 9 })).toBe('0');
+    expect(await point('pointercancel', 52, touch)).toBe('0');
+    // Sideways, and with a tap
+    await point('pointerdown', 50, touch);
+    expect(await point('pointermove', 100, touch)).toBe('50');
+    expect(await point('pointermove', 60, { ...touch, clientY: 90 })).toBe(
+      '30'
+    );
+    // Another finger comes and goes
+    const second = { ...touch, pointerId: 2, isPrimary: false };
+    await point('pointerdown', 180, second);
+    await point('pointerup', 180, second);
+    expect(await point('pointermove', 80, touch)).toBe('40');
+    await point('pointerup', 80, touch);
+    expect(await point('click', 50, touch)).toBe('25');
+  });
+
+  it('leaves the other mouse buttons alone', async () => {
+    await mountPreview();
+    vi.spyOn(slider(), 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 200, 100)
+    );
+    expect(await point('pointerdown', 50, { button: 2 })).toBe('0');
+    expect(await point('pointermove', 90, { button: -1 })).toBe('0');
+  });
+
+  it('drops a preview still waiting for its faces when closed', async () => {
+    await mountPreview();
+    let found = (_: { x: number; y: number }) => {};
+    cropPosition.mockReturnValue(new Promise((done) => (found = done)));
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/jpeg;base64,SMALL'
+    );
+    decodePhoto.mockResolvedValue(Object.assign(canvas(400), { height: 500 }));
+    await pick();
+    expect(cropPosition).toHaveBeenCalled();
+    wrapper.unmount();
+    found({ x: 0.5, y: 0 });
+    await settle();
+    expect(renderPreview).toHaveBeenCalledTimes(1);
   });
 
   it('uncovers it with the keys too', async () => {

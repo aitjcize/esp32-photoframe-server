@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"bytes"
+	"image"
 	"net/http"
 	"time"
 
@@ -8,7 +10,9 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/faces"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
@@ -24,12 +28,15 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		Orientation       string `json:"orientation"`
 		Layout            string `json:"layout"`
 		DisplayMode       string `json:"display_mode"`
+		BackgroundColor   string `json:"background_color"`
 		ShowDate          bool   `json:"show_date"`
 		ShowPhotoDate     bool   `json:"show_photo_date"`
 		DateFormat        string `json:"date_format"`
 		ShowWeather       bool   `json:"show_weather"`
 		ShowCalendar      bool   `json:"show_calendar"`
 		MaxCalendarEvents int    `json:"max_calendar_events"`
+		// Base64, for cover to keep its faces in view
+		Photo []byte `json:"photo"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -44,18 +51,30 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	if (req.Orientation == "portrait" && w > hgt) || (req.Orientation == "landscape" && w < hgt) {
 		w, hgt = hgt, w
 	}
+	bars := ""
 	if !req.ShowDate && !req.ShowPhotoDate && !req.ShowWeather && !req.ShowCalendar {
-		req.Layout = model.LayoutPhotoOverlay // With nothing to show, the photo is all there is
+		// Nothing to show: the converter makes the picture from the photo alone
+		req.Layout = model.LayoutPhotoOverlay
+		bars = "white"
+		if req.BackgroundColor == "black" {
+			bars = "black"
+		}
+	}
+	photo, err := bindPhoto(req.Photo)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid photo")
 	}
 	now := time.Now()
 	taken := now.AddDate(-1, -2, -3)
 	html, err := h.renderer.PreviewHTML(service.RenderOptions{
 		Layout:         req.Layout,
 		DisplayMode:    req.DisplayMode,
+		Bars:           bars,
 		Width:          w,
 		Height:         hgt,
 		NativeWidth:    req.Width,
 		NativeHeight:   req.Height,
+		Photo:          photo,
 		ShowDate:       req.ShowDate,
 		ShowPhotoDate:  req.ShowPhotoDate,
 		PhotoDate:      &taken,
@@ -71,6 +90,38 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"html": html, "width": w, "height": hgt})
+}
+
+func bindPhoto(data []byte) (image.Image, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	photo, _, err := imageops.Decode(bytes.NewReader(data))
+	return photo, err
+}
+
+// CropPosition tells where cover crops a photo.
+// POST /api/crop-position  {photo (base64), width, height of the shape}
+// -> {x, y}: the share of what is cut off that is cut off at the left and at
+// the top. A smaller copy of the photo will do.
+func (h *ImageHandler) CropPosition(c echo.Context) error {
+	var req struct {
+		Photo  []byte `json:"photo"`
+		Width  int    `json:"width"`
+		Height int    `json:"height"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	if req.Width <= 0 || req.Width > maxDisplayDim || req.Height <= 0 || req.Height > maxDisplayDim {
+		return respondError(c, http.StatusBadRequest, "size out of range")
+	}
+	photo, err := bindPhoto(req.Photo)
+	if err != nil || photo == nil {
+		return respondError(c, http.StatusBadRequest, "invalid photo")
+	}
+	x, y := faces.Crop(photo, req.Width, req.Height)
+	return c.JSON(http.StatusOK, map[string]float64{"x": x, "y": y})
 }
 
 // sampleEvents fill a day, as many as a layout can be asked for. The app's

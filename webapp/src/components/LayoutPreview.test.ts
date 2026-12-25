@@ -85,7 +85,10 @@ const page = () => document.querySelector('iframe');
 describe('LayoutPreview', () => {
   it('puts the frame’s photo in the page the server lays out', async () => {
     const backend = await mountPreview();
-    expect(backend.calls('POST layout-preview')[0].body).toEqual(settings);
+    expect(backend.calls('POST layout-preview')[0].body).toEqual({
+      ...settings,
+      photo: 'PHOTO',
+    });
     expect(loaded).toEqual([
       expect.stringContaining('/gallery/thumbnail/11?token='),
     ]);
@@ -125,6 +128,13 @@ describe('LayoutPreview', () => {
     await settle();
     expect(backend.calls('POST layout-preview')).toHaveLength(1);
     expect(page()).not.toBeNull();
+  });
+
+  it('sends no photo to look for faces in when none of it is cropped', async () => {
+    const backend = await mountPreview({
+      settings: { ...settings, display_mode: 'fit' },
+    });
+    expect(backend.calls('POST layout-preview')[0].body.photo).toBeUndefined();
   });
 
   it('stacks two photos in a collage on an upright frame', async () => {

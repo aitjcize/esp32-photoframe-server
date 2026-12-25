@@ -102,15 +102,14 @@ const update = async () => {
   if (late) return;
   const mine = ++asked;
   try {
-    const [made, image] = await Promise.all([
-      previewLayout(props.settings),
-      (photo ??= loadPhoto()),
-    ]);
+    const drawn = draw(await (photo ??= loadPhoto()));
+    const cover = props.settings.display_mode !== 'fit';
+    const made = await previewLayout(props.settings, cover ? drawn : undefined);
     if (mine !== asked) return;
     const empty = 'data:image/jpeg;base64,"';
     page.value = made.html
       .split(empty)
-      .join(`data:image/jpeg;base64,${draw(image)}"`);
+      .join(`data:image/jpeg;base64,${drawn}"`);
     size.value = { width: made.width, height: made.height };
   } catch (e) {
     // Only a preview: the settings work without it

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   addFrame,
@@ -872,5 +873,68 @@ test('the picture style is previewed as the server lays it out', async ({
     await app.screenshot({ path: `${process.env.SHOTS}/layout.png` });
     await app.setViewportSize({ width: 390, height: 700 });
     await app.screenshot({ path: `${process.env.SHOTS}/layout_390.png` });
+  }
+});
+
+test('cover keeps the face of a photo in view', async ({ app, frame }) => {
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Image processing' }).click();
+  const preview = d.getByRole('region', { name: 'Preview' });
+  const asked = app.waitForResponse('**/api/crop-position');
+  await preview
+    .getByLabel('Photo to preview')
+    .setInputFiles('../backend/pkg/faces/testdata/portrait.jpg');
+  // Above the center, which would cut the head
+  const at = await (await asked).json();
+  expect(at.x).toBe(0.5);
+  expect(at.y).toBeLessThan(0.35);
+
+  // The top of the original is that part of the photo, not of its center
+  const [shown, kept, center] = await Promise.all([
+    preview
+      .locator('canvas')
+      .first()
+      .evaluate(async (el) => {
+        // Drawn once the crop is known
+        await new Promise((done) => setTimeout(done, 1000));
+        const canvas = el as HTMLCanvasElement;
+        const { data } = canvas
+          .getContext('2d')!
+          .getImageData(0, 0, canvas.width, 1);
+        return data.reduce((sum, v) => sum + v, 0) / data.length;
+      }),
+    ...[at.y, 0.5].map((y) =>
+      app.evaluate(
+        async ({ y, photo }) => {
+          const image = new Image();
+          image.src = `data:image/jpeg;base64,${photo}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          [canvas.width, canvas.height] = [image.width, image.height];
+          const context = canvas.getContext('2d')!;
+          context.drawImage(image, 0, 0);
+          const cut = image.height - image.width * (480 / 800);
+          const { data } = context.getImageData(
+            0,
+            Math.round(cut * y),
+            image.width,
+            1
+          );
+          return data.reduce((sum, v) => sum + v, 0) / data.length;
+        },
+        {
+          y,
+          photo: readFileSync(
+            '../backend/pkg/faces/testdata/portrait.jpg'
+          ).toString('base64'),
+        }
+      )
+    ),
+  ]);
+  expect(Math.abs(shown - kept)).toBeLessThan(Math.abs(shown - center));
+  if (process.env.SHOTS) {
+    await app.screenshot({ path: `${process.env.SHOTS}/smart.png` });
   }
 });

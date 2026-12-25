@@ -36,6 +36,12 @@ func SmartResizeToFill(src image.Image, targetW, targetH int) image.Image {
 // DrawCover draws the source image onto the destination image, scaling and cropping to cover the destination rectangle.
 // It uses a simple nearest-neighbor scaling for performance.
 func DrawCover(dst draw.Image, r image.Rectangle, src image.Image) {
+	DrawCoverAt(dst, r, src, 0.5, 0.5)
+}
+
+// DrawCoverAt is DrawCover cropped at (x, y): the share of what is cut off
+// that is cut off at the left and at the top, as faces.Crop gives it.
+func DrawCoverAt(dst draw.Image, r image.Rectangle, src image.Image, x, y float64) {
 	// Calculate scaling to cover 'r'
 	srcBounds := src.Bounds()
 	srcW, srcH := srcBounds.Dx(), srcBounds.Dy()
@@ -46,13 +52,13 @@ func DrawCover(dst draw.Image, r image.Rectangle, src image.Image) {
 	if float64(srcW)/float64(srcH) > float64(dstW)/float64(dstH) {
 		// Source is wider than target: Crop width
 		matchW := int(float64(srcH) * float64(dstW) / float64(dstH))
-		midX := srcW / 2
-		srcCrop = image.Rect(midX-matchW/2, 0, midX+matchW/2, srcH)
+		left := int(math.Round(float64(srcW-matchW) * x))
+		srcCrop = image.Rect(left, 0, left+matchW, srcH)
 	} else {
 		// Source is taller: Crop height
 		matchH := int(float64(srcW) * float64(dstH) / float64(dstW))
-		midY := srcH / 2
-		srcCrop = image.Rect(0, midY-matchH/2, srcW, midY+matchH/2)
+		top := int(math.Round(float64(srcH-matchH) * y))
+		srcCrop = image.Rect(0, top, srcW, top+matchH)
 	}
 
 	// Implementation of simple Nearest Neighbor scaler:
@@ -73,4 +79,24 @@ func DrawCover(dst draw.Image, r image.Rectangle, src image.Image) {
 			dst.Set(r.Min.X+x, r.Min.Y+y, src.At(srcBounds.Min.X+sX, srcBounds.Min.Y+sY))
 		}
 	}
+}
+
+// CropCover returns the part of an image that cover shows in a shape of
+// w × h, cropped at (x, y) as in DrawCoverAt and not scaled.
+func CropCover(src image.Image, w, h int, x, y float64) image.Image {
+	b := src.Bounds()
+	scale := min(float64(b.Dx())/float64(w), float64(b.Dy())/float64(h))
+	cw := max(1, int(math.Round(float64(w)*scale)))
+	ch := max(1, int(math.Round(float64(h)*scale)))
+	left := b.Min.X + int(math.Round(float64(b.Dx()-cw)*x))
+	top := b.Min.Y + int(math.Round(float64(b.Dy()-ch)*y))
+	part := image.Rect(left, top, left+cw, top+ch)
+	if s, ok := src.(interface {
+		SubImage(image.Rectangle) image.Image
+	}); ok {
+		return s.SubImage(part)
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, cw, ch))
+	draw.Draw(dst, dst.Bounds(), src, part.Min, draw.Src)
+	return dst
 }

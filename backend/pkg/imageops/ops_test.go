@@ -166,3 +166,36 @@ func TestAutoOrientReportsMissingFile(t *testing.T) {
 	err := AutoOrient(filepath.Join(t.TempDir(), "nope.jpg"))
 	assert.ErrorContains(t, err, "magick auto-orient")
 }
+
+// opaque is an image without SubImage.
+type opaque struct{ image.Image }
+
+func TestCropCover(t *testing.T) {
+	// Each row in its own gray, not starting at (0, 0)
+	src := image.NewGray(image.Rect(10, 20, 110, 220))
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 100; x++ {
+			src.SetGray(10+x, 20+y, color.Gray{uint8(y)})
+		}
+	}
+	for _, c := range []struct {
+		w, h     int
+		y        float64
+		wantW    int
+		wantH    int
+		wantGray uint8
+	}{
+		{800, 400, 0, 100, 50, 0},
+		{800, 400, 0.5, 100, 50, 75},
+		{800, 400, 1, 100, 50, 150},
+		{100, 200, 0.2, 100, 200, 0},
+	} {
+		for _, img := range []image.Image{src, opaque{src}} {
+			got := CropCover(img, c.w, c.h, 0.5, c.y)
+			b := got.Bounds()
+			assert.Equal(t, [2]int{c.wantW, c.wantH}, [2]int{b.Dx(), b.Dy()})
+			r, _, _, _ := got.At(b.Min.X, b.Min.Y).RGBA()
+			assert.Equal(t, c.wantGray, uint8(r>>8), "%dx%d at %v", c.w, c.h, c.y)
+		}
+	}
+}

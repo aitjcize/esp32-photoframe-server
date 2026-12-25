@@ -460,6 +460,7 @@ export type LayoutSettings = Pick<
   | 'orientation'
   | 'layout'
   | 'display_mode'
+  | 'background_color'
   | 'show_date'
   | 'show_photo_date'
   | 'date_format'
@@ -470,6 +471,17 @@ export type LayoutSettings = Pick<
 
 // The page the server would make the frame's picture from, without the photo.
 export const previewLayout = async (
-  settings: LayoutSettings
+  settings: LayoutSettings,
+  // Base64, for cover to keep its faces in view
+  photo?: string
 ): Promise<{ html: string; width: number; height: number }> =>
-  (await api.post('layout-preview', settings)).data;
+  (await api.post('layout-preview', { ...settings, photo })).data;
+
+// Where cover crops a photo (JPEG in base64) to a shape: the share of
+// what is cut off that is cut off at the left and at the top.
+export const cropPosition = async (
+  photo: string,
+  width: number,
+  height: number
+): Promise<{ x: number; y: number }> =>
+  (await api.post('crop-position', { photo, width, height })).data;

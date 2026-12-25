@@ -39,6 +39,14 @@ func TestLayoutPreview(t *testing.T) {
 	assert.NotContains(t, plain.HTML, `class="overlay"`)
 	assert.NotContains(t, plain.HTML, "21.5")
 
+	// A whole photo has bars, and a blurred copy behind it under a layout
+	fit := map[string]any{"width": 800, "height": 480, "display_mode": "fit", "background_color": "black"}
+	whole := ask(fit)
+	assert.Contains(t, whole.HTML, "background: black;")
+	assert.NotContains(t, whole.HTML, `<img class="photo-blur"`)
+	fit["show_date"] = true
+	assert.Contains(t, ask(fit).HTML, `<img class="photo-blur"`)
+
 	for _, bad := range []map[string]any{
 		{"height": 480},
 		{"width": 800, "height": 1 << 20},

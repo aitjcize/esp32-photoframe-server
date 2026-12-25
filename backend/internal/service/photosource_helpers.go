@@ -20,6 +20,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/faces"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
@@ -352,19 +353,39 @@ func smartCollage(
 	return createHorizontalCollage(img1, img2, screenW, screenH), servedIDs, cursor, nil
 }
 
+// CropToFaces crops a photo to the shape of w × h with its faces in view. It
+// returns the photo itself when a crop around its center will do, which is what
+// the converter makes, and for fit.
+func CropToFaces(photo image.Image, displayMode string, w, h int) image.Image {
+	if displayMode == "fit" {
+		return photo
+	}
+	x, y := faces.Crop(photo, w, h)
+	if x == 0.5 && y == 0.5 {
+		return photo
+	}
+	return imageops.CropCover(photo, w, h, x, y)
+}
+
+// drawSlot crops a photo to its place in a collage, with its faces in view.
+func drawSlot(dst *image.RGBA, slot image.Rectangle, photo image.Image) {
+	x, y := faces.Crop(photo, slot.Dx(), slot.Dy())
+	imageops.DrawCoverAt(dst, slot, photo, x, y)
+}
+
 func createVerticalCollage(img1, img2 image.Image, width, height int) image.Image {
 	slotHeight := height / 2
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	imageops.DrawCover(dst, image.Rect(0, 0, width, slotHeight), img1)
-	imageops.DrawCover(dst, image.Rect(0, slotHeight, width, height), img2)
+	drawSlot(dst, image.Rect(0, 0, width, slotHeight), img1)
+	drawSlot(dst, image.Rect(0, slotHeight, width, height), img2)
 	return dst
 }
 
 func createHorizontalCollage(img1, img2 image.Image, width, height int) image.Image {
 	slotWidth := width / 2
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	imageops.DrawCover(dst, image.Rect(0, 0, slotWidth, height), img1)
-	imageops.DrawCover(dst, image.Rect(slotWidth, 0, width, height), img2)
+	drawSlot(dst, image.Rect(0, 0, slotWidth, height), img1)
+	drawSlot(dst, image.Rect(slotWidth, 0, width, height), img2)
 	return dst
 }
 

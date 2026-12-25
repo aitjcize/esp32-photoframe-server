@@ -666,6 +666,15 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 		}
 	}
 
+	displayMode := device.DisplayMode
+	if pushSettings != nil && pushSettings.ScaleMode != "" {
+		// The device-synced scale mode wins over the legacy column
+		displayMode = pushSettings.ScaleMode
+	}
+	if displayMode == "" {
+		displayMode = "cover"
+	}
+
 	// 5. Render layout (photo + overlay + calendar)
 	needsOverlay := device.ShowDate || device.ShowPhotoDate || device.ShowWeather || device.ShowCalendar
 	var finalImg image.Image
@@ -699,14 +708,6 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 		if layout == "" {
 			layout = model.LayoutPhotoOverlay
 		}
-		displayMode := device.DisplayMode
-		if pushSettings != nil && pushSettings.ScaleMode != "" {
-			// The device-synced scale mode wins over the legacy column
-			displayMode = pushSettings.ScaleMode
-		}
-		if displayMode == "" {
-			displayMode = "cover"
-		}
 
 		var renderErr error
 		finalImg, renderErr = s.renderer.Render(RenderOptions{
@@ -731,14 +732,15 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 			return fmt.Errorf("render failed: %w", renderErr)
 		}
 	} else {
-		finalImg = srcImg
+		finalImg = CropToFaces(srcImg, displayMode, logicalW, logicalH)
 	}
 
 	// 6. Process for E-Paper
 	// Always pass native panel dimensions. The CLI handles orientation
 	// internally (swaps dims, processes, rotates output to native layout).
 	opts := map[string]string{
-		"dimension": fmt.Sprintf("%dx%d", nativeW, nativeH),
+		"dimension":  fmt.Sprintf("%dx%d", nativeW, nativeH),
+		"scale-mode": displayMode,
 	}
 	if orientation != "" {
 		opts["orientation"] = orientation

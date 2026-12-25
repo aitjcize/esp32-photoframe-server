@@ -455,7 +455,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 			return respondError(c, http.StatusInternalServerError, "render failed: "+renderErr.Error())
 		}
 	} else {
-		imgWithOverlay = img
+		imgWithOverlay = service.CropToFaces(img, displayMode, logicalW, logicalH)
 	}
 
 	// 3. Tone Mapping + Thumbnail (CLI)

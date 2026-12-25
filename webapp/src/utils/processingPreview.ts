@@ -106,3 +106,24 @@ export const decodePhoto = async (file: Blob): Promise<HTMLCanvasElement> => {
   bitmap.close();
   return canvas;
 };
+
+// A photo cropped to the shape of width × height at position: the share of
+// what is cut off that is cut off at the left and at the top.
+export const cropTo = (
+  photo: HTMLCanvasElement,
+  { width, height }: { width: number; height: number },
+  position: { x: number; y: number }
+): HTMLCanvasElement => {
+  const scale = Math.min(photo.width / width, photo.height / height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas
+    .getContext('2d')
+    ?.drawImage(
+      photo,
+      Math.round((canvas.width - photo.width) * position.x),
+      Math.round((canvas.height - photo.height) * position.y)
+    );
+  return canvas;
+};

@@ -15,6 +15,8 @@
       :aria-valuenow="Math.round(split)"
       @pointerdown="grab"
       @pointermove="drag"
+      @pointerup="letGo"
+      @pointercancel="letGo"
       @click="slide"
       @keydown="step"
     >
@@ -80,15 +82,17 @@
 
 <script lang="ts">
 import { shallowRef } from 'vue';
-// Kept while the page is open, to try it on another frame too. It never
-// leaves the browser.
+// Kept while the page is open, to try it on another frame too. The server only
+// gets a small copy, to look for faces, and keeps none.
 const ownPhoto = shallowRef<HTMLCanvasElement>();
 </script>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import sample from '../assets/sample.jpg';
+import { cropPosition } from '../api';
 import {
+  cropTo,
   decodePhoto,
   previewSize,
   renderPreview,
@@ -172,14 +176,30 @@ const slide = (event: MouseEvent) => {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
   if (box.width) moveTo(((event.clientX - box.left) / box.width) * 100);
 };
+// The pointer that went down on the picture, until it lets go. A finger may be
+// about to scroll: it moves the slider sideways, or with a tap.
+let held: { id: number; x: number; y: number; slides: boolean } | undefined;
 const grab = (event: PointerEvent) => {
+  // Not a second finger
+  if (event.button !== 0 || event.isPrimary === false) return;
   // Past the edges too
   (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-  // A finger may be about to scroll: it moves this sideways or with a tap
-  if (event.pointerType !== 'touch') slide(event);
+  held = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    slides: event.pointerType !== 'touch',
+  };
+  if (held.slides) slide(event);
 };
 const drag = (event: PointerEvent) => {
-  if (event.buttons & 1) slide(event);
+  if (held?.id !== event.pointerId) return;
+  const aside = Math.abs(event.clientX - held.x);
+  held.slides ||= aside > 6 && aside > Math.abs(event.clientY - held.y);
+  if (held.slides) slide(event);
+};
+const letGo = (event: PointerEvent) => {
+  if (held?.id === event.pointerId) held = undefined;
 };
 const step = (event: KeyboardEvent) => {
   const to = {
@@ -194,7 +214,30 @@ const step = (event: KeyboardEvent) => {
   event.preventDefault();
   moveTo(to);
 };
-const render = () => {
+// The photo as cover crops it: the server finds the faces
+let cropped:
+  | { photo: HTMLCanvasElement; size: string; canvas: HTMLCanvasElement }
+  | undefined;
+const keepFaces = async (from: HTMLCanvasElement, to: Panel) => {
+  const size = previewSize(to);
+  const key = `${size.width}x${size.height}`;
+  if (cropped?.photo === from && cropped.size === key) return cropped.canvas;
+  const small = document.createElement('canvas');
+  const scale = Math.min(1, 640 / Math.max(from.width, from.height));
+  small.width = Math.max(1, Math.round(from.width * scale));
+  small.height = Math.max(1, Math.round(from.height * scale));
+  small.getContext('2d')?.drawImage(from, 0, 0, small.width, small.height);
+  const data = small.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
+  const at = await cropPosition(data, size.width, size.height);
+  // Around the center is what the converter does
+  const canvas = at.x === 0.5 && at.y === 0.5 ? from : cropTo(from, size, at);
+  cropped = { photo: from, size: key, canvas };
+  return canvas;
+};
+
+let rendering = 0;
+const render = async () => {
+  const mine = ++rendering;
   if (!photo.value) {
     // Back from one's own to a sample that did not load
     if (sampleFailed) problem.value = NO_SAMPLE;
@@ -202,7 +245,17 @@ const render = () => {
     return;
   }
   try {
-    draw(renderPreview(photo.value, shownPanel.value, { ...props.settings }));
+    let source = photo.value;
+    // The sample has no faces
+    if (ownPhoto.value && props.settings.scaleMode !== 'fit') {
+      try {
+        source = await keepFaces(source, shownPanel.value);
+      } catch (e) {
+        console.error('Failed to look for faces', e);
+      }
+      if (mine !== rendering) return;
+    }
+    draw(renderPreview(source, shownPanel.value, { ...props.settings }));
     problem.value = '';
   } catch (e) {
     console.error('Failed to make the preview', e);
@@ -215,12 +268,16 @@ let soon: ReturnType<typeof setTimeout> | undefined;
 watch(
   () => [photo.value, shownPanel.value, props.settings],
   () => {
+    rendering++; // One waiting for its faces is of the settings before
     clearTimeout(soon);
     soon = setTimeout(render, 150);
   },
   { deep: true, immediate: true }
 );
-onBeforeUnmount(() => clearTimeout(soon));
+onBeforeUnmount(() => {
+  rendering++;
+  clearTimeout(soon);
+});
 </script>
 
 <style scoped>

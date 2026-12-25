@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/color"
+	"image/draw"
+	_ "image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
@@ -209,4 +212,39 @@ func TestPushToDeviceRendersTheOverlay(t *testing.T) {
 	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 	require.NoError(t, err)
 	assert.Equal(t, image.Rect(0, 0, 160, 96), img.Bounds())
+}
+
+// A photo sent to a frame is cropped to its face, as one it fetches is, unless
+// the frame shows whole photos.
+func TestPushToDeviceKeepsTheFace(t *testing.T) {
+	requireCLI(t)
+	f, err := os.Open("../../pkg/faces/testdata/portrait.jpg")
+	require.NoError(t, err)
+	defer f.Close()
+	face, _, err := image.Decode(f)
+	require.NoError(t, err)
+	photo := image.NewRGBA(image.Rect(0, 0, 400, 1200))
+	draw.Draw(photo, photo.Bounds(), image.NewUniform(color.RGBA{0, 0, 255, 255}), image.Point{}, draw.Src)
+	draw.Draw(photo, image.Rect(0, 0, 400, 400), image.NewUniform(color.RGBA{255, 0, 0, 255}), image.Point{}, draw.Src)
+	draw.Draw(photo, image.Rect(100, 40, 300, 300), face, image.Pt(100, 0), draw.Src)
+	path := filepath.Join(t.TempDir(), "tall.png")
+	out, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(out, photo))
+	require.NoError(t, out.Close())
+
+	for mode, want := range map[string]color.RGBA{
+		"cover": {255, 0, 0, 255}, "": {255, 0, 0, 255}, "fit": {255, 255, 255, 255},
+	} {
+		frame := newPushFrame(t, `{"version":"2.5.0"}`)
+		svc, db := pushService(t, nil)
+		dev := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 160, Height: 96, DisplayMode: mode}
+		require.NoError(t, db.Create(&dev).Error)
+		require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, path))
+		require.Len(t, frame.pushed(), 1)
+		img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
+		require.NoError(t, err)
+		r, g, b, _ := img.At(3, 48).RGBA()
+		assert.Equal(t, want, color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 255}, "mode %q", mode)
+	}
 }

@@ -3580,6 +3580,7 @@ const layoutSettings = computed<LayoutSettings>(() => ({
     deviceConfig.display_orientation || editingDevice.orientation || '',
   layout: editingDevice.layout,
   display_mode: deviceProcessing.scaleMode,
+  background_color: deviceProcessing.backgroundColor,
   show_date: editingDevice.show_date,
   show_photo_date: editingDevice.show_photo_date,
   date_format: editingDevice.date_format,

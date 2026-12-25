@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/faces"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/go-rod/rod"
@@ -39,12 +40,14 @@ var displayProfiles = map[string]DisplayProfile{
 
 // RenderOptions contains all data needed to render a layout.
 type RenderOptions struct {
-	Layout        string // "photo_info", "photo_overlay", "side_panel"
-	DisplayMode   string // "cover" or "fit"
-	Width         int    // Logical pixel width
-	Height        int    // Logical pixel height
-	NativeWidth   int    // Physical panel width (for DPI calc)
-	NativeHeight  int    // Physical panel height (for DPI calc)
+	Layout      string // "photo_info", "photo_overlay", "side_panel"
+	DisplayMode string // "cover" or "fit"
+	// Bars is the color around a photo shown whole, in place of its blurred copy
+	Bars          string
+	Width         int // Logical pixel width
+	Height        int // Logical pixel height
+	NativeWidth   int // Physical panel width (for DPI calc)
+	NativeHeight  int // Physical panel height (for DPI calc)
 	Photo         image.Image
 	ShowDate      bool
 	ShowPhotoDate bool
@@ -222,7 +225,8 @@ func (s *RendererService) Render(opts RenderOptions) (image.Image, error) {
 
 // PreviewHTML is the layout of opts as a page of its own, for a browser to
 // show at opts.Width × opts.Height. It has no photo: each one's address is
-// "data:image/jpeg;base64,", for the browser to put one there.
+// "data:image/jpeg;base64,", for the browser to put one there. opts.Photo only
+// decides where cover crops it.
 func (s *RendererService) PreviewHTML(opts RenderOptions) (string, error) {
 	html, err := s.layoutHTML(opts, "")
 	if err != nil {
@@ -284,6 +288,8 @@ func (s *RendererService) layoutHTML(opts RenderOptions, photoBase64 string) (st
 	data := templateData{
 		Layout:        opts.Layout,
 		DisplayMode:   displayMode,
+		PhotoPosition: photoPosition(opts),
+		Bars:          opts.Bars,
 		Width:         opts.Width,
 		Height:        opts.Height,
 		PhotoBase64:   photoBase64,
@@ -387,6 +393,8 @@ type templateData struct {
 	NextEvent     *gcalendar.Event
 	IsPortrait    bool
 	IsSmall       bool
+	PhotoPosition string  // CSS object-position
+	Bars          string  // CSS color
 	PhotoRatio    float64 // fraction of screen for photo (0.0-1.0)
 }
 
@@ -471,6 +479,32 @@ func calcPhotoRatio(layout string, w, h int) float64 {
 	default:
 		return 1.0 // photo_overlay: full screen
 	}
+}
+
+// photoPosition is where a layout crops the photo, for CSS: with its
+// faces in view, else around the center.
+func photoPosition(opts RenderOptions) string {
+	x, y := 0.5, 0.5
+	if opts.DisplayMode != "fit" && opts.Photo != nil && !opts.Photo.Bounds().Empty() {
+		// The info strip is as large as its text, up to a limit. What is seen
+		// next to the largest one is seen next to any other.
+		w, h := opts.Width, opts.Height
+		smallW, smallH := w, h
+		switch {
+		case opts.Layout != model.LayoutPhotoInfo && opts.Layout != model.LayoutSidePanel:
+		case h > w:
+			smallH = h * 80 / 100
+		default:
+			smallW = int(float64(w) * calcPhotoRatio(opts.Layout, w, h))
+		}
+		if opts.Layout == model.LayoutSidePanel { // Its panel has one size
+			w, h = smallW, smallH
+		}
+		found, size := faces.Detect(opts.Photo), opts.Photo.Bounds()
+		x, _ = faces.CropFor(found, size.Dx(), size.Dy(), smallW, h)
+		_, y = faces.CropFor(found, size.Dx(), size.Dy(), w, smallH)
+	}
+	return fmt.Sprintf("%.2f%% %.2f%%", x*100, y*100)
 }
 
 // dateFormat returns the Go time format string to use for date rendering.
@@ -632,6 +666,7 @@ const layoutTemplate = `<!DOCTYPE html>
   .photo-area {
     position: relative;
     overflow: hidden;
+    {{if .Bars}}background: {{.Bars}};{{end}}
     z-index: 0; /* Create stacking context so child z-indices don't bleed into parent */
   }
 
@@ -639,6 +674,7 @@ const layoutTemplate = `<!DOCTYPE html>
     width: 100%;
     height: 100%;
     object-fit: {{if eq .DisplayMode "fit"}}contain{{else}}cover{{end}};
+    object-position: {{.PhotoPosition}};
     display: block;
     position: relative;
     z-index: 1;
@@ -899,7 +935,7 @@ const layoutTemplate = `<!DOCTYPE html>
 <!-- LAYOUT 1: Photo + Info Strip -->
 <div class="layout-photo_info {{if .IsPortrait}}portrait{{else}}landscape{{end}}">
   <div class="photo-area">
-    {{if eq .DisplayMode "fit"}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
+    {{if and (eq .DisplayMode "fit") (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
     <img class="photo" src="data:image/jpeg;base64,{{.PhotoBase64}}">
   </div>
   <div class="info-panel">
@@ -939,7 +975,7 @@ const layoutTemplate = `<!DOCTYPE html>
 <!-- LAYOUT 2: Full Photo + Bottom Overlay -->
 <div class="layout-photo_overlay">
   <div class="photo-area">
-    {{if eq .DisplayMode "fit"}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
+    {{if and (eq .DisplayMode "fit") (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
     <img class="photo" src="data:image/jpeg;base64,{{.PhotoBase64}}">
   </div>
   {{if or .ShowDate .ShowPhotoDate .ShowWeather .ShowCalendar}}
@@ -978,7 +1014,7 @@ const layoutTemplate = `<!DOCTYPE html>
 <!-- LAYOUT 3: Side Panel -->
 <div class="layout-side_panel {{if .IsPortrait}}portrait{{else}}landscape{{end}}">
   <div class="photo-area">
-    {{if eq .DisplayMode "fit"}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
+    {{if and (eq .DisplayMode "fit") (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
     <img class="photo" src="data:image/jpeg;base64,{{.PhotoBase64}}">
   </div>
   <div class="info-panel">
@@ -1016,7 +1052,7 @@ const layoutTemplate = `<!DOCTYPE html>
 <!-- Default: same as photo_overlay -->
 <div class="layout-photo_overlay">
   <div class="photo-area">
-    {{if eq .DisplayMode "fit"}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
+    {{if and (eq .DisplayMode "fit") (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.PhotoBase64}}">{{end}}
     <img class="photo" src="data:image/jpeg;base64,{{.PhotoBase64}}">
   </div>
   {{if or .ShowDate .ShowPhotoDate .ShowWeather .ShowCalendar}}
