@@ -652,7 +652,7 @@
     <v-dialog
       v-model="showEditDeviceDialog"
       max-width="1100px"
-      :height="isAddingDevice || smAndDown ? undefined : 'min(80vh, 540px)'"
+      :height="editDialogHeight"
       :fullscreen="smAndDown"
       scrollable
     >
@@ -1688,6 +1688,11 @@
 
             <!-- Processing Tab (matches device webapp ProcessingControls) -->
             <v-tabs-window-item value="processing">
+              <ProcessingPreview
+                class="processing-preview"
+                :panel="previewPanel"
+                :settings="deviceProcessing"
+              />
               <v-row class="mt-1">
                 <v-col cols="12">
                   <v-card variant="outlined" class="mb-2">
@@ -1717,7 +1722,7 @@
               </v-row>
               <!-- Layout first, matching the device web app -->
               <v-row>
-                <v-col cols="12" md="4">
+                <v-col cols="12" md="6">
                   <v-select
                     v-model="deviceProcessing.scaleMode"
                     :items="[
@@ -1738,7 +1743,7 @@
                 <v-col
                   v-if="deviceProcessing.scaleMode === 'fit'"
                   cols="12"
-                  md="4"
+                  md="6"
                 >
                   <v-select
                     v-model="deviceProcessing.backgroundColor"
@@ -1753,7 +1758,7 @@
                 </v-col>
               </v-row>
               <v-row v-if="!dithersOnDevice">
-                <v-col cols="12" md="4">
+                <v-col cols="12" md="6">
                   <v-select
                     v-model="deviceProcessing.ditherAlgorithm"
                     :items="ditherOptions"
@@ -1764,7 +1769,7 @@
                     density="compact"
                   />
                 </v-col>
-                <v-col cols="12" md="4">
+                <v-col cols="12" md="6">
                   <v-select
                     v-model="deviceProcessing.colorMethod"
                     :items="[
@@ -1779,7 +1784,7 @@
               </v-row>
 
               <v-row>
-                <v-col cols="12" md="4">
+                <v-col cols="12" md="6">
                   <v-slider
                     v-model="deviceProcessing.exposure"
                     :min="0.5"
@@ -1797,7 +1802,7 @@
                     </template>
                   </v-slider>
                 </v-col>
-                <v-col v-if="!isGrayscale" cols="12" md="4">
+                <v-col v-if="!isGrayscale" cols="12" md="6">
                   <v-slider
                     v-model="deviceProcessing.saturation"
                     :min="0.5"
@@ -1815,7 +1820,7 @@
                     </template>
                   </v-slider>
                 </v-col>
-                <v-col v-if="!dithersOnDevice" cols="12" md="4">
+                <v-col v-if="!dithersOnDevice" cols="12" md="6">
                   <v-checkbox
                     v-model="deviceProcessing.compressDynamicRange"
                     label="Compress Dynamic Range"
@@ -1828,7 +1833,7 @@
               </v-row>
 
               <v-row>
-                <v-col cols="12" md="4">
+                <v-col cols="12" md="6">
                   <v-select
                     v-model="deviceProcessing.toneMode"
                     :items="[
@@ -1843,7 +1848,7 @@
                 <v-col
                   v-if="deviceProcessing.toneMode !== 'scurve'"
                   cols="12"
-                  md="4"
+                  md="6"
                 >
                   <v-slider
                     v-model="deviceProcessing.contrast"
@@ -2264,6 +2269,8 @@ import RotationSchedule from './RotationSchedule.vue';
 import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import AiFields from './AiFields.vue';
+import ProcessingPreview from './ProcessingPreview.vue';
+import type { Panel } from '../utils/processingPreview';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {
   fetchesFromServer,
@@ -2978,6 +2985,13 @@ const showsReleaseChannel = computed(
     !deviceHostMoved.value
 );
 const deviceDialogTab = ref('general');
+// Taller for the preview above the processing settings
+const editDialogHeight = computed(() => {
+  if (isAddingDevice.value || smAndDown.value) return undefined;
+  return deviceDialogTab.value === 'processing'
+    ? 'min(92vh, 860px)'
+    : 'min(80vh, 540px)';
+});
 
 // Grayscale devices ("gc16", "gc4" for a 4-gray panel, or "bw" for black and
 // white) hide the color-only controls — the 6-color palette calibration and
@@ -3145,6 +3159,16 @@ const deviceProcessing = reactive({
   scaleMode: 'cover',
   backgroundColor: 'white',
 });
+
+// What its preview is made for; read once the palette below is there
+const previewPanel = computed<Panel>(() => ({
+  displayType: editingDevice.display_type,
+  width: editingDevice.width,
+  height: editingDevice.height,
+  orientation: deviceConfig.display_orientation || editingDevice.orientation,
+  colors: devicePalette,
+  grays: grayscaleCal,
+}));
 
 // Processing presets from epaper-image-convert library
 import {
@@ -4736,6 +4760,15 @@ const getImageUrl = (source?: string) =>
 .wrap-toggle :deep(.v-btn) {
   height: 48px !important;
 }
+/* The preview stays in sight while the controls scroll */
+.processing-preview {
+  position: sticky;
+  /* Up to the edge, over the padding of what scrolls */
+  top: -16px;
+  z-index: 1;
+  padding-block: 16px 8px;
+  background: rgb(var(--v-theme-surface));
+}
 /* One label width, so the processing sliders' tracks line up */
 .proc-slider :deep(.v-input__prepend) {
   min-width: 84px;
@@ -4743,5 +4776,12 @@ const getImageUrl = (source?: string) =>
 .color-swatch {
   height: 60px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+}
+</style>
+
+<style>
+/* Its overflow: hidden would keep the preview from sticking */
+.v-window:has(.processing-preview) {
+  overflow: clip;
 }
 </style>

@@ -255,9 +255,15 @@ test('the frame dialog stays compact across tabs and fits shorter windows', asyn
   await card.getByRole('tab', { name: 'Auto Rotate' }).click();
   await card.getByLabel('Enable Auto-Rotate').check();
   await expect.poll(height).toBe(540);
+  // The preview above the processing settings needs more
+  await card.getByRole('tab', { name: 'Processing' }).click();
+  await expect.poll(height).toBe(860);
+  await card.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await expect.poll(height).toBe(540);
   await app.setViewportSize({ width: 1280, height: 600 });
   await expect.poll(height).toBe(480);
   await card.getByRole('tab', { name: 'Processing' }).click();
+  await expect.poll(height).toBe(550);
   const body = card.locator(':scope > .v-card-text');
   await expect
     .poll(() => body.evaluate((el) => el.scrollHeight > el.clientHeight))
@@ -270,6 +276,88 @@ test('the frame dialog stays compact across tabs and fits shorter windows', asyn
   const tab = card.getByRole('tab', { name: 'Auto Rotate' });
   const bar = (await card.locator('.v-tabs').boundingBox())!;
   expect(bar.height).toBeGreaterThanOrEqual((await tab.boundingBox())!.height);
+});
+
+test('the processing settings are previewed on a photo', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Processing' }).click();
+  const preview = d.getByRole('region', { name: 'Preview' });
+  const picture = preview.locator('canvas').last();
+  const slider = preview.getByRole('slider');
+  // Its size, how many colors it has and how bright it is
+  const look = () =>
+    picture.evaluate((el) => {
+      const { width, height } = el as HTMLCanvasElement;
+      const { data } = (el as HTMLCanvasElement)
+        .getContext('2d')!
+        .getImageData(0, 0, width, height);
+      const colors = new Set<number>();
+      let light = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+        light += data[i] + data[i + 1] + data[i + 2];
+      }
+      return { width, height, colors: colors.size, light: light / data.length };
+    });
+  await expect(picture).toBeVisible();
+  const sample = await look();
+  expect(sample).toMatchObject({ width: 800, height: 480 });
+  expect(sample.colors).toBeLessThanOrEqual(6);
+
+  // Dragged halfway, the left half shows the original
+  const box = (await slider.boundingBox())!;
+  await app.mouse.move(box.x + 5, box.y + 20);
+  await app.mouse.down();
+  await app.mouse.move(box.x + box.width / 2, box.y + 20);
+  await app.mouse.up();
+  await app.mouse.move(box.x + box.width, box.y + 20);
+  await expect(slider).toHaveAttribute('aria-valuenow', '50');
+
+  if (process.env.SHOTS) {
+    await app.screenshot({ path: `${process.env.SHOTS}/usual.png` });
+  }
+  await slider.press('Home');
+  await expect(slider).toHaveAttribute('aria-valuenow', '0');
+  // The slider goes to its lowest value
+  await d
+    .locator('.proc-slider', { hasText: 'Exposure' })
+    .getByRole('slider')
+    .press('Home');
+  await expect
+    .poll(async () => (await look()).light)
+    .toBeLessThan(sample.light - 5);
+
+  const dark = await look();
+  await preview
+    .getByLabel('Photo to preview')
+    .setInputFiles('e2e/fixtures/photo.jpg');
+  await expect.poll(async () => (await look()).light).not.toBe(dark.light);
+  expect((await look()).colors).toBeLessThanOrEqual(6);
+  await preview.getByRole('button', { name: 'Sample' }).click();
+  await expect.poll(async () => (await look()).light).toBe(dark.light);
+
+  // In sight at the end of the settings too, also on a phone
+  for (const width of [1280, 390]) {
+    await app.setViewportSize({ width, height: 700 });
+    await d
+      .locator('.v-card-text')
+      .first()
+      .evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(picture).toBeInViewport({ ratio: 1 });
+    if (process.env.SHOTS) {
+      await app.screenshot({ path: `${process.env.SHOTS}/end_${width}.png` });
+      await d
+        .locator('.v-card-text')
+        .first()
+        .evaluate((el) => (el.scrollTop = 0));
+      await app.screenshot({ path: `${process.env.SHOTS}/top_${width}.png` });
+    }
+  }
 });
 
 test('palette calibration of a color frame is stored for the frame', async ({
