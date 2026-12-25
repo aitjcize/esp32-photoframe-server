@@ -145,6 +145,9 @@ type Device struct {
 	// The same ID for clients that match this frame to one they know. Empty
 	// until the frame has told it.
 	FrameID string `json:"frame_id" gorm:"-"`
+	// When the picture at /api/devices/:id/picture was sent to the frame;
+	// filled by ListDevices, left out when there is none.
+	PictureAt *time.Time `json:"picture_at,omitempty" gorm:"-"`
 
 	// Kept outside synced settings. The dashboard only needs to know whether to offer Wake.
 	BTWakeMAC   string `gorm:"column:bt_wake_mac;default:''" json:"-"`

@@ -103,16 +103,17 @@ func newTestApp(t *testing.T) *testApp {
 	// No Bluetooth, and no waiting for frames that aren't there
 	waker := service.NewFrameWaker(func(context.Context, string, string) error { return btwake.ErrUnavailable })
 	waker.ProbeLimit, waker.OnlineLimit = 50*time.Millisecond, 2*time.Second
+	pictures := service.NewFramePictures(dataDir)
 	devices := service.NewDeviceService(service.DeviceServiceDeps{
 		DB: database, Settings: settings, Processor: processor, Renderer: renderer,
-		Weather: weatherClient, Connections: conns, Waker: waker,
+		Weather: weatherClient, Connections: conns, Waker: waker, Pictures: pictures,
 	})
 	telegram := service.NewTelegramService(database, dataDir, settings, devices)
 
 	images := NewImageHandler(ImageHandlerDeps{
 		Settings: settings, Renderer: renderer, Processor: processor,
 		Connections: conns, Sources: sources, Weather: weatherClient,
-		Auth: auth, Waker: waker, DB: database, DataDir: dataDir,
+		Auth: auth, Waker: waker, DB: database, DataDir: dataDir, Pictures: pictures,
 	})
 	deviceHandler := NewDeviceHandler(devices, conns, database)
 	e := echo.New()

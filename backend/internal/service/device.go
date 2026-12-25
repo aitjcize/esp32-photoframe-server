@@ -30,6 +30,8 @@ type DeviceServiceDeps struct {
 	Connections *ConnectionManager
 	// Waker wakes a sleeping frame before a push.
 	Waker *FrameWaker
+	// Pictures keeps what was last sent to each frame.
+	Pictures *FramePictures
 }
 
 type DeviceService struct {
@@ -40,6 +42,7 @@ type DeviceService struct {
 	weather     *weather.Client
 	connections *ConnectionManager
 	waker       *FrameWaker
+	pictures    *FramePictures
 }
 
 func NewDeviceService(deps DeviceServiceDeps) *DeviceService {
@@ -51,6 +54,7 @@ func NewDeviceService(deps DeviceServiceDeps) *DeviceService {
 		weather:     deps.Weather,
 		connections: deps.Connections,
 		waker:       deps.Waker,
+		pictures:    deps.Pictures,
 	}
 }
 
@@ -75,6 +79,7 @@ func (s *DeviceService) ListDevices() ([]model.Device, error) {
 		return nil, err
 	}
 	for i := range devices {
+		devices[i].PictureAt = s.pictures.SentAt(devices[i].ID)
 		devices[i].ScheduleBindings = bindings[devices[i].ID]
 		if devices[i].ScheduleBindings == nil {
 			devices[i].ScheduleBindings = []model.DeviceScheduleBinding{}
@@ -513,13 +518,32 @@ func (s *DeviceService) DeleteDevice(id uint) error {
 	// soft-delete, so this is a real DELETE and the cascade fires. Only api_keys
 	// needs explicit handling: its device_id has no FK and tokens are unbound,
 	// not deleted, so a token survives the device it pointed at.
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	removed := false
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Model(&model.APIKey{}).
 			Where("device_id = ?", id).Update("device_id", nil).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&model.Device{}, id).Error
-	})
+		res := tx.Delete(&model.Device{}, id)
+		removed = res.RowsAffected > 0
+		return res.Error
+	}); err != nil {
+		return err
+	}
+	// Only then: a frame yet to come may get this number
+	if removed {
+		s.pictures.Forget(id)
+	}
+	return nil
+}
+
+// PicturePath is where the picture last sent to a frame is kept, "" when
+// there is none.
+func (s *DeviceService) PicturePath(id uint) string {
+	if s.pictures.SentAt(id) == nil {
+		return ""
+	}
+	return s.pictures.Path(id)
 }
 
 // --- Push Logic ---
@@ -773,6 +797,7 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 	if err := pfClient.PushImage(processedData, thumbData); err != nil {
 		return fmt.Errorf("failed to push to device: %w", err)
 	}
+	s.pictures.Keep(device.ID, thumbData)
 
 	return nil
 }

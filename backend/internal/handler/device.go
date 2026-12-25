@@ -515,6 +515,22 @@ func (h *DeviceHandler) DeleteDevice(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// GetDevicePicture serves a small JPEG of the picture last sent to a frame,
+// which its picture_at dates.
+// GET /api/devices/:id/picture
+func (h *DeviceHandler) GetDevicePicture(c echo.Context) error {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	path := h.deviceService.PicturePath(uint(id))
+	if path == "" {
+		return respondError(c, http.StatusNotFound, "no picture was sent to this frame yet")
+	}
+	c.Response().Header().Set("Cache-Control", "private, no-cache")
+	return c.File(path)
+}
+
 // POST /api/devices/:id/wake uses only the cached target. No HTTP to a sleeping frame.
 func (h *DeviceHandler) WakeDevice(c echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)

@@ -50,6 +50,8 @@ type ImageHandlerDeps struct {
 	Waker   *service.FrameWaker
 	DB      *gorm.DB
 	DataDir string
+	// Pictures keeps what was last sent to each frame.
+	Pictures *service.FramePictures
 }
 
 type ImageHandler struct {
@@ -72,6 +74,7 @@ type ImageHandler struct {
 	waker       *service.FrameWaker
 	db          *gorm.DB
 	dataDir     string
+	pictures    *service.FramePictures
 }
 
 func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
@@ -86,6 +89,7 @@ func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
 		waker:       deps.Waker,
 		db:          deps.DB,
 		dataDir:     deps.DataDir,
+		pictures:    deps.Pictures,
 	}
 }
 
@@ -382,6 +386,9 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 			return respondError(c, http.StatusInternalServerError, "png encode: "+err.Error())
 		}
 		body := buf.Bytes()
+		if deviceFound {
+			h.pictures.KeepImage(device.ID, img)
+		}
 
 		h.applyConfigSync(c, &device, deviceFound)
 
@@ -512,6 +519,9 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	// 4. Cache Thumbnail & Set Headers
 	if thumbBytes != nil {
+		if deviceFound {
+			h.pictures.Keep(device.ID, thumbBytes)
+		}
 		thumbID := fmt.Sprintf("%d", time.Now().UnixNano())
 		thumbPath := filepath.Join(h.dataDir, fmt.Sprintf("thumb_%s.jpg", thumbID))
 

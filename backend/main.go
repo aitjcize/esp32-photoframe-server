@@ -156,6 +156,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	waker := service.NewFrameWaker(btwake.Waker(settingsService.HomeAssistant, btwake.Wake))
 
 	// Initialize Device Service
+	framePictures := service.NewFramePictures(dataDir)
 	deviceService := service.NewDeviceService(service.DeviceServiceDeps{
 		DB:          database,
 		Settings:    settingsService,
@@ -164,6 +165,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Weather:     weatherClient,
 		Connections: connections,
 		Waker:       waker,
+		Pictures:    framePictures,
 	})
 	deviceHandler := handler.NewDeviceHandler(deviceService, connections, database)
 
@@ -197,6 +199,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Waker:       waker,
 		DB:          database,
 		DataDir:     dataDir,
+		Pictures:    framePictures,
 	})
 	ah := handler.NewAuthHandler(authService, settingsService)
 
