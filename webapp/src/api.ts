@@ -104,8 +104,6 @@ export interface Device {
   battery_reported_at?: string;
   // When the picture at devices/:id/picture was sent; absent without one
   picture_at?: string;
-  // The photo its rotation was given last; missing until there is one.
-  last_photo_id?: number;
   firmware_version?: string;
   show_calendar?: boolean;
   calendar_id?: string;

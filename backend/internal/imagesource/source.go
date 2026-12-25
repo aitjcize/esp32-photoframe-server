@@ -56,6 +56,9 @@ type Response struct {
 	// pixels (palette-direct generators, image-processing demos, …).
 	SkipPostProcessing bool
 
+	// First is a collage's first photo by itself. Nil for anything else.
+	First image.Image
+
 	// ImageIDs are the model.Image IDs that contributed to this frame, used
 	// by the handler to write device-history rows. Empty for synthetic
 	// sources that don't store images in the DB.
@@ -71,6 +74,14 @@ type Response struct {
 	// PhotoDateLocal: PhotoTakenAt is a local wall-clock time, not converted
 	// to the frame's timezone.
 	PhotoDateLocal bool
+}
+
+// OnePhoto is the picture, or of a collage its first photo.
+func (r *Response) OnePhoto() image.Image {
+	if r.First != nil {
+		return r.First
+	}
+	return r.Image
 }
 
 // Source is the plugin interface every image source implements. Each Source

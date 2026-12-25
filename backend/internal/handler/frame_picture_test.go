@@ -29,6 +29,25 @@ func (a *testApp) pictureAt(d model.Device) *time.Time {
 	return nil
 }
 
+// photo is the photo a frame's picture was made from, and whether the device
+// list says there is one.
+func (a *testApp) photo(d model.Device) (size [2]int, listed bool) {
+	a.t.Helper()
+	for _, got := range decodeJSON[[]model.Device](a.t, a.admin(http.MethodGet, "/api/devices", nil)) {
+		listed = listed || got.ID == d.ID && got.PhotoAt != nil
+	}
+	rec := a.admin(http.MethodGet, photoPath(d), nil)
+	if rec.Code == http.StatusNotFound {
+		return size, listed
+	}
+	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
+	require.NoError(a.t, err)
+	return [2]int{cfg.Width, cfg.Height}, listed
+}
+
+func photoPath(d model.Device) string { return fmt.Sprintf("/api/devices/%d/photo", d.ID) }
+
 func picturePath(d model.Device) string { return fmt.Sprintf("/api/devices/%d/picture", d.ID) }
 
 func (a *testApp) picture(d model.Device) image.Config {
@@ -62,6 +81,8 @@ func TestServedPictureIsKeptForTheFrame(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, picturePath(d), nil, "").Code)
 	assert.Equal(t, http.StatusForbidden, a.request(http.MethodGet, picturePath(d), nil, tok).Code)
 	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/devices/x/picture", nil).Code)
+	assert.Equal(t, http.StatusForbidden, a.request(http.MethodGet, photoPath(d), nil, tok).Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/devices/x/photo", nil).Code)
 
 	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil).Code)
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, picturePath(d), nil).Code)
@@ -93,4 +114,33 @@ func TestConvertedAndPushedPicturesAreKept(t *testing.T) {
 	rec := a.admin(http.MethodGet, picturePath(pushed), nil)
 	assert.Equal(t, frame.thumbs[0], rec.Body.Bytes(), "as the frame was sent it")
 	assert.Nil(t, a.pictureAt(off), "it never got the picture")
+}
+
+// Settings are previewed on the photo the frame shows now, whole, however it
+// got there.
+func TestThePhotoOfAPictureIsKept(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	fetched, sent := a.uploadPhoto(160, 90), a.uploadPhoto(1600, 800)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)
+	d, tok := a.device(model.Device{Source: model.SourceGallery, Host: hostOf(frame.srv), Width: 64, Height: 40})
+	size, listed := a.photo(d)
+	assert.Zero(t, size)
+	assert.False(t, listed)
+
+	// Not one its rotation would pick
+	require.NoError(t, a.db.Model(&model.Image{}).Where("id = ?", sent).Update("source", model.SourcePexels).Error)
+	require.Equal(t, http.StatusOK, a.request(http.MethodGet, "/image", nil, tok).Code)
+	size, listed = a.photo(d)
+	assert.Equal(t, [2]int{160, 90}, size, "photo %d", fetched)
+	assert.True(t, listed)
+
+	require.Equal(t, http.StatusOK,
+		a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": sent}).Code)
+	size, _ = a.photo(d)
+	assert.Equal(t, [2]int{1280, 640}, size)
+
+	require.Equal(t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("/api/devices/%d", d.ID), nil).Code)
+	size, _ = a.photo(d)
+	assert.Zero(t, size)
 }

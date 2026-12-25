@@ -29,8 +29,7 @@ import { useAuthStore } from '../stores/auth';
 const props = defineProps<{
   settings: LayoutSettings;
   collage: boolean;
-  // Of the server's photos
-  photo?: number;
+  frame: number;
 }>();
 
 const box = ref<HTMLElement>();
@@ -53,13 +52,12 @@ const load = (url: string) =>
     image.onerror = () => resolve(undefined);
     image.src = url;
   });
-// The frame's, or the sample until it has one
+// The one the frame shows, or the sample until it was sent one. Asked for each
+// time: the page's list of frames can be older than the picture.
 const loadPhoto = async () => {
   const token = encodeURIComponent(useAuthStore().token || '');
-  const own =
-    props.photo &&
-    `${api.defaults.baseURL}/gallery/thumbnail/${props.photo}?size=large&token=${token}`;
-  return (own && (await load(own))) || load(sample);
+  const own = `${api.defaults.baseURL}/devices/${props.frame}/photo?at=${Date.now()}&token=${token}`;
+  return (await load(own)) || load(sample);
 };
 let photo: Promise<HTMLImageElement | undefined> | undefined;
 
@@ -102,7 +100,9 @@ const update = async () => {
   if (late) return;
   const mine = ++asked;
   try {
-    const drawn = draw(await (photo ??= loadPhoto()));
+    const loaded = await (photo ??= loadPhoto());
+    if (mine !== asked) return;
+    const drawn = draw(loaded);
     const cover = props.settings.display_mode !== 'fit';
     const made = await previewLayout(props.settings, cover ? drawn : undefined);
     if (mine !== asked) return;
@@ -118,9 +118,12 @@ const update = async () => {
 };
 let soon: ReturnType<typeof setTimeout> | undefined;
 watch(
-  () => [props.settings, props.collage, props.photo],
+  () => [props.settings, props.collage, props.frame],
   (now, before) => {
-    if (now[2] !== before?.[2]) photo = undefined;
+    if (now[2] !== before?.[2]) {
+      photo = undefined;
+      asked++;
+    }
     clearTimeout(soon);
     soon = setTimeout(update, 100);
   },
@@ -137,6 +140,7 @@ onMounted(() => {
   if (box.value) resized.observe(box.value);
 });
 onBeforeUnmount(() => {
+  asked++;
   clearTimeout(soon);
   resized.disconnect();
 });

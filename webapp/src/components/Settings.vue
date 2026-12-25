@@ -1440,7 +1440,7 @@
                 <LayoutPreview
                   :settings="layoutSettings"
                   :collage="!!editingDevice.enable_collage"
-                  :photo="editingDevice.last_photo_id"
+                  :frame="editingDevice.id"
                 ></LayoutPreview>
               </div>
               <div class="ml-sm-10">
@@ -3741,8 +3741,7 @@ const openAddDeviceDialog = () => {
 };
 
 const editDevice = async (device: Device) => {
-  // Left out for a frame without one, and not the last frame's then
-  Object.assign(editingDevice, { last_photo_id: undefined }, device);
+  Object.assign(editingDevice, device);
   deviceAddresses.value = (device.image_urls || []).join('\n');
   editingDeviceSavedHost.value = device.host || '';
   if (!editingDevice.background_color) {

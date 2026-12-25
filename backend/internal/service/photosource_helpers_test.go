@@ -245,6 +245,10 @@ func TestSmartCollage_RetriesFailedSlot(t *testing.T) {
 		resp, err := RunDBPhotoFlow(req, db, dbPicker(db), failingLoader(map[string]bool{"bad": true}, &loaded))
 		assert.NoError(t, err)
 		assert.ElementsMatch(t, []uint{p1.ID, p2.ID}, resp.ImageIDs)
+		// One of them, not the two together
+		one := resp.OnePhoto().Bounds()
+		assert.Greater(t, one.Dy(), one.Dx())
+		assert.Equal(t, 800, resp.Image.Bounds().Dx())
 	}
 }
 

@@ -78,13 +78,9 @@ func (s *DeviceService) ListDevices() ([]model.Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	last, err := lastPhotos(s.db)
-	if err != nil {
-		log.Printf("Last photo of each frame: %v", err) // Only for a preview
-	}
 	for i := range devices {
 		devices[i].PictureAt = s.pictures.SentAt(devices[i].ID)
-		devices[i].LastPhotoID = last[devices[i].ID]
+		devices[i].PhotoAt = s.pictures.PhotoAt(devices[i].ID)
 		devices[i].ScheduleBindings = bindings[devices[i].ID]
 		if devices[i].ScheduleBindings == nil {
 			devices[i].ScheduleBindings = []model.DeviceScheduleBinding{}
@@ -551,6 +547,14 @@ func (s *DeviceService) PicturePath(id uint) string {
 	return s.pictures.Path(id)
 }
 
+// PhotoPath is the same for the photo it was made from.
+func (s *DeviceService) PhotoPath(id uint) string {
+	if s.pictures.PhotoAt(id) == nil {
+		return ""
+	}
+	return s.pictures.PhotoPath(id)
+}
+
 // --- Push Logic ---
 
 // PhotoTaken is when a photo was taken, for a frame that shows it.
@@ -648,6 +652,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	if err != nil {
 		return fmt.Errorf("failed to decode image: %w", err)
 	}
+	smallPhoto := SmallPhoto(srcImg)
 
 	// 4. Apply device orientation to logical dimensions (for overlay rendering)
 	orientation := device.Orientation
@@ -813,7 +818,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	if err := pfClient.PushImage(processedData, thumbData); err != nil {
 		return fmt.Errorf("failed to push to device: %w", err)
 	}
-	s.pictures.Keep(device.ID, thumbData)
+	s.pictures.Keep(device.ID, thumbData, smallPhoto)
 
 	return nil
 }

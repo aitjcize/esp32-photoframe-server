@@ -876,6 +876,41 @@ test('the picture style is previewed as the server lays it out', async ({
   }
 });
 
+test('the picture style is previewed on a photo sent since the page was opened', async ({
+  app,
+  frame,
+}) => {
+  const f = await frame({ name: 'Hall' });
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  const shown: string[] = [];
+  app.on('request', (request) => {
+    if (request.url().endsWith('/api/layout-preview')) {
+      shown.push(request.postDataJSON().photo);
+    }
+  });
+  let sent = false;
+  await app.route('**/api/devices/*/photo?*', async (route) => {
+    await route.fulfill(
+      sent
+        ? { path: 'e2e/fixtures/photo.jpg', contentType: 'image/jpeg' }
+        : { status: 404 }
+    );
+  });
+  const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await expect(preview.locator('img.photo')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(d).toBeHidden();
+
+  sent = true;
+  await frameTile(app, 'Hall').click();
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await expect(preview.locator('img.photo')).toBeVisible();
+  expect(shown).toHaveLength(2);
+  expect(shown[1]).not.toBe(shown[0]);
+});
+
 test('cover keeps the face of a photo in view', async ({ app, frame }) => {
   const f = await frame({ name: 'Hall' });
   await addFrame(app, f.host);

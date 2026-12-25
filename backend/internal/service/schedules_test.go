@@ -501,27 +501,3 @@ func TestScheduleHasItsOwnAddresses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dev.ImageURLs, urls(morning), "cleared: the frame's again")
 }
-
-func TestLastPhotosAreOfEachFrame(t *testing.T) {
-	db := setupRotationDB(t)
-	first, second, newest := model.Image{Source: model.SourceGallery}, model.Image{Source: model.SourceGallery}, model.Image{Source: model.SourceGallery}
-	for _, img := range []*model.Image{&first, &second, &newest} {
-		require.NoError(t, db.Create(img).Error)
-	}
-	hall, study, spare := model.Device{Name: "hall", Host: "hall"}, model.Device{Name: "study", Host: "study"}, model.Device{Name: "spare", Host: "spare"}
-	for _, d := range []*model.Device{&hall, &study, &spare} {
-		require.NoError(t, db.Create(d).Error)
-	}
-	require.NoError(t, RecordServed(db, hall.ID, "", []uint{first.ID}))
-	require.NoError(t, RecordServed(db, hall.ID, "", []uint{second.ID}))
-	require.NoError(t, RecordServed(db, study.ID, "", []uint{first.ID}))
-	last := func() map[uint]uint {
-		got, err := lastPhotos(db)
-		require.NoError(t, err)
-		return got
-	}
-	assert.Equal(t, map[uint]uint{hall.ID: second.ID, study.ID: first.ID}, last())
-	// A deleted one can't be shown
-	require.NoError(t, db.Delete(&second).Error)
-	assert.Equal(t, map[uint]uint{hall.ID: first.ID, study.ID: first.ID}, last())
-}

@@ -70,6 +70,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.POST("/devices/:id/frame-password", r.Devices.ChangeFramePassword)
 	protectedApi.DELETE("/devices/:id", r.Devices.DeleteDevice)
 	protectedApi.GET("/devices/:id/picture", r.Devices.GetDevicePicture)
+	protectedApi.GET("/devices/:id/photo", r.Devices.GetDevicePhoto)
 	protectedApi.POST("/devices/:id/push", r.Devices.PushToDevice)
 	protectedApi.POST("/devices/:id/wake", r.Devices.WakeDevice)
 	protectedApi.POST("/devices/:id/refresh", r.Devices.RefreshDevice)

@@ -365,6 +365,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to fetch photo: "+err.Error())
 	}
 	img = sourceResp.Image
+	var smallPhoto []byte
+	if deviceFound {
+		smallPhoto = service.SmallPhoto(sourceResp.OnePhoto())
+	}
+	sourceResp.First = nil // Not needed in full any more
 	servedImageIDs := sourceResp.ImageIDs
 	photoDateLocal := false
 	if sourceResp.PhotoTakenAt != nil {
@@ -387,7 +392,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 		body := buf.Bytes()
 		if deviceFound {
-			h.pictures.KeepImage(device.ID, img)
+			h.pictures.Keep(device.ID, service.SmallPicture(img), smallPhoto)
 		}
 
 		h.applyConfigSync(c, &device, deviceFound)
@@ -520,7 +525,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// 4. Cache Thumbnail & Set Headers
 	if thumbBytes != nil {
 		if deviceFound {
-			h.pictures.Keep(device.ID, thumbBytes)
+			h.pictures.Keep(device.ID, thumbBytes, smallPhoto)
 		}
 		thumbID := fmt.Sprintf("%d", time.Now().UnixNano())
 		thumbPath := filepath.Join(h.dataDir, fmt.Sprintf("thumb_%s.jpg", thumbID))

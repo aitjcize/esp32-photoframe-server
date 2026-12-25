@@ -538,7 +538,21 @@ func (h *DeviceHandler) GetDevicePicture(c echo.Context) error {
 	if err != nil || id == 0 {
 		return respondError(c, http.StatusBadRequest, "invalid device id")
 	}
-	path := h.deviceService.PicturePath(uint(id))
+	return serveSent(c, h.deviceService.PicturePath(uint(id)))
+}
+
+// GetDevicePhoto serves the photo that picture was made from, without the
+// frame's date, weather and events, which its photo_at dates.
+// GET /api/devices/:id/photo
+func (h *DeviceHandler) GetDevicePhoto(c echo.Context) error {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil || id == 0 {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	return serveSent(c, h.deviceService.PhotoPath(uint(id)))
+}
+
+func serveSent(c echo.Context, path string) error {
 	if path == "" {
 		return respondError(c, http.StatusNotFound, "no picture was sent to this frame yet")
 	}

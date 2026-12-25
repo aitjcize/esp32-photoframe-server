@@ -57,14 +57,14 @@ func RunDBPhotoFlow(
 	pick PhotoPicker,
 	load PhotoLoader,
 ) (*imagesource.Response, error) {
-	var img image.Image
+	var img, first image.Image
 	var ids []uint
 	var cursor uint
 	var err error
 
 	rot := newRotation(db, req.Device, req.Source)
 	if req.Device != nil && req.Device.EnableCollage {
-		img, ids, cursor, err = smartCollage(rot, req.Orientation, req.Width, req.Height, req.ExcludeIDs, pick, load)
+		img, first, ids, cursor, err = smartCollage(rot, req.Orientation, req.Width, req.Height, req.ExcludeIDs, pick, load)
 	} else {
 		var item model.Image
 		item, img, err = pickAndLoad(rot, pick, load, req.Orientation, req.ExcludeIDs, nil)
@@ -76,7 +76,7 @@ func RunDBPhotoFlow(
 		return nil, err
 	}
 
-	resp := &imagesource.Response{Image: img, ImageIDs: ids, CursorID: cursor}
+	resp := &imagesource.Response{Image: img, First: first, ImageIDs: ids, CursorID: cursor}
 	if req.Device != nil && req.Device.ShowPhotoDate && len(ids) > 0 && ids[0] != 0 {
 		var stored model.Image
 		if e := db.Select("photo_taken_at", "photo_date_local").First(&stored, ids[0]).Error; e == nil {
@@ -270,7 +270,7 @@ func logPhotoLoadFailure(item model.Image, attempt int, err error) {
 // when the first photo's orientation doesn't match the device's. The
 // callbacks let each source pick / load through its own backend. In date
 // order it also returns the photo to continue after when that isn't the
-// second one (0 otherwise).
+// second one (0 otherwise). first is a collage's first photo by itself.
 func smartCollage(
 	rot rotation,
 	orientation string,
@@ -278,7 +278,7 @@ func smartCollage(
 	excludeIDs []uint,
 	pick PhotoPicker,
 	load PhotoLoader,
-) (image.Image, []uint, uint, error) {
+) (collage, first image.Image, ids []uint, cursor uint, err error) {
 	// Prefer the explicit device orientation; fall back to the aspect ratio.
 	devicePortrait := screenH > screenW
 	if orientation == "portrait" {
@@ -292,14 +292,14 @@ func smartCollage(
 	var failedIDs []uint
 	item1, img1, err := pickAndLoad(rot, pick, load, "", excludeIDs, &failedIDs)
 	if err != nil {
-		return nil, nil, 0, err
+		return nil, nil, nil, 0, err
 	}
 	servedIDs := []uint{item1.ID}
 
 	bounds := img1.Bounds()
 	isPhotoPortrait := bounds.Dy() > bounds.Dx()
 	if isPhotoPortrait == devicePortrait {
-		return img1, servedIDs, 0, nil
+		return img1, nil, servedIDs, 0, nil
 	}
 
 	// Each collage slot has the *opposite* shape of the device: a
@@ -333,7 +333,6 @@ func smartCollage(
 		}
 		servedIDs = append(servedIDs, item2.ID)
 	}
-	var cursor uint
 	if img2 == nil {
 		log.Printf("smartCollage: no different %s photo found, using same photo twice", targetType)
 		img2 = img1
@@ -348,9 +347,9 @@ func smartCollage(
 	}
 
 	if devicePortrait {
-		return createVerticalCollage(img1, img2, screenW, screenH), servedIDs, cursor, nil
+		return createVerticalCollage(img1, img2, screenW, screenH), img1, servedIDs, cursor, nil
 	}
-	return createHorizontalCollage(img1, img2, screenW, screenH), servedIDs, cursor, nil
+	return createHorizontalCollage(img1, img2, screenW, screenH), img1, servedIDs, cursor, nil
 }
 
 // CropToFaces crops a photo to the shape of w × h with its faces in view. It

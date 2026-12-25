@@ -75,7 +75,7 @@ async function mountPreview(props: Record<string, any> = {}) {
     'POST layout-preview': { data: { html, width: 480, height: 800 } },
   });
   wrapper = mountWithVuetify(LayoutPreview, {
-    props: { settings, collage: false, photo: 11, ...props },
+    props: { settings, collage: false, frame: 4, ...props },
   });
   await settle();
   return backend;
@@ -90,7 +90,7 @@ describe('LayoutPreview', () => {
       photo: 'PHOTO',
     });
     expect(loaded).toEqual([
-      expect.stringContaining('/gallery/thumbnail/11?size=large&token='),
+      expect.stringMatching(/\/devices\/4\/photo\?at=\d+&token=/),
     ]);
     expect(page()!.getAttribute('srcdoc')).toBe(
       '<img src="data:image/jpeg;base64,PHOTO"><p>Mon, Jan 02</p>'
@@ -114,9 +114,42 @@ describe('LayoutPreview', () => {
       'side_panel',
     ]);
     expect(loaded).toHaveLength(1);
-    await wrapper.setProps({ photo: 12 });
+    await wrapper.setProps({ frame: 5 });
     await settle();
-    expect(loaded[1]).toContain('/gallery/thumbnail/12');
+    expect(loaded[1]).toContain('/devices/5/photo');
+  });
+
+  it('asks for the photo anew each time it is opened', async () => {
+    await mountPreview();
+    wrapper.unmount();
+    await mountPreview();
+    expect(loaded).toHaveLength(2);
+    expect(loaded[1]).toContain('/devices/4/photo');
+    expect(loaded[1]).not.toBe(loaded[0]);
+  });
+
+  it('asks for no layout once closed before the photo is there', async () => {
+    const backend = fakeBackend({
+      'POST layout-preview': { data: { html, width: 480, height: 800 } },
+    });
+    let there = () => {};
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload = () => {};
+        set src(_: string) {
+          there = () => this.onload();
+        }
+      }
+    );
+    wrapper = mountWithVuetify(LayoutPreview, {
+      props: { settings, collage: false, frame: 4 },
+    });
+    await settle();
+    wrapper.unmount();
+    there();
+    await settle();
+    expect(backend.calls('POST layout-preview')).toHaveLength(0);
   });
 
   it('waits on a hidden tab, where events can not be fitted', async () => {
@@ -145,14 +178,8 @@ describe('LayoutPreview', () => {
     ]);
   });
 
-  it('shows the sample until the frame has a photo', async () => {
-    await mountPreview({ photo: undefined });
-    expect(loaded).toEqual([expect.stringContaining('sample')]);
-    expect(page()!.getAttribute('srcdoc')).toContain('PHOTO');
-  });
-
-  it('shows the sample when the photo is gone', async () => {
-    broken = '/thumbnail/11';
+  it('shows the sample until the frame was sent a photo', async () => {
+    broken = '/devices/4/photo';
     await mountPreview();
     expect(loaded[1]).toContain('sample');
     expect(page()!.getAttribute('srcdoc')).toContain('PHOTO');
