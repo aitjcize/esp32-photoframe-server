@@ -1025,6 +1025,27 @@
                     >
                   </v-tabs>
                   <v-card-text>
+                    <v-alert
+                      v-if="!isAddingDevice && deviceConfigState === 'failed'"
+                      type="error"
+                      variant="tonal"
+                      density="compact"
+                      class="mb-3"
+                    >
+                      <div class="d-flex flex-wrap align-center ga-2">
+                        <span
+                          >Couldn't load this frame's settings from the server.
+                          What is shown below isn't its own, so it can't be
+                          saved.</span
+                        >
+                        <v-btn
+                          size="small"
+                          variant="tonal"
+                          @click="reloadEditedDevice"
+                          >Try again</v-btn
+                        >
+                      </div>
+                    </v-alert>
                     <!-- A frame on its own hotspot (#90) joins no network, so
                          it can't reach this server: what is saved here waits
                          until it is back on WiFi -->
@@ -2471,14 +2492,7 @@
                           size="small"
                           class="mt-2"
                           @click="
-                            Object.assign(devicePalette, {
-                              black: { r: 2, g: 2, b: 2 },
-                              white: { r: 190, g: 200, b: 200 },
-                              yellow: { r: 205, g: 202, b: 0 },
-                              red: { r: 135, g: 19, b: 0 },
-                              blue: { r: 5, g: 64, b: 158 },
-                              green: { r: 39, g: 102, b: 60 },
-                            })
+                            Object.assign(devicePalette, defaultPalette())
                           "
                           >Reset to Defaults</v-btn
                         >
@@ -2595,7 +2609,10 @@
                       color="primary"
                       @click="saveDevice"
                       :loading="savingDeviceConfig"
-                      :disabled="framePasswordBusy"
+                      :disabled="
+                        framePasswordBusy ||
+                        (!isAddingDevice && deviceConfigState !== 'ready')
+                      "
                       >{{ isAddingDevice ? 'Add' : 'Save' }}</v-btn
                     >
                   </v-card-actions>
@@ -3152,6 +3169,8 @@ const scheduleSourcesReady = ref(true);
 // Counts the openings of the edit dialog, so a load another frame's dialog
 // started is dropped when it finishes
 let editLoadGeneration = 0;
+// Whether the dialog shows the edited frame's own settings
+const deviceConfigState = ref<'loading' | 'ready' | 'failed'>('ready');
 
 // A schedule fetching from here without a binding of its own is served the
 // frame's source, so its dialog starts from that, the frame's albums
@@ -3647,9 +3666,10 @@ const paletteColors = [
   'blue',
   'green',
 ] as const;
-const devicePalette = reactive<
-  Record<string, { r: number; g: number; b: number }>
->({
+const defaultPalette = (): Record<
+  string,
+  { r: number; g: number; b: number }
+> => ({
   black: { r: 2, g: 2, b: 2 },
   white: { r: 190, g: 200, b: 200 },
   yellow: { r: 205, g: 202, b: 0 },
@@ -3657,6 +3677,7 @@ const devicePalette = reactive<
   blue: { r: 5, g: 64, b: 158 },
   green: { r: 39, g: 102, b: 60 },
 });
+const devicePalette = reactive(defaultPalette());
 
 // Grayscale calibration — the panel-measured relative luminance (Y, 0..1)
 // of full black / full white. Synced to the device through the same per-device
@@ -3720,7 +3741,9 @@ const loadDeviceConfig = async (
   deviceId: number,
   generation = editLoadGeneration
 ) => {
-  // Not sent unless read: another frame's, or an empty one, would replace it
+  if (generation !== editLoadGeneration) return;
+  // The form holds the previous frame's settings until this one's are read
+  deviceConfigState.value = 'loading';
   deviceSupportsHaUrl.value = false;
   try {
     const data = await getDeviceConfig(deviceId);
@@ -3825,21 +3848,20 @@ const loadDeviceConfig = async (
 
     // Processing settings
     const proc = parse(data.processing_settings);
-    if (Object.keys(proc).length > 0) {
-      Object.assign(deviceProcessing, {
-        exposure: proc.exposure ?? 1.0,
-        saturation: proc.saturation ?? 1.0,
-        toneMode: proc.toneMode ?? 'contrast',
-        contrast: proc.contrast ?? 1.0,
-        strength: proc.strength ?? 0.5,
-        shadowBoost: proc.shadowBoost ?? 0.0,
-        highlightCompress: proc.highlightCompress ?? 0.0,
-        midpoint: proc.midpoint ?? 0.5,
-        colorMethod: proc.colorMethod ?? 'rgb',
-        ditherAlgorithm: proc.ditherAlgorithm ?? 'floyd-steinberg',
-        compressDynamicRange: proc.compressDynamicRange ?? true,
-      });
-    } else if (isGrayscale.value) {
+    Object.assign(deviceProcessing, {
+      exposure: proc.exposure ?? 1.0,
+      saturation: proc.saturation ?? 1.0,
+      toneMode: proc.toneMode ?? 'contrast',
+      contrast: proc.contrast ?? 1.0,
+      strength: proc.strength ?? 0.5,
+      shadowBoost: proc.shadowBoost ?? 0.0,
+      highlightCompress: proc.highlightCompress ?? 0.0,
+      midpoint: proc.midpoint ?? 0.5,
+      colorMethod: proc.colorMethod ?? 'rgb',
+      ditherAlgorithm: proc.ditherAlgorithm ?? 'floyd-steinberg',
+      compressDynamicRange: proc.compressDynamicRange ?? true,
+    });
+    if (Object.keys(proc).length === 0 && isGrayscale.value) {
       // New grayscale frame (no saved settings): default to the grayscale preset.
       applyProcessingPreset('grayscale');
     }
@@ -3854,6 +3876,7 @@ const loadDeviceConfig = async (
 
     // Color palette
     const pal = parse(data.color_palette);
+    Object.assign(devicePalette, defaultPalette());
     for (const color of paletteColors) {
       if (pal[color]) {
         devicePalette[color] = {
@@ -3878,9 +3901,16 @@ const loadDeviceConfig = async (
     grayscaleCal.gamma = round3(
       typeof pal.gamma === 'number' ? pal.gamma : 1.42
     );
+    deviceConfigState.value = 'ready';
   } catch {
-    // No config saved yet, use defaults
+    // A frame with no config saved yet isn't an error: it reads as defaults
+    if (generation === editLoadGeneration) deviceConfigState.value = 'failed';
   }
+};
+
+const reloadEditedDevice = async () => {
+  const device = availableDevices.value.find((d) => d.id === editingDevice.id);
+  if (device) await editDevice(device);
 };
 
 const wakingDevice = ref<number | null>(null);
@@ -3920,6 +3950,7 @@ const syncFromDevice = async () => {
     // photo sources, which a save would otherwise clear
     reread = true;
     await loadDeviceConfig(editingDevice.id!, generation);
+    if (stale() || deviceConfigState.value !== 'ready') return;
     await loadScheduleBindings(editingDevice as Device, generation);
     await frameAlbumsLoaded;
     if (stale()) return;
@@ -4133,6 +4164,7 @@ const editDevice = async (device: Device) => {
   frameAlbumsUnread = new Set();
   scheduleSourcesReady.value = false;
   const generation = ++editLoadGeneration;
+  deviceConfigState.value = 'loading';
   deviceGalleryAlbumIds.value = [];
   deviceImmichAlbumIds.value = [];
   deviceNextcloudAlbumIds.value = [];
@@ -4207,6 +4239,10 @@ const editDevice = async (device: Device) => {
 };
 
 const saveDevice = async () => {
+  if (!isAddingDevice.value && deviceConfigState.value !== 'ready') {
+    showMessage("This frame's settings haven't loaded", true);
+    return;
+  }
   if (editingDevice.id && !scheduleSourcesReady.value) {
     showMessage("Still loading the schedules' photo sources", true);
     return;

@@ -585,23 +585,92 @@ describe('Settings device dialog', () => {
     ).not.toHaveProperty('ha_url');
   });
 
-  it("never sends one frame's Home Assistant URL to another", async () => {
+  it("never saves one frame's settings to another that failed to load", async () => {
+    let broken = true;
     await mountSettings({
       'GET devices': {
         data: [colorFrame, { ...colorFrame, id: 2, name: 'Unreadable' }],
       },
       'GET devices/1/config': {
-        data: deviceConfig({ ha_url: 'http://ha.local:8123' }),
+        data: deviceConfig({ ha_url: 'http://one.local:8123' }),
       },
-      'GET devices/2/config': { status: 500, data: { error: 'boom' } },
+      'GET devices/2/config': () =>
+        broken
+          ? { status: 500, data: { error: 'boom' } }
+          : { data: deviceConfig({ ha_url: 'http://two.local:8123' }) },
+    });
+    await click(editButton(0));
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    expect(document.body.textContent).toContain(
+      "Couldn't load this frame's settings"
+    );
+    const saveButton = findButton('Save', '.v-dialog') as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    await (wrapper.vm as any).$.setupState.saveDevice();
+    expect(backend.calls('PUT devices/2/config')).toHaveLength(0);
+
+    broken = false;
+    await click(findButton('Try again', '.v-dialog'));
+    expect(document.body.textContent).not.toContain(
+      "Couldn't load this frame's settings"
+    );
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/2/config')[0].body.config).toHaveProperty(
+      'ha_url',
+      'http://two.local:8123'
+    );
+  });
+
+  it('a frame with nothing saved gets defaults, not the last frame edited', async () => {
+    await mountSettings({
+      'GET devices': {
+        data: [colorFrame, { ...colorFrame, id: 2, name: 'New' }],
+      },
+      'GET devices/1/config': {
+        data: {
+          ...deviceConfig({}),
+          processing_settings: { exposure: 1.7 },
+          color_palette: { black: { r: 99, g: 98, b: 97 } },
+        },
+      },
+      'GET devices/2/config': { data: { config_last_updated: 0 } },
+    });
+    await click(editButton(0));
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    await click(findButton('Save', '.v-dialog'));
+    const body = backend.calls('PUT devices/2/config')[0].body;
+    expect(body.processing_settings.exposure).toBe(1);
+    expect(body.color_palette.black).toEqual({ r: 2, g: 2, b: 2 });
+  });
+
+  it('a load left over from an earlier opening does not hold up Save', async () => {
+    await mountSettings();
+    await click(editButton(0));
+    await (wrapper.vm as any).$.setupState.loadDeviceConfig(2, 0);
+    await flushPromises();
+    const saveButton = findButton('Save', '.v-dialog') as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(false);
+  });
+
+  it('a new grayscale frame gets no S-curve of the last frame edited', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: {
+          ...deviceConfig({}),
+          processing_settings: { toneMode: 'scurve', strength: 0.9 },
+        },
+      },
+      'GET devices/2/config': { data: { config_last_updated: 0 } },
     });
     await click(editButton(0));
     await click(findButton('Cancel', '.v-dialog'));
     await click(editButton(1));
     await click(findButton('Save', '.v-dialog'));
     expect(
-      backend.calls('PUT devices/2/config')[0].body.config
-    ).not.toHaveProperty('ha_url');
+      backend.calls('PUT devices/2/config')[0].body.processing_settings.strength
+    ).toBe(0.5);
   });
 
   it('says which network settings are on the frame, linking to its saved address', async () => {
