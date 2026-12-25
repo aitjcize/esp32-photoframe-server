@@ -38,6 +38,7 @@ func authMiddleware(authService *service.AuthService, allowDevice bool) echo.Mid
 			}
 
 			c.Set("token", tokenString)
+			c.Set("key_id", claims.KeyID)
 			c.Set("user_id", claims.UserID)
 			c.Set("username", claims.Username)
 			if claims.DeviceID > 0 {

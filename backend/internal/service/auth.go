@@ -128,6 +128,7 @@ func (s *AuthService) Login(username, password, userAgent, ip string) (string, e
 // sessionLifetime is how long a login lasts without a refresh.
 const sessionLifetime = 30 * 24 * time.Hour
 
+// generateToken logs in user, whose password was just checked.
 func (s *AuthService) generateToken(user *model.User, userAgent, ip string) (string, error) {
 	// Generate a session ID (just a random string for now, or use UUID)
 	// For simplicity, we'll let the DB allocate an ID, but we need something in the token to link them.
@@ -140,7 +141,22 @@ func (s *AuthService) generateToken(user *model.User, userAgent, ip string) (str
 		TokenID:   "", // Will be populated after token generation if we use JTI
 	}
 
-	if err := s.db.Create(&session).Error; err != nil {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&session).Error; err != nil {
+			return err
+		}
+		// Changed since it was checked: that signed out every other login. Read
+		// after the insert, which holds off other writers
+		var same int64
+		if err := tx.Model(&model.User{}).Where("id = ? AND password = ?", user.ID, user.Password).Count(&same).Error; err != nil {
+			return err
+		}
+		if same == 0 {
+			return errors.New("invalid credentials")
+		}
+		return nil
+	})
+	if err != nil {
 		return "", err
 	}
 
@@ -373,7 +389,10 @@ func (s *AuthService) RevokeSession(userID uint, sessionID uint) error {
 	return s.db.Where("user_id = ? AND id = ?", userID, sessionID).Delete(&model.UserSession{}).Error
 }
 
-func (s *AuthService) UpdateAccount(userID uint, oldPassword, newUsername, newPassword string) error {
+// UpdateAccount changes the username, the password or both. A new password
+// signs out every login but keepSession, the one it was changed from. Frames
+// keep their tokens.
+func (s *AuthService) UpdateAccount(userID, keepSession uint, oldPassword, newUsername, newPassword string) error {
 	var user model.User
 	if err := s.db.First(&user, userID).Error; err != nil {
 		return errors.New("user not found")
@@ -382,6 +401,7 @@ func (s *AuthService) UpdateAccount(userID uint, oldPassword, newUsername, newPa
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(oldPassword)); err != nil {
 		return errors.New("invalid current password")
 	}
+	checked := user.Password
 
 	if newUsername != "" && newUsername != user.Username {
 		var count int64
@@ -400,5 +420,23 @@ func (s *AuthService) UpdateAccount(userID uint, oldPassword, newUsername, newPa
 		user.Password = string(hashedPassword)
 	}
 
-	return s.db.Save(&user).Error
+	return s.saveAccount(user, checked, keepSession)
+}
+
+// saveAccount stores user, unless its password is no longer the checked one.
+func (s *AuthService) saveAccount(user model.User, checked string, keepSession uint) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.User{}).Where("id = ? AND password = ?", user.ID, checked).
+			Updates(map[string]any{"username": user.Username, "password": user.Password})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errors.New("invalid current password")
+		}
+		if user.Password == checked {
+			return nil
+		}
+		return tx.Where("user_id = ? AND id <> ?", user.ID, keepSession).Delete(&model.UserSession{}).Error
+	})
 }

@@ -245,7 +245,8 @@ func (h *AuthHandler) UpdateAccount(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "current password is required")
 	}
 
-	if err := h.authService.UpdateAccount(userID, req.OldPassword, req.NewUsername, req.NewPassword); err != nil {
+	session, _ := c.Get("key_id").(uint)
+	if err := h.authService.UpdateAccount(userID, session, req.OldPassword, req.NewUsername, req.NewPassword); err != nil {
 		return respondError(c, http.StatusBadRequest, err.Error())
 	}
 

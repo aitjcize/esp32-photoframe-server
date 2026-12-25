@@ -16,7 +16,9 @@
         <v-card-text>
           <v-alert type="info" variant="tonal" class="mb-4" density="compact">
             Leave new password fields blank if you only want to change the
-            username. Current password is required for any change.
+            username. Current password is required for any change. A new
+            password signs out every other browser and app; frames are not
+            affected.
           </v-alert>
           <v-text-field
             v-model="accountForm.newUsername"
@@ -396,6 +398,7 @@ const updateAccountSettings = async () => {
     accountForm.newPassword = '';
     accountForm.confirmPassword = '';
     showMessage('Account updated successfully!');
+    await loadSessions();
   } catch (e) {
     showMessage('Failed: ' + getApiError(e), true);
   }

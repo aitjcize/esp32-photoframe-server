@@ -234,6 +234,28 @@ func TestUpdateAccount(t *testing.T) {
 	assert.Equal(t, http.StatusOK, login("root", "s3cret"))
 }
 
+func TestNewPasswordSignsOutOtherLogins(t *testing.T) {
+	a := newTestApp(t)
+	_, deviceTok := a.device(model.Device{Source: model.SourceFractal})
+	other, err := a.auth.Login("admin", "pw", "lost phone", "10.0.0.9")
+	require.NoError(t, err)
+	change := func(body map[string]string) {
+		t.Helper()
+		rec := a.admin(http.MethodPost, "/api/auth/account", body)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	change(map[string]string{"old_password": "pw", "new_username": "root"})
+	assert.Equal(t, http.StatusOK, a.request(http.MethodGet, "/api/settings", nil, other).Code, "only the name changed")
+
+	change(map[string]string{"old_password": "pw", "new_password": "s3cret"})
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, "/api/settings", nil, other).Code)
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodPost, "/api/auth/refresh", nil, other).Code)
+	assert.Equal(t, http.StatusOK, a.admin(http.MethodGet, "/api/settings", nil).Code, "the login that changed it")
+	_, err = a.auth.ValidateToken(deviceTok)
+	assert.NoError(t, err, "frames keep their tokens")
+}
+
 func TestRotateSecretInvalidatesEveryToken(t *testing.T) {
 	a := newTestApp(t)
 	_, deviceTok := a.device(model.Device{Source: model.SourceFractal})

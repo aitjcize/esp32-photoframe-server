@@ -84,18 +84,38 @@ func TestUpdateAccount(t *testing.T) {
 		{"taken username", "pw", "bob", "", "username already taken"},
 	}
 	for _, tc := range cases {
-		assert.EqualError(t, svc.UpdateAccount(u.ID, tc.old, tc.newUser, tc.newPass), tc.wantErr, tc.name)
+		assert.EqualError(t, svc.UpdateAccount(u.ID, 0, tc.old, tc.newUser, tc.newPass), tc.wantErr, tc.name)
 	}
-	assert.EqualError(t, svc.UpdateAccount(999, "pw", "", ""), "user not found")
+	assert.EqualError(t, svc.UpdateAccount(999, 0, "pw", "", ""), "user not found")
 
 	// Same username is fine; only the password changes.
-	require.NoError(t, svc.UpdateAccount(u.ID, "pw", "admin", "pw2"))
+	require.NoError(t, svc.UpdateAccount(u.ID, 0, "pw", "admin", "pw2"))
 	_, err := svc.Login("admin", "pw", "ua", "ip")
 	assert.Error(t, err)
 	_, err = svc.Login("admin", "pw2", "ua", "ip")
 	assert.NoError(t, err)
 
-	require.NoError(t, svc.UpdateAccount(u.ID, "pw2", "root", ""))
+	require.NoError(t, svc.UpdateAccount(u.ID, 0, "pw2", "root", ""))
 	_, err = svc.Login("root", "pw2", "ua", "ip")
 	assert.NoError(t, err, "a rename keeps the password")
+}
+
+// A login or an account change that checked the password just before it was
+// changed must not go through with the old one.
+func TestAPasswordCheckedBeforeItChangedIsRefused(t *testing.T) {
+	svc := NewAuthService(setupAuthDB(t), "s")
+	stale := adminUser(t, svc)
+	require.NoError(t, svc.UpdateAccount(stale.ID, 0, "pw", "", "new-pw"))
+
+	_, err := svc.generateToken(&stale, "ua", "10.0.0.1")
+	assert.EqualError(t, err, "invalid credentials")
+	sessions, err := svc.ListSessions(stale.ID)
+	require.NoError(t, err)
+	assert.Empty(t, sessions)
+
+	renamed := stale
+	renamed.Username = "root"
+	assert.EqualError(t, svc.saveAccount(renamed, stale.Password, 0), "invalid current password")
+	_, err = svc.Login("admin", "new-pw", "ua", "10.0.0.1")
+	assert.NoError(t, err)
 }
