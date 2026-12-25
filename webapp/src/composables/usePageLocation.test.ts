@@ -5,7 +5,12 @@ import { pageHash, parsePageHash, usePageLocation } from './usePageLocation';
 
 describe('parsePageHash', () => {
   it('leads to all sources when there is no such one', () => {
-    for (const hash of ['#photos/unknown', '#src=unknown', '#photos/conn:x']) {
+    for (const hash of [
+      '#photos/unknown',
+      '#photos/url',
+      '#src=url',
+      '#photos/conn:x',
+    ]) {
       expect(parsePageHash(hash)).toEqual({ tab: 'photos', source: '' });
     }
   });
@@ -31,13 +36,6 @@ describe('parsePageHash', () => {
   it('follows the links of earlier versions', () => {
     const photos = (source: string) => ({ tab: 'photos', source });
     expect(parsePageHash('#src=conn:3')).toEqual(photos('conn:3'));
-    for (const hash of ['#gtab=url', '#src=url', '#photos/url']) {
-      expect(parsePageHash(hash)).toEqual({
-        tab: 'settings',
-        source: '',
-        section: 'urls',
-      });
-    }
     expect(parsePageHash('#gtab=immich')).toEqual({
       ...photos(''),
       provider: 'immich',

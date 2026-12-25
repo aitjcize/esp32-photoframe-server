@@ -33,6 +33,8 @@ export interface ScheduleBindingDraft {
   albums: Record<string, number[] | null>;
   // What AI Generation makes for it; null for what the frame is set to
   ai: AiSettings | null;
+  // Its web addresses, one on each line; null for the frame's
+  addresses: string | null;
 }
 
 // Where a schedule's pictures come from, as the frame keeps them.
@@ -105,6 +107,7 @@ export const emptyBinding = (): ScheduleBindingDraft => ({
   album_ids: [],
   albums: {},
   ai: null,
+  addresses: null,
 });
 
 export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({

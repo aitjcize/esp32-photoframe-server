@@ -11,6 +11,7 @@ import {
   snackbar,
   test,
 } from './support/fixtures';
+import { startImageHost } from './support/fakes';
 import { FIXTURES_DIR } from './support/paths';
 
 const save = (page: import('@playwright/test').Page) =>
@@ -82,6 +83,7 @@ test('a schedule fetches from this server with a photo source of its own', async
   app,
   server,
   frame,
+  track,
 }) => {
   const morning = {
     id: '0a1b2c3d',
@@ -206,6 +208,32 @@ test('a schedule fetches from this server with a photo source of its own', async
     }),
   ]);
   expect(saved.ai_prompt).toBeFalsy();
+
+  // A picture elsewhere on the web, which the server gets for the frame
+  const host = await track(startImageHost());
+  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
+  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await d.getByTitle('Edit schedule 1').click();
+  await choose(
+    app,
+    schedule.getByLabel('Photos from this server'),
+    'Web addresses'
+  );
+  await expect(done).toBeDisabled();
+  await schedule.getByLabel('Addresses').fill('example.com/a.jpg');
+  await expect(schedule).toContainText('http:// or https://');
+  await expect(done).toBeDisabled();
+  await schedule.getByLabel('Addresses').fill(`${host.url}/a.jpg`);
+  await done.click();
+  await save(app);
+  await expect
+    .poll(async () => (await server.api('GET', 'devices'))[0])
+    .toMatchObject({
+      image_urls: [],
+      schedule_bindings: [
+        { source: 'url_proxy', image_urls: [`${host.url}/a.jpg`] },
+      ],
+    });
 });
 
 test('the frame dialog stays compact across tabs and fits shorter windows', async ({

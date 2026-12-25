@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -162,39 +163,27 @@ func TestURLProxySourcePicksTheFramesURL(t *testing.T) {
 		w.Write(img)
 	}))
 	defer cam.Close()
-	db := setupGoogleDB(t)
-	require.NoError(t, db.AutoMigrate(&model.URLSource{}, &model.DeviceURLMapping{}))
-	src := NewURLProxySource(db)
+	src := NewURLProxySource()
 	assert.Equal(t, model.SourceURLProxy, src.Name())
+	fetch := func(urls ...string) (*imagesource.Response, error) {
+		return src.Fetch(&imagesource.Request{Device: &model.Device{ImageURLs: urls}})
+	}
 
 	_, err := src.Fetch(&imagesource.Request{})
-	assert.Error(t, err, "nothing configured")
+	assert.Error(t, err, "no frame")
+	_, err = fetch()
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "none set")
 
-	mine := model.URLSource{URL: cam.URL + "/mine"}
-	other := model.URLSource{URL: cam.URL + "/other"}
-	require.NoError(t, db.Create(&mine).Error)
-	require.NoError(t, db.Create(&other).Error)
-	dev := model.Device{Name: "F"}
-	otherDev := model.Device{Name: "G"}
-	require.NoError(t, db.Create(&dev).Error)
-	require.NoError(t, db.Create(&otherDev).Error)
-	require.NoError(t, db.Create(&model.DeviceURLMapping{DeviceID: dev.ID, URLSourceID: mine.ID}).Error)
-	require.NoError(t, db.Create(&model.DeviceURLMapping{DeviceID: otherDev.ID, URLSourceID: other.ID}).Error)
-
-	for i := 0; i < 5; i++ {
-		resp, err := src.Fetch(&imagesource.Request{Device: &dev})
+	for i := 0; i < 40; i++ {
+		resp, err := fetch(cam.URL+"/one", cam.URL+"/two")
 		require.NoError(t, err)
 		assert.Equal(t, image.Rect(0, 0, 20, 10), resp.Image.Bounds())
 	}
-	assert.Equal(t, 5, count("/mine"))
-	assert.Zero(t, count("/other"), "another frame's URL is never used")
+	assert.NotZero(t, count("/one"))
+	assert.NotZero(t, count("/two"), "each has its turn")
 
-	broken := model.URLSource{URL: cam.URL + "/broken"}
-	require.NoError(t, db.Create(&broken).Error)
-	_, err = src.Fetch(&imagesource.Request{})
+	_, err = fetch(cam.URL + "/broken")
 	assert.ErrorContains(t, err, "decode")
-
-	require.NoError(t, db.Model(&broken).Update("url", "http://127.0.0.1:1/x").Error)
-	_, err = src.Fetch(&imagesource.Request{})
+	_, err = fetch("http://127.0.0.1:1/x")
 	assert.ErrorContains(t, err, "fetch")
 }

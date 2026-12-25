@@ -84,8 +84,10 @@ type Device struct {
 	AIProvider    string  `gorm:"column:ai_provider" json:"ai_provider"`
 	AIModel       string  `gorm:"column:ai_model" json:"ai_model"`
 	AIPrompt      string  `gorm:"column:ai_prompt" json:"ai_prompt"`
-	Layout        string  `json:"layout"`       // "photo_info", "photo_overlay", "side_panel"
-	DisplayMode   string  `json:"display_mode"` // "cover" or "fit"
+	// Where its pictures come from with the source url_proxy; one at random each time
+	ImageURLs   URLList `gorm:"column:image_urls;not null;default:'[]'" json:"image_urls"`
+	Layout      string  `json:"layout"`       // "photo_info", "photo_overlay", "side_panel"
+	DisplayMode string  `json:"display_mode"` // "cover" or "fit"
 	// Palette color name used to letterbox photos in fit mode (passed to
 	// epaper-image-convert --background-color). Empty = CLI default (white).
 	BackgroundColor string `json:"background_color" gorm:"default:''"`
@@ -282,17 +284,6 @@ type UserSession struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type URLSource struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	URL       string    `json:"url"`
-	CreatedAt time.Time `json:"created_at"`
-}
-
-type DeviceURLMapping struct {
-	DeviceID    uint `gorm:"primaryKey" json:"device_id"`
-	URLSourceID uint `gorm:"primaryKey" json:"url_source_id"`
-}
-
 const (
 	AlbumKindReal    = "album"   // a real album from the source
 	AlbumKindVirtual = "virtual" // an Immich mode expressed as an album
@@ -375,6 +366,8 @@ type DeviceScheduleBinding struct {
 	AIProvider string `gorm:"column:ai_provider;default:''" json:"ai_provider"`
 	AIModel    string `gorm:"column:ai_model;default:''" json:"ai_model"`
 	AIPrompt   string `gorm:"column:ai_prompt;default:''" json:"ai_prompt"`
+	// Its own addresses for url_proxy; without any, the frame's
+	ImageURLs URLList `gorm:"column:image_urls;not null;default:'[]'" json:"image_urls"`
 }
 
 // DeviceScheduleAlbumMapping is a bound schedule's album selection, kept per

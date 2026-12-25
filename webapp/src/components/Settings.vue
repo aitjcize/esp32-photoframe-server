@@ -335,7 +335,6 @@
             <v-tabs v-model="settingsTab" color="primary" show-arrows>
               <v-tab value="general">General</v-tab>
               <v-tab value="calendar">Calendar</v-tab>
-              <v-tab value="urls">URL Proxy</v-tab>
               <v-tab value="security">Security</v-tab>
             </v-tabs>
 
@@ -617,18 +616,6 @@
                         : 'Add Google account'
                     }}
                   </v-btn>
-                </v-card-text>
-              </v-window-item>
-              <v-window-item
-                value="urls"
-                :transition="false"
-                :reverse-transition="false"
-              >
-                <v-card-text>
-                  <UrlSources
-                    :devices="availableDevices"
-                    :confirm="confirmPrompt"
-                  />
                 </v-card-text>
               </v-window-item>
               <v-window-item
@@ -1164,6 +1151,7 @@
                       :ordered-sources="orderedSources"
                       :rotation-order-items="rotationOrderItems"
                       :frame-ai="frameAi"
+                      :frame-addresses="deviceAddresses"
                       :ai-services="aiServices"
                     />
                   </template>
@@ -1375,6 +1363,12 @@
                         hide-details
                         class="mb-2 ml-8"
                       ></v-select>
+
+                      <WebAddressFields
+                        v-if="serverSource && selectedSource === 'url_proxy'"
+                        v-model="deviceAddresses"
+                        class="mb-2 ml-8"
+                      />
 
                       <!-- Custom URL -->
                       <v-text-field
@@ -2257,7 +2251,8 @@ import Gallery from './Gallery.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import FramesTab from './FramesTab.vue';
 import PhotosTab from './PhotosTab.vue';
-import UrlSources from './UrlSources.vue';
+import WebAddressFields from './WebAddressFields.vue';
+import { addressesIn, addressProblem } from '../utils/webAddresses';
 import AddConnectionDialog from './AddConnectionDialog.vue';
 import CalendarConnectionCard from './CalendarConnectionCard.vue';
 import { cardComponentFor } from './connectionCards';
@@ -2356,9 +2351,8 @@ const {
   tab: activeMainTab,
   source: sourceKey,
   provider: pendingProvider,
-  section,
 } = usePageLocation();
-const settingsTab = ref<string>(section ?? 'general');
+const settingsTab = ref('general');
 const activeConnectionId = computed(() => {
   const m = /^conn:(\d+)$/.exec(sourceKey.value);
   return m ? Number(m[1]) : null;
@@ -2717,12 +2711,19 @@ const setFrameAi = ({ provider, model, prompt }: AiSettings) => {
   editingDevice.ai_model = model;
   editingDevice.ai_prompt = prompt;
 };
+// Those of the frame, which its schedules can replace
+const deviceAddresses = ref('');
 const aiServices = computed(() =>
   AI_PROVIDERS.map((p) => p.value).filter((p) => hasSecret(`${p}_api_key`))
 );
-// AI Generation has nothing to make without a description
+// AI Generation has nothing to make without a description, nor has a schedule
+// on web addresses anything to show without one
 const scheduleBindingReady = (b: ScheduleBindingDraft) => {
-  if (scheduleSourceOf(b.key) !== 'ai_generation') return true;
+  const source = scheduleSourceOf(b.key);
+  if (source === 'url_proxy') {
+    return !addressProblem(b.addresses ?? deviceAddresses.value);
+  }
+  if (source !== 'ai_generation') return true;
   const ai = b.ai || frameAi.value;
   return !!ai.provider && !!ai.prompt.trim();
 };
@@ -2767,6 +2768,7 @@ const loadScheduleBindings = async (
               prompt: b.ai_prompt,
             }
           : null,
+        addresses: b.image_urls?.length ? b.image_urls.join('\n') : null,
       };
     })
   );
@@ -2820,6 +2822,7 @@ const prefillUnboundSchedules = () => {
       album_ids: ids,
       albums: ordered ? { [source]: ids && [...ids] } : {},
       ai: null,
+      addresses: null,
     };
   }
 };
@@ -2879,6 +2882,9 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
         b.rotation_order,
         source === 'ai_generation'
           ? b.ai || { provider: '', model: '', prompt: '' }
+          : undefined,
+        source === 'url_proxy' && b.addresses !== null
+          ? addressesIn(b.addresses)
           : undefined
       );
       loadedScheduleBindings.add(s.id);
@@ -3508,6 +3514,7 @@ const syncFromDevice = async () => {
       (d: Device) => d.id === editingDevice.id
     );
     if (updated) Object.assign(editingDevice, updated);
+    deviceAddresses.value = (editingDevice.image_urls || []).join('\n');
     // Reload device config to reflect synced values, and the schedules'
     // photo sources, which a save would otherwise clear
     reread = true;
@@ -3631,6 +3638,7 @@ watch(
 const isAddingDevice = ref(false);
 
 const openAddDeviceDialog = () => {
+  deviceAddresses.value = '';
   Object.assign(editingDevice, {
     id: undefined,
     name: '',
@@ -3693,6 +3701,7 @@ const openAddDeviceDialog = () => {
 
 const editDevice = async (device: Device) => {
   Object.assign(editingDevice, device);
+  deviceAddresses.value = (device.image_urls || []).join('\n');
   editingDeviceSavedHost.value = device.host || '';
   if (!editingDevice.background_color) {
     editingDevice.background_color = 'white';
@@ -3869,6 +3878,15 @@ const saveDevice = async () => {
           ? selectedConnectionId.value
           : null;
 
+      const ownAddresses = !keepSource && deviceSource === 'url_proxy';
+      if (ownAddresses && addressProblem(deviceAddresses.value)) {
+        showMessage(
+          `Web addresses: ${addressProblem(deviceAddresses.value)}`,
+          true
+        );
+        return;
+      }
+
       // Save device remote config (config + processing + palette)
       const [startH, startM] = deviceConfig.sleep_start_time
         .split(':')
@@ -3972,7 +3990,8 @@ const saveDevice = async () => {
         editingDevice.calendar_connection_id || null,
         deviceConnection,
         editingDevice.max_calendar_events || 0,
-        editingDevice.rotation_order
+        editingDevice.rotation_order,
+        ownAddresses ? addressesIn(deviceAddresses.value) : undefined
       );
 
       // Write-only: only send when the field was filled in. Blank leaves any

@@ -51,17 +51,15 @@ func TestServedThumbnailRefusesAnythingButItsOwnIDs(t *testing.T) {
 	}
 }
 
-// GORM reads a string condition as SQL: an id of "1=1" deleted every URL
-// source. The gallery routes now take numeric ids only.
+// GORM reads a string condition as SQL: an id of "1=1" deleted everything.
+// The gallery routes now take numeric ids only.
 func TestGalleryIDsMustBeNumbers(t *testing.T) {
 	n := handlerFrameDBCounter.Add(1)
 	db, err := gorm.Open(sqlite.Open(
 		fmt.Sprintf("file:handler_ids_test_%d?mode=memory&cache=shared", n)), &gorm.Config{})
 	require.NoError(t, err)
 	serialiseTestDB(t, db)
-	require.NoError(t, db.AutoMigrate(&model.URLSource{}, &model.Image{}))
-	require.NoError(t, db.Create(&model.URLSource{URL: "http://a"}).Error)
-	require.NoError(t, db.Create(&model.URLSource{URL: "http://b"}).Error)
+	require.NoError(t, db.AutoMigrate(&model.Image{}))
 	require.NoError(t, db.Create(&model.Image{FilePath: "/x.jpg"}).Error)
 
 	h := NewGalleryHandler(db, nil, t.TempDir())
@@ -77,19 +75,11 @@ func TestGalleryIDsMustBeNumbers(t *testing.T) {
 	}
 
 	for _, id := range []string{"1=1", "1 OR 1=1", "id > 0", "abc"} {
-		assert.Equal(t, http.StatusBadRequest, call(http.MethodDelete, h.DeleteURLSource, id), id)
-		assert.Equal(t, http.StatusBadRequest, call(http.MethodPut, h.UpdateURLSource, id), id)
 		assert.Equal(t, http.StatusBadRequest, call(http.MethodDelete, h.DeletePhoto, id), id)
 	}
-	var sources, images int64
-	db.Model(&model.URLSource{}).Count(&sources)
+	var images int64
 	db.Model(&model.Image{}).Count(&images)
-	assert.EqualValues(t, 2, sources)
 	assert.EqualValues(t, 1, images)
-
-	assert.Equal(t, http.StatusOK, call(http.MethodDelete, h.DeleteURLSource, "1"))
-	db.Model(&model.URLSource{}).Count(&sources)
-	assert.EqualValues(t, 1, sources)
 }
 
 // Push used to take a server path too and send whatever file it named to the

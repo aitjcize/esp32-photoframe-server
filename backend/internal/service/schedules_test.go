@@ -29,7 +29,7 @@ func inAlbum(t *testing.T, db *gorm.DB, album model.Album, imgs ...model.Image) 
 
 func bind(t *testing.T, db *gorm.DB, dev *model.Device, scheduleID, source, order string) {
 	t.Helper()
-	_, err := SetScheduleBinding(db, dev.ID, scheduleID, source, nil, order, nil)
+	_, err := SetScheduleBinding(db, dev.ID, scheduleID, source, nil, order, nil, nil)
 	require.NoError(t, err)
 }
 
@@ -112,27 +112,27 @@ func TestSetScheduleBinding_Validates(t *testing.T) {
 
 	for name, call := range map[string]func() error{
 		"bad id": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, "XYZ", model.SourceGallery, nil, "", nil)
+			_, err := SetScheduleBinding(db, dev.ID, "XYZ", model.SourceGallery, nil, "", nil, nil)
 			return err
 		},
 		"unknown source": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, morning, "flickr", nil, "", nil)
+			_, err := SetScheduleBinding(db, dev.ID, morning, "flickr", nil, "", nil, nil)
 			return err
 		},
 		"calendar is no photo source": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceGoogleCalendar, nil, "", nil)
+			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceGoogleCalendar, nil, "", nil, nil)
 			return err
 		},
 		"bad order": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceGallery, nil, "sequential", nil)
+			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceGallery, nil, "sequential", nil, nil)
 			return err
 		},
 		"connection of another source": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &cal.ID, "", nil)
+			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &cal.ID, "", nil, nil)
 			return err
 		},
 		"missing connection": func() error {
-			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, ptrUint(999), "", nil)
+			_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, ptrUint(999), "", nil, nil)
 			return err
 		},
 	} {
@@ -142,7 +142,7 @@ func TestSetScheduleBinding_Validates(t *testing.T) {
 	db.Model(&model.DeviceScheduleBinding{}).Count(&n)
 	assert.Zero(t, n, "nothing was stored")
 
-	b, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &home.ID, "", nil)
+	b, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, model.RotationRandom, b.RotationOrder, "the default order")
 	require.NotNil(t, b.ImageConnectionID)
@@ -150,7 +150,7 @@ func TestSetScheduleBinding_Validates(t *testing.T) {
 	// An update keeps the schedule's albums.
 	album := mkAlbum(t, db, "trips")
 	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: dev.ID, ScheduleID: morning, AlbumID: album.ID}).Error)
-	_, err = SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, model.RotationNewestFirst, nil)
+	_, err = SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, model.RotationNewestFirst, nil, nil)
 	require.NoError(t, err)
 	var got model.DeviceScheduleBinding
 	require.NoError(t, db.Take(&got).Error)
@@ -180,19 +180,19 @@ func TestSetScheduleBinding_SeedsTheFramesAlbums(t *testing.T) {
 		return ids
 	}
 
-	_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, "", nil)
+	_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, "", nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []uint{pets.ID}, scheduleAlbums(morning), "the frame's selection")
 
 	// An update keeps what the schedule has
 	require.NoError(t, db.Where("schedule_id = ?", morning).Delete(&model.DeviceScheduleAlbumMapping{}).Error)
 	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: dev.ID, ScheduleID: morning, AlbumID: trips.ID}).Error)
-	_, err = SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, model.RotationNewestFirst, nil)
+	_, err = SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, nil, model.RotationNewestFirst, nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []uint{trips.ID}, scheduleAlbums(morning))
 
 	// Another source than the frame's starts empty
-	_, err = SetScheduleBinding(db, dev.ID, evening, model.SourceGallery, nil, "", nil)
+	_, err = SetScheduleBinding(db, dev.ID, evening, model.SourceGallery, nil, "", nil, nil)
 	require.NoError(t, err)
 	assert.Empty(t, scheduleAlbums(evening))
 
@@ -203,7 +203,7 @@ func TestSetScheduleBinding_SeedsTheFramesAlbums(t *testing.T) {
 	require.NoError(t, db.Create(&homePets).Error)
 	require.NoError(t, db.Create(&model.DeviceAlbumMapping{DeviceID: dev.ID, AlbumID: homePets.ID}).Error)
 	const third, fourth = "11223344", "55667788"
-	_, err = SetScheduleBinding(db, dev.ID, third, model.SourceImmich, &home.ID, "", nil)
+	_, err = SetScheduleBinding(db, dev.ID, third, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []uint{homePets.ID}, scheduleAlbums(third))
 
@@ -211,7 +211,7 @@ func TestSetScheduleBinding_SeedsTheFramesAlbums(t *testing.T) {
 	other := model.Connection{Source: model.SourceImmich, Name: "Work"}
 	require.NoError(t, db.Create(&other).Error)
 	require.NoError(t, db.Model(dev).Update("image_connection_id", home.ID).Error)
-	_, err = SetScheduleBinding(db, dev.ID, fourth, model.SourceImmich, &other.ID, "", nil)
+	_, err = SetScheduleBinding(db, dev.ID, fourth, model.SourceImmich, &other.ID, "", nil, nil)
 	require.NoError(t, err)
 	assert.Empty(t, scheduleAlbums(fourth))
 }
@@ -264,7 +264,7 @@ func TestScheduleBinding_ClearAndPrune(t *testing.T) {
 	b, a, r = countSchedule(db, morning)
 	assert.Equal(t, []int64{1, 1, 1}, []int64{b, a, r})
 
-	_, err := SetScheduleBinding(db, dev.ID, morning, "", nil, "", nil)
+	_, err := SetScheduleBinding(db, dev.ID, morning, "", nil, "", nil, nil)
 	require.NoError(t, err)
 	b, a, r = countSchedule(db, morning)
 	assert.Zero(t, b+a+r, "cleared with its albums and round")
@@ -287,7 +287,7 @@ func TestScheduleBinding_CountsAsInUse(t *testing.T) {
 	hall := mkRotationDevice(t, db, model.RotationRandom)
 	study := mkRotationDevice(t, db, model.RotationRandom)
 
-	_, err := SetScheduleBinding(db, hall.ID, morning, model.SourceImmich, &home.ID, "", nil)
+	_, err := SetScheduleBinding(db, hall.ID, morning, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
 	bind(t, db, study, evening, model.SourceImmich, "")
 	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: study.ID, ScheduleID: evening, AlbumID: album.ID}).Error)
@@ -323,9 +323,9 @@ func TestReleaseRetained_OnlyWhatRefersToTheConnection(t *testing.T) {
 	dev := mkRotationDevice(t, db, model.RotationRandom)
 	// Neither schedule is in the stored config any more: both retained
 	require.NoError(t, db.Model(dev).Update("device_config", `{"rotate_schedules":[]}`).Error)
-	_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &home.ID, "", nil)
+	_, err := SetScheduleBinding(db, dev.ID, morning, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
-	_, err = SetScheduleBinding(db, dev.ID, evening, model.SourceImmich, &work.ID, "", nil)
+	_, err = SetScheduleBinding(db, dev.ID, evening, model.SourceImmich, &work.ID, "", nil, nil)
 	require.NoError(t, err)
 
 	users, err := FramesUsingConnection(db, home)
@@ -348,11 +348,11 @@ func TestReleaseRetained_NotWhenTheRemovalIsRefused(t *testing.T) {
 	require.NoError(t, db.Create(&album).Error)
 	hall := mkRotationDevice(t, db, model.RotationRandom)
 	require.NoError(t, db.Model(hall).Update("device_config", `{"rotate_schedules":[]}`).Error)
-	_, err := SetScheduleBinding(db, hall.ID, morning, model.SourceImmich, &home.ID, "", nil)
+	_, err := SetScheduleBinding(db, hall.ID, morning, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: hall.ID, ScheduleID: morning, AlbumID: album.ID}).Error)
 	study := mkRotationDevice(t, db, model.RotationRandom)
-	_, err = SetScheduleBinding(db, study.ID, evening, model.SourceImmich, &home.ID, "", nil)
+	_, err = SetScheduleBinding(db, study.ID, evening, model.SourceImmich, &home.ID, "", nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, db.Create(&model.DeviceScheduleAlbumMapping{DeviceID: study.ID, ScheduleID: evening, AlbumID: album.ID}).Error)
 
@@ -430,7 +430,7 @@ func TestScheduleBinding_HasItsOwnAIPrompt(t *testing.T) {
 		return ScheduleAI{d.AIProvider, d.AIModel, d.AIPrompt}
 	}
 	set := func(id string, ai *ScheduleAI) (*model.DeviceScheduleBinding, error) {
-		return SetScheduleBinding(db, dev.ID, id, model.SourceAIGeneration, nil, "", ai)
+		return SetScheduleBinding(db, dev.ID, id, model.SourceAIGeneration, nil, "", ai, nil)
 	}
 	usual := ScheduleAI{"openai", "gpt-image-2.6-flare", "a fox"}
 
@@ -461,4 +461,43 @@ func TestScheduleBinding_HasItsOwnAIPrompt(t *testing.T) {
 	_, err = set(morning, &ScheduleAI{Provider: "google", Prompt: " "})
 	require.NoError(t, err)
 	assert.Equal(t, usual, ai(morning), "cleared: the frame's again")
+}
+
+func TestScheduleHasItsOwnAddresses(t *testing.T) {
+	db := setupRotationDB(t)
+	dev := mkRotationDevice(t, db, model.RotationRandom)
+	dev.ImageURLs = model.URLList{"http://usual/a.jpg"}
+	urls := func(id string) model.URLList { return forSchedule(t, db, dev, id).ImageURLs }
+	set := func(id string, urls *[]string) (*model.DeviceScheduleBinding, error) {
+		return SetScheduleBinding(db, dev.ID, id, model.SourceURLProxy, nil, "", nil, urls)
+	}
+
+	_, err := set(morning, nil)
+	require.NoError(t, err)
+	assert.Equal(t, dev.ImageURLs, urls(morning), "none of its own: the frame's")
+
+	own := model.URLList{"https://own/b.jpg", "http://own/c.jpg"}
+	b, err := set(morning, &[]string{" https://own/b.jpg ", "", "http://own/c.jpg", "https://own/b.jpg"})
+	require.NoError(t, err)
+	assert.Equal(t, own, b.ImageURLs)
+	assert.Equal(t, own, urls(morning))
+	_, err = set(evening, nil)
+	require.NoError(t, err)
+	assert.Equal(t, dev.ImageURLs, urls(evening), "the other schedule keeps the frame's")
+
+	// A client that doesn't know of them, or another source, keeps them
+	bind(t, db, dev, morning, model.SourceFractal, "")
+	b, err = set(morning, nil)
+	require.NoError(t, err)
+	assert.Equal(t, own, b.ImageURLs)
+
+	for _, bad := range []string{"cam/x.jpg", "file:///etc/passwd", "http://"} {
+		_, err = set(morning, &[]string{bad})
+		assert.ErrorIs(t, err, ErrInvalidBinding, bad)
+	}
+	assert.Equal(t, own, urls(morning), "a refused one changes nothing")
+
+	_, err = set(morning, &[]string{})
+	require.NoError(t, err)
+	assert.Equal(t, dev.ImageURLs, urls(morning), "cleared: the frame's again")
 }

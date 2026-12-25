@@ -7,7 +7,6 @@ import {
   expect,
   openedSource,
   openSource,
-  openTab,
   snackbar,
   sourceBox,
   test,
@@ -16,7 +15,6 @@ import {
   startFakeImmich,
   startFakeNextcloud,
   startFakeSynology,
-  startImageHost,
 } from './support/fakes';
 
 async function openAdd(page: Page, provider: string) {
@@ -399,75 +397,4 @@ test.describe('Gallery Telegram bot', () => {
         expect.stringMatching(/^\d+$/),
       ]);
   });
-});
-
-test('URL proxy sources are added, bound to frames, edited and deleted', async ({
-  app,
-  server,
-  frame,
-  track,
-}) => {
-  const host = await track(startImageHost());
-  const f = await frame({ name: 'URL Frame' });
-  const device = await server.api('POST', 'devices', {
-    host: f.host,
-    enable_collage: false,
-    show_date: false,
-    show_weather: false,
-    weather_lat: 0,
-    weather_lon: 0,
-  });
-  await app.reload();
-  await openTab(app, 'Settings', 'URL Proxy');
-
-  await app.getByRole('button', { name: 'Add URL Source' }).click();
-  const d = dialog(app);
-  await d.getByRole('button', { name: 'Save' }).click();
-  await expect(snackbar(app)).toHaveText('URL is required');
-  await d.getByLabel('Image URL').fill(`${host.url}/a.jpg`);
-  await choose(app, d.getByLabel('Bind to Devices (Optional)'), 'URL Frame');
-  await app.keyboard.press('Escape');
-  await d.getByRole('button', { name: 'Save' }).click();
-  await expect(snackbar(app)).toHaveText('URL source added');
-
-  const row = app.locator('tbody tr').filter({ hasText: `${host.url}/a.jpg` });
-  await expect(row).toContainText('URL Frame');
-  let [src] = await server.api('GET', 'gallery/urls');
-  expect(src).toMatchObject({
-    url: `${host.url}/a.jpg`,
-    device_ids: [device.id],
-  });
-
-  await row.getByRole('button').first().click();
-  await expect(dialog(app).locator('.v-card-title')).toHaveText(
-    'Edit URL Source'
-  );
-  await dialog(app).getByLabel('Image URL').fill(`${host.url}/b.jpg`);
-  await dialog(app).getByRole('button', { name: 'Save' }).click();
-  await expect(snackbar(app)).toHaveText('URL source updated');
-  [src] = await server.api('GET', 'gallery/urls');
-  expect(src.url).toBe(`${host.url}/b.jpg`);
-
-  await app
-    .locator('tbody tr')
-    .filter({ hasText: 'b.jpg' })
-    .getByRole('button')
-    .nth(1)
-    .click();
-  await confirm(app);
-  await expect(snackbar(app)).toHaveText('URL source deleted');
-  await expect(
-    app.locator('tbody tr').filter({ hasText: 'b.jpg' })
-  ).toHaveCount(0);
-  expect(await server.api('GET', 'gallery/urls')).toEqual([]);
-  await expect(app.getByText('No URL sources added.')).toBeVisible();
-});
-
-test('an empty URL proxy list shows its empty-state row', async ({ app }) => {
-  const listed = app.waitForResponse((r) =>
-    r.url().endsWith('/api/gallery/urls')
-  );
-  await openTab(app, 'Settings', 'URL Proxy');
-  expect(await (await listed).json()).toEqual([]);
-  await expect(app.getByText('No URL sources added.')).toBeVisible();
 });

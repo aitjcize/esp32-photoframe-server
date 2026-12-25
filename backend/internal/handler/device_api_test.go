@@ -255,6 +255,31 @@ func TestUpdateDeviceSetsTheRotationOrder(t *testing.T) {
 	assert.Equal(t, model.RotationNewestFirst, a.reload(d).RotationOrder, "a rejected value changes nothing")
 }
 
+func TestUpdateDeviceSetsItsWebAddresses(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Host: "hall.local"})
+	put := func(body map[string]any) int {
+		body["host"] = "hall.local"
+		return a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID), body).Code
+	}
+	want := model.URLList{"http://cam/a.jpg", "https://cam/b.jpg"}
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"image_urls": want}))
+	assert.Equal(t, want, a.reload(d).ImageURLs)
+
+	// A client that does not send the field leaves it alone.
+	require.Equal(t, http.StatusOK, put(map[string]any{}))
+	assert.Equal(t, want, a.reload(d).ImageURLs)
+
+	for _, bad := range []string{"cam/a.jpg", "ftp://cam/a.jpg", "file:///etc/passwd"} {
+		assert.Equal(t, http.StatusBadRequest, put(map[string]any{"image_urls": []string{bad}}), bad)
+	}
+	assert.Equal(t, want, a.reload(d).ImageURLs, "a rejected value changes nothing")
+
+	require.Equal(t, http.StatusOK, put(map[string]any{"image_urls": []string{}}))
+	assert.Empty(t, a.reload(d).ImageURLs)
+}
+
 func TestDeleteDeviceDropsItsRound(t *testing.T) {
 	a := newTestApp(t)
 	d, _ := a.device(model.Device{Name: "Gone"})

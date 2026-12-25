@@ -37,6 +37,9 @@ func ApplyScheduleBinding(db *gorm.DB, device *model.Device, scheduleID string) 
 	if b.AIPrompt != "" {
 		device.AIProvider, device.AIModel, device.AIPrompt = b.AIProvider, b.AIModel, b.AIPrompt
 	}
+	if len(b.ImageURLs) > 0 {
+		device.ImageURLs = b.ImageURLs
+	}
 	return true
 }
 
@@ -82,8 +85,8 @@ func (ai ScheduleAI) checked() (ScheduleAI, error) {
 
 // SetScheduleBinding stores the binding of one schedule, or clears it when
 // source is "" (the schedule then uses the frame's settings again). A nil ai
-// keeps what the schedule has.
-func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI) (*model.DeviceScheduleBinding, error) {
+// or urls keeps what the schedule has.
+func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI, urls *[]string) (*model.DeviceScheduleBinding, error) {
 	if !model.ValidScheduleID(scheduleID) {
 		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
 	}
@@ -113,6 +116,14 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		}
 		b.AIProvider, b.AIModel, b.AIPrompt = own.Provider, own.Model, own.Prompt
 		columns = append(columns, "ai_provider", "ai_model", "ai_prompt")
+	}
+	if urls != nil {
+		own, err := model.CheckedURLs(*urls)
+		if err != nil {
+			return nil, fmt.Errorf("%w: image_urls: %v", ErrInvalidBinding, err)
+		}
+		b.ImageURLs = own
+		columns = append(columns, "image_urls")
 	}
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var existing int64

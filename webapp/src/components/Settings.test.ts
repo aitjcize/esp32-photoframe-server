@@ -951,36 +951,6 @@ describe('Settings secrets', () => {
   });
 });
 
-describe('Settings URL proxy', () => {
-  it('shows the empty-state row once the last source is deleted', async () => {
-    window.location.hash = '#src=url';
-    // The server lists one source, then (after the delete) none: null.
-    let deleted = false;
-    await mountSettings({
-      'GET gallery/urls': () => ({
-        data: deleted
-          ? null
-          : [{ id: 7, url: 'http://cam/snap.jpg', device_ids: null }],
-      }),
-      'DELETE gallery/urls/7': () => {
-        deleted = true;
-        return { data: {} };
-      },
-    });
-    expect(tab('URL Proxy')!.getAttribute('aria-selected')).toBe('true');
-    expect(document.body.textContent).toContain('http://cam/snap.jpg');
-    await click(
-      document
-        .querySelector('tbody tr .mdi-delete')!
-        .closest('button') as HTMLElement
-    );
-    await click(findButton('Confirm'));
-    expect(backend.calls('DELETE gallery/urls/7')).toHaveLength(1);
-    expect(document.body.textContent).not.toContain('http://cam/snap.jpg');
-    expect(document.body.textContent).toContain('No URL sources added.');
-  });
-});
-
 describe('Settings frame schedules', () => {
   // As the frame reports them: every setting in each schedule
   const serverUrl = `http://${window.location.hostname}:9607/image`;
@@ -1118,6 +1088,7 @@ describe('Settings frame schedules', () => {
       album_ids: [7],
       albums: { gallery: [7] },
       ai: null,
+      addresses: null,
     });
     await click(tab('Auto Rotate')!);
     expect(document.body.textContent).toContain(
@@ -1139,6 +1110,62 @@ describe('Settings frame schedules', () => {
     // The storage schedule: nothing to bind or clear.
     expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toEqual([]);
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
+  });
+
+  describe('web addresses', () => {
+    const open = async (own: string[], frame: string[]) => {
+      const binding = {
+        ...boundFrame.schedule_bindings[0],
+        source: 'url_proxy',
+        image_urls: own,
+      };
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET devices': {
+          data: [
+            { ...boundFrame, image_urls: frame, schedule_bindings: [binding] },
+          ],
+        },
+      });
+      await click(editButton(0));
+      await click(tab('Auto Rotate')!);
+      await click(document.querySelector('button[title="Edit schedule 1"]')!);
+    };
+    const field = () => inputByLabel('Addresses');
+    const doneButton = () =>
+      findButton('Done', '.v-dialog') as HTMLButtonElement;
+    const save = async () => {
+      await click(doneButton());
+      await click(findButton('Save', '.v-dialog'));
+      return backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body;
+    };
+
+    it("are the frame's until changed for the schedule", async () => {
+      await open([], ['http://cam/a.jpg', 'http://cam/b.jpg']);
+      expect(field().value).toBe('http://cam/a.jpg\nhttp://cam/b.jpg');
+      expect(await save()).not.toHaveProperty('image_urls');
+      expect(backend.calls('PUT devices/1')[0].body).not.toHaveProperty(
+        'image_urls'
+      );
+    });
+
+    it('are its own once it has some', async () => {
+      await open(['http://own/a.jpg'], ['http://cam/a.jpg']);
+      expect(field().value).toBe('http://own/a.jpg');
+      await typeInto(field(), 'http://own/b.jpg\n\n https://own/c.jpg ');
+      expect(await save()).toMatchObject({
+        source: 'url_proxy',
+        image_urls: ['http://own/b.jpg', 'https://own/c.jpg'],
+      });
+    });
+
+    it('must be of the web', async () => {
+      await open([], ['http://cam/a.jpg']);
+      for (const bad of ['', 'cam/a.jpg']) {
+        await typeInto(field(), bad);
+        expect(doneButton().disabled).toBe(true);
+      }
+    });
   });
 
   describe('AI Generation of its own', () => {

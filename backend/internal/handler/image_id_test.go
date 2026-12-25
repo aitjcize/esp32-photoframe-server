@@ -86,8 +86,7 @@ func TestServeImageSendsNoImageIDWithoutAStableSource(t *testing.T) {
 		_, _ = w.Write(img)
 	}))
 	defer srv.Close()
-	require.NoError(t, a.db.Create(&model.URLSource{URL: srv.URL + "/pic.png"}).Error)
-	_, tok = a.device(model.Device{Name: "url", Source: model.SourceURLProxy, Width: 64, Height: 40})
+	_, tok = a.device(model.Device{Name: "url", Source: model.SourceURLProxy, ImageURLs: model.URLList{srv.URL + "/pic.png"}, Width: 64, Height: 40})
 	rec = a.request(http.MethodGet, "/image", nil, tok)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	_, has = rec.Header()["X-Image-Id"]

@@ -112,11 +112,6 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.PUT("/gallery/albums/:id", r.Gallery.UpdateGalleryAlbum)
 	protectedApi.DELETE("/gallery/albums/:id", r.Gallery.DeleteGalleryAlbum)
 	protectedApi.PUT("/gallery/photos/:id/album", r.Gallery.SetPhotoAlbum)
-	// URL Proxy
-	protectedApi.POST("/gallery/urls", r.Gallery.CreateURLSource)
-	protectedApi.GET("/gallery/urls", r.Gallery.ListURLSources)
-	protectedApi.PUT("/gallery/urls/:id", r.Gallery.UpdateURLSource)
-	protectedApi.DELETE("/gallery/urls/:id", r.Gallery.DeleteURLSource)
 
 	// Connections (Protected): Immich servers, Synology accounts, Google
 	// accounts. One generic set of routes keyed by connection id replaces the

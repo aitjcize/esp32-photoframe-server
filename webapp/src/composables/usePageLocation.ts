@@ -9,8 +9,6 @@ export interface PageLocation {
   source: string;
   // From an old #gtab= link: a provider whose first connection is meant
   provider?: string;
-  // A tab of the settings
-  section?: 'urls';
 }
 
 const FRAMES: PageLocation = { tab: 'frames', source: '' };
@@ -19,10 +17,6 @@ const FRAMES: PageLocation = { tab: 'frames', source: '' };
 const sourceOr = (key = '') => (/^(gallery|conn:\d+)$/.test(key) ? key : '');
 
 export function parsePageHash(hash: string): PageLocation {
-  // The addresses of pictures were among the photo sources before
-  if (/^#(photos\/|.*\b(src|gtab)=)url$/.test(hash)) {
-    return { tab: 'settings', source: '', section: 'urls' };
-  }
   const page = /^#(frames|settings|photos)(?:\/([\w:-]+))?$/.exec(hash);
   if (page) {
     const tab = page[1] as PageTab;
@@ -63,5 +57,5 @@ export function usePageLocation() {
   onMounted(() => window.addEventListener('hashchange', follow));
   onUnmounted(() => window.removeEventListener('hashchange', follow));
 
-  return { tab, source, provider: start.provider, section: start.section };
+  return { tab, source, provider: start.provider };
 }

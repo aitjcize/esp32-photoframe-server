@@ -84,6 +84,7 @@ export interface Device {
   ai_provider?: string;
   ai_model?: string;
   ai_prompt?: string;
+  image_urls?: string[];
   layout?: string;
   display_mode?: string;
   background_color?: string;
@@ -239,7 +240,8 @@ export const updateDevice = async (
   calendarConnectionId?: number | null,
   imageConnectionId?: number | null,
   maxCalendarEvents?: number,
-  rotationOrder?: string
+  rotationOrder?: string,
+  imageUrls?: string[]
 ) => {
   const response = await api.put(`/devices/${id}`, {
     name,
@@ -268,6 +270,7 @@ export const updateDevice = async (
       max_calendar_events: maxCalendarEvents,
     }),
     ...(rotationOrder !== undefined && { rotation_order: rotationOrder }),
+    ...(imageUrls && { image_urls: imageUrls }),
   });
   return response.data;
 };
@@ -318,17 +321,21 @@ export interface ScheduleBinding {
   ai_provider?: string;
   ai_model?: string;
   ai_prompt?: string;
+  // Its own web addresses; empty when those are the frame's
+  image_urls?: string[];
 }
 
 // Binds a schedule to a source, or back to the frame's settings with ''.
-// Without ai it keeps what it has of its own; an empty prompt clears that.
+// Without ai or imageUrls it keeps what it has of its own; an empty one clears
+// that.
 export const setScheduleBinding = async (
   deviceId: number,
   scheduleId: string,
   source: string,
   imageConnectionId: number | null = null,
   rotationOrder = 'random',
-  ai?: AiSettings
+  ai?: AiSettings,
+  imageUrls?: string[]
 ) => {
   const response = await api.put(
     `/devices/${deviceId}/schedules/${scheduleId}`,
@@ -341,6 +348,7 @@ export const setScheduleBinding = async (
         ai_model: ai.model,
         ai_prompt: ai.prompt,
       }),
+      ...(imageUrls && { image_urls: imageUrls }),
     }
   );
   return response.data;
@@ -379,36 +387,6 @@ export const updateDeviceConfig = async (
   config: Record<string, unknown>
 ) => {
   const response = await api.put(`/devices/${id}/config`, config);
-  return response.data;
-};
-
-export const createURLSource = async (url: string, deviceIDs: number[]) => {
-  const response = await api.post('gallery/urls', {
-    url,
-    device_ids: deviceIDs,
-  });
-  return response.data;
-};
-
-export const updateURLSource = async (
-  id: number,
-  url: string,
-  deviceIDs: number[]
-) => {
-  const response = await api.put(`/gallery/urls/${id}`, {
-    url,
-    device_ids: deviceIDs,
-  });
-  return response.data;
-};
-
-export const listURLSources = async () => {
-  const response = await api.get('gallery/urls');
-  return response.data;
-};
-
-export const deleteURLSource = async (id: number) => {
-  const response = await api.delete(`/gallery/urls/${id}`);
   return response.data;
 };
 

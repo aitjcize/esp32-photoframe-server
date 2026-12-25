@@ -885,7 +885,7 @@ func TestMigrationPrunesWithItsStore(t *testing.T) {
 					defer close(done)
 					assert.NoError(t, a.db.Model(&model.Device{}).Where("id = ?", d.ID).
 						Updates(map[string]any{"device_config": saved, "config_last_updated": 999}).Error)
-					_, err := service.SetScheduleBinding(a.db, d.ID, "dddddddd", model.SourceFractal, nil, "", nil)
+					_, err := service.SetScheduleBinding(a.db, d.ID, "dddddddd", model.SourceFractal, nil, "", nil, nil)
 					assert.NoError(t, err)
 				}()
 				select {
@@ -990,7 +990,7 @@ func TestSaveFromAnotherAddressKeepsAnUnmovedSchedule(t *testing.T) {
 func TestStoreThenPruneOnlyAfterTheStore(t *testing.T) {
 	a := newTestApp(t)
 	d, _ := a.device(model.Device{DeviceConfig: `{"rotate_schedules":[{"id":"aaaaaaaa","cron":["0 8 *"],"source":"url"}]}`})
-	_, err := service.SetScheduleBinding(a.db, d.ID, "aaaaaaaa", model.SourceFractal, nil, "", nil)
+	_, err := service.SetScheduleBinding(a.db, d.ID, "aaaaaaaa", model.SourceFractal, nil, "", nil, nil)
 	require.NoError(t, err)
 	const without = `{"rotate_schedules":[{"id":"bbbbbbbb","cron":["0 9 *"],"source":"storage"}]}`
 

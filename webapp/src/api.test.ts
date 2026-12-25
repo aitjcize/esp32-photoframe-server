@@ -3,17 +3,14 @@ import { fakeBackend } from './test/helpers';
 import {
   addDevice,
   changeFramePassword,
-  createURLSource,
   deleteDevice,
   deletePhoto,
-  deleteURLSource,
   getDeviceConfig,
   getSettings,
   getStatus,
   listDevices,
   listPhotos,
   listSessions,
-  listURLSources,
   pushToDevice,
   refreshDevice,
   wakeDevice,
@@ -24,7 +21,6 @@ import {
   updateDevice,
   updateDeviceConfig,
   updateSettings,
-  updateURLSource,
 } from './api';
 
 let backend: ReturnType<typeof fakeBackend>;
@@ -277,18 +273,6 @@ describe('api endpoint wrappers', () => {
       { config: { auto_rotate: true } },
     ],
     [
-      'createURLSource',
-      () => createURLSource('http://x/a.jpg', [1, 2]),
-      'POST gallery/urls',
-      { url: 'http://x/a.jpg', device_ids: [1, 2] },
-    ],
-    [
-      'updateURLSource',
-      () => updateURLSource(8, 'http://x/b.jpg', []),
-      'PUT gallery/urls/8',
-      { url: 'http://x/b.jpg', device_ids: [] },
-    ],
-    [
       'updateAccount',
       () => updateAccount('old', 'newuser', 'newpass'),
       'POST auth/account',
@@ -311,8 +295,6 @@ describe('api endpoint wrappers', () => {
     ['refreshDevice', () => refreshDevice(4), 'POST devices/4/refresh'],
     ['deleteDevice', () => deleteDevice(4), 'DELETE devices/4'],
     ['getDeviceConfig', () => getDeviceConfig(4), 'GET devices/4/config'],
-    ['listURLSources', () => listURLSources(), 'GET gallery/urls'],
-    ['deleteURLSource', () => deleteURLSource(6), 'DELETE gallery/urls/6'],
     ['deletePhoto', () => deletePhoto(6), 'DELETE gallery/photos/6'],
     ['listSessions', () => listSessions(), 'GET auth/sessions'],
     ['revokeSession', () => revokeSession(3), 'DELETE auth/sessions/3'],

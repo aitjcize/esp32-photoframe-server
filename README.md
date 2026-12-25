@@ -16,7 +16,7 @@ Mix and match photo sources per device:
 | [Nextcloud Memories](https://memories.gallery/) | The Memories app on your Nextcloud — sync albums (yours and ones shared with you) or the All Photos / Favorites / On This Day views. Contributed by [@Whisprin](https://github.com/Whisprin) ([#70](https://github.com/aitjcize/esp32-photoframe-server/pull/70)). | Community |
 | [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums (including ones other users shared with your account), folders, or the whole Personal Space. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
 | [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. | Official |
-| URL Proxy | Display images from any image URL. | Official |
+| Web addresses | Display images from any image URL. | Official |
 | AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image) or [Google Gemini](https://ai.google.dev/) (Nano Banana). | Official |
 | Fractal | Generated Mandelbrot zooms. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
 | DLA | Generated diffusion-limited aggregation patterns. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
@@ -224,11 +224,13 @@ A Telegram bot is an optional way to add photos to the **Gallery** source — se
 3. Send a photo (or `/start`) to your bot. The first chat to write to it becomes the bot's owner; photos from any other chat are refused, since anyone can find a bot by its username. To let more chats send photos (a family group, another phone), add their chat IDs under **Allowed chats** in the same section; a refused chat is told its ID. Each chat can send up to 20 photos an hour.
 4. Photos are added to the Gallery, and frames using the Gallery source will show them. With albums set up, **Upload to album** in the same section chooses which album the bot files photos under.
 
-### URL Proxy Setup
+### Web Addresses Setup
 
-1. Open **Settings → URL Proxy**.
-2. Add URLs to images you want to display.
-3. Assign URLs to specific devices.
+Shows pictures from anywhere on the web, such as a camera's snapshot or a weather map.
+
+1. Edit a frame in the **Frames** tab and open **Auto Rotate**, then one of its schedules.
+2. With **Use this server as image source** on, choose **Web addresses** under **Photos from this server**.
+3. Enter the address of the picture. With several, one on each line, one of them is picked at random each time.
 
 ### AI Generation Setup
 

@@ -138,6 +138,7 @@ describe('schedules', () => {
       album_ids: [7],
       albums: { gallery: [7], immich: null },
       ai: { provider: 'openai', model: 'm', prompt: 'A fox' },
+      addresses: 'http://a/1.jpg',
     };
     const copy = copyBinding(from.binding);
     expect(copy).toEqual(from.binding);
@@ -154,6 +155,7 @@ describe('schedules', () => {
       album_ids: [],
       albums: {},
       ai: null,
+      addresses: null,
     });
     expect(newSchedule(false)).toMatchObject(SCHEDULE_DEFAULTS);
     expect(newSchedule(false).binding.key).toBe('gallery');

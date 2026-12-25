@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"math/rand/v2"
 
 	"gorm.io/gorm"
 
@@ -10,51 +11,33 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 )
 
-// urlProxySource is the registry plugin for "URL proxy" sources — arbitrary
-// HTTP image URLs configured per-device. Unlike the photo-library sources
-// it doesn't store anything in the images table; URLs live in url_sources
-// with a device mapping, and we fetch one at request time.
-type urlProxySource struct {
-	db *gorm.DB
-}
+// urlProxySource is the registry plugin for "Web addresses": pictures at HTTP
+// addresses set for the frame, or for its schedule. It stores nothing in the
+// images table; one is fetched at request time.
+type urlProxySource struct{}
 
 // NewURLProxySource constructs the plugin.
-func NewURLProxySource(db *gorm.DB) imagesource.Source {
-	return &urlProxySource{db: db}
+func NewURLProxySource() imagesource.Source {
+	return urlProxySource{}
 }
 
-func (s *urlProxySource) Name() string { return model.SourceURLProxy }
+func (urlProxySource) Name() string { return model.SourceURLProxy }
 
-func (s *urlProxySource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
-	var deviceID *uint
-	if req.Device != nil {
-		deviceID = &req.Device.ID
-	}
-
-	var picked model.URLSource
-	query := s.db.Table("url_sources").Select("url_sources.id, url_sources.url").
-		Joins("LEFT JOIN device_url_mappings ON url_sources.id = device_url_mappings.url_source_id")
-	if deviceID != nil {
-		query = query.Where("device_url_mappings.device_id = ? OR device_url_mappings.device_id IS NULL", *deviceID)
-	} else {
-		query = query.Where("device_url_mappings.device_id IS NULL")
-	}
-	if err := query.Order("RANDOM()").Limit(1).Scan(&picked).Error; err != nil {
-		return nil, err
-	}
-	if picked.URL == "" {
+func (urlProxySource) Fetch(req *imagesource.Request) (*imagesource.Response, error) {
+	if req.Device == nil || len(req.Device.ImageURLs) == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
+	from := req.Device.ImageURLs[rand.IntN(len(req.Device.ImageURLs))]
 
-	resp, err := imageops.Download.Get(picked.URL)
+	resp, err := imageops.Download.Get(from)
 	if err != nil {
-		return nil, fmt.Errorf("fetch %s: %w", picked.URL, err)
+		return nil, fmt.Errorf("fetch %s: %w", from, err)
 	}
 	defer resp.Body.Close()
 
 	img, _, err := imageops.Decode(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("decode %s: %w", picked.URL, err)
+		return nil, fmt.Errorf("decode %s: %w", from, err)
 	}
 	return &imagesource.Response{Image: img}, nil
 }

@@ -95,7 +95,7 @@ func newTestApp(t *testing.T) *testApp {
 	sources.Register(service.NewSynologyPhotosSource(database, conns))
 	sources.Register(service.NewTopicSourcePlugin(database, model.SourceUnsplash))
 	sources.Register(service.NewTopicSourcePlugin(database, model.SourcePexels))
-	sources.Register(service.NewURLProxySource(database))
+	sources.Register(service.NewURLProxySource())
 	ai := service.NewAIGenerationService(settings)
 	sources.Register(service.NewAIGenerationSource(ai))
 	sources.Register(service.NewFractalSource(generative))

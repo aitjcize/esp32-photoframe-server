@@ -261,7 +261,7 @@ export type DeviceSourceItem = {
 
 export const BUILT_IN_DEVICE_SOURCES: DeviceSourceItem[] = [
   { value: 'gallery', title: 'Gallery', icon: 'mdi-image-multiple' },
-  { value: 'url_proxy', title: 'URL Proxy', icon: 'mdi-link-variant' },
+  { value: 'url_proxy', title: 'Web addresses', icon: 'mdi-link-variant' },
   { value: 'ai_generation', title: 'AI Generation', icon: 'mdi-creation' },
   {
     value: 'fractal',

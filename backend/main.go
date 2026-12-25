@@ -140,7 +140,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	sourceRegistry.Register(service.NewSynologyPhotosSource(database, connections))
 	sourceRegistry.Register(service.NewTopicSourcePlugin(database, model.SourceUnsplash))
 	sourceRegistry.Register(service.NewTopicSourcePlugin(database, model.SourcePexels))
-	sourceRegistry.Register(service.NewURLProxySource(database))
+	sourceRegistry.Register(service.NewURLProxySource())
 	sourceRegistry.Register(service.NewAIGenerationSource(aiGenerationService))
 	sourceRegistry.Register(service.NewFractalSource(generativeService))
 	sourceRegistry.Register(service.NewDLASource(generativeService))

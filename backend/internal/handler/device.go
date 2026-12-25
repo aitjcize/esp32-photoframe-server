@@ -414,6 +414,8 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 		// One of the model.Rotation* orders (nil: unchanged, for clients
 		// that predate the setting).
 		RotationOrder *string `json:"rotation_order"`
+		// The addresses url_proxy shows (nil: unchanged, likewise).
+		ImageURLs *[]string `json:"image_urls"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -426,6 +428,13 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	if req.RotationOrder != nil && model.KnownRotationOrder(*req.RotationOrder) == "" {
 		return respondError(c, http.StatusBadRequest,
 			"rotation_order must be random, oldest_first or newest_first")
+	}
+	var imageURLs model.URLList
+	if req.ImageURLs != nil {
+		var err error
+		if imageURLs, err = model.CheckedURLs(*req.ImageURLs); err != nil {
+			return respondError(c, http.StatusBadRequest, "image_urls: "+err.Error())
+		}
 	}
 
 	if req.Layout == "" {
@@ -459,6 +468,9 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	if req.RotationOrder != nil {
 		fields["rotation_order"] = *req.RotationOrder
 	}
+	if req.ImageURLs != nil {
+		fields["image_urls"] = imageURLs
+	}
 	if err := h.db.Model(device).Updates(fields).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
@@ -467,6 +479,9 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	}
 	if req.RotationOrder != nil {
 		device.RotationOrder = *req.RotationOrder
+	}
+	if req.ImageURLs != nil {
+		device.ImageURLs = imageURLs
 	}
 	device.Source = req.Source
 	device.ImageConnectionID = imageConn
@@ -823,8 +838,9 @@ func (h *DeviceHandler) UpdateDeviceAlbums(c echo.Context) error {
 // UpdateScheduleBinding points one schedule of the frame at its own photo
 // source, or back at the frame's settings with source "".
 // PUT /api/devices/:id/schedules/:sid  body: {source, image_connection_id,
-// rotation_order, ai_provider, ai_model, ai_prompt}; without ai_prompt the
-// schedule keeps its own, and an empty one is the frame's.
+// rotation_order, ai_provider, ai_model, ai_prompt, image_urls}; without
+// ai_prompt or image_urls the schedule keeps its own, and an empty one is the
+// frame's.
 func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -842,6 +858,8 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 		AIProvider string  `json:"ai_provider"`
 		AIModel    string  `json:"ai_model"`
 		AIPrompt   *string `json:"ai_prompt"`
+
+		ImageURLs *[]string `json:"image_urls"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -850,7 +868,7 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	if req.AIPrompt != nil {
 		ai = &service.ScheduleAI{Provider: req.AIProvider, Model: req.AIModel, Prompt: *req.AIPrompt}
 	}
-	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, ai)
+	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, ai, req.ImageURLs)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidBinding) {
 			return respondError(c, http.StatusBadRequest, err.Error())

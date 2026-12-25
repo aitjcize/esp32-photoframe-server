@@ -3,6 +3,7 @@
 import { computed } from 'vue';
 import AiFields from './AiFields.vue';
 import AlbumPicker from './AlbumPicker.vue';
+import WebAddressFields from './WebAddressFields.vue';
 import type { AiSettings } from '../api';
 import { AI_PROVIDERS } from '../utils/deviceSettings';
 import type { DeviceSourceItem } from '../utils/deviceSettings';
@@ -23,6 +24,8 @@ const props = defineProps<{
   loadAlbums?: (source: string) => Promise<number[] | null>;
   // What the frame has AI Generation make
   frameAi: AiSettings;
+  // The web addresses it has, for schedules without their own
+  frameAddresses: string;
   // The AI services this server has a key for
   aiServices: string[];
 }>();
@@ -119,6 +122,12 @@ async function setKey(key: string) {
         hide-details
       />
     </template>
+    <WebAddressFields
+      v-if="source === 'url_proxy'"
+      class="mt-3 mb-2"
+      :model-value="binding.addresses ?? frameAddresses"
+      @update:model-value="(own) => (binding.addresses = own)"
+    />
     <template v-if="source === 'ai_generation'">
       <v-alert
         v-if="!aiServices.length"
