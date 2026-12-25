@@ -206,6 +206,12 @@ Requires the [Memories](https://apps.nextcloud.com/apps/memories) app on your Ne
 
 As with Immich, each Nextcloud connection keeps its own albums and schedule, and a frame can draw from one connection or from **Any Nextcloud Memories connection**.
 
+### Gallery upload capture dates
+
+Gallery uploads read EXIF `DateTimeOriginal` before image normalization, so **Show Photo Date** can display the capture day for uploads from the web UI as well as connected photo sources. A missing or unreadable capture date stays unknown; the file or upload timestamp is never substituted. Existing gallery records are not backfilled.
+
+Clients that crop or re-encode an image can preserve its known capture date with optional multipart fields on `POST /api/gallery/upload`: `photo_taken_at` (RFC3339 timestamp) and `photo_date_local` (`true` to preserve camera wall-clock time without a timezone shift). Omitting the date reads EXIF; sending an explicitly empty date suppresses EXIF fallback. Invalid timestamps and boolean values return HTTP 400 before the upload is stored. The upload and gallery list responses include `photo_taken_at` and `photo_date_local`.
+
 ### Gallery Albums
 
 The Gallery is the server's own photo store: uploads from the dashboard and photos sent to the Telegram bot. Albums are folders inside it.
