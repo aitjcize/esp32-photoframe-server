@@ -1,9 +1,11 @@
 package synology
 
 import (
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -389,7 +391,27 @@ func (c *Client) GetPhoto(id int, cacheKey string, size string, album AlbumRef, 
 		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, fullURL)
 	}
 
-	return imageops.ReadLimited(resp.Body)
+	return readPhoto(resp.Body)
+}
+
+// readPhoto reads a photo. DSM answers some failures, such as an expired
+// session, with 200 and a JSON error in its place.
+func readPhoto(body io.Reader) ([]byte, error) {
+	data, err := imageops.ReadLimited(body)
+	if err != nil {
+		return nil, err
+	}
+	var result struct {
+		Success *bool `json:"success"`
+		Error   struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) &&
+		json.Unmarshal(data, &result) == nil && result.Success != nil && !*result.Success {
+		return nil, fmt.Errorf("api call failed with code: %d", result.Error.Code)
+	}
+	return data, nil
 }
 
 // DownloadPhoto fetches the full image using the Download API
@@ -414,5 +436,5 @@ func (c *Client) DownloadPhoto(id int) ([]byte, error) {
 		return nil, fmt.Errorf("download returned status: %d (URL: %s)", resp.StatusCode, endpoint)
 	}
 
-	return imageops.ReadLimited(resp.Body)
+	return readPhoto(resp.Body)
 }

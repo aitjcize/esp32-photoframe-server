@@ -29,6 +29,12 @@ func jpegBytes(t *testing.T, w, h int) []byte {
 // favorite, answering only the API key "immich-key".
 func fakeImmich(t *testing.T) *httptest.Server {
 	t.Helper()
+	return fakeImmichWith(t, func() []byte { return nil })
+}
+
+// fakeImmichWith answers photos with instead's bytes when it has any.
+func fakeImmichWith(t *testing.T, instead func() []byte) *httptest.Server {
+	t.Helper()
 	photo := jpegBytes(t, 120, 80)
 	asset := func(id string) map[string]any {
 		return map[string]any{
@@ -55,6 +61,10 @@ func fakeImmich(t *testing.T) *httptest.Server {
 		case r.URL.Path == "/api/search/metadata":
 			json.NewEncoder(w).Encode(map[string]any{"assets": map[string]any{"items": []any{asset("fav1")}, "nextPage": nil}})
 		case strings.HasPrefix(r.URL.Path, "/api/assets/"):
+			if other := instead(); other != nil {
+				w.Write(other)
+				return
+			}
 			w.Write(photo)
 		default:
 			http.NotFound(w, r)
@@ -143,6 +153,30 @@ func TestImmichConnectionEndToEnd(t *testing.T) {
 	rec = a.admin(http.MethodPost, base+"/clear", nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, float64(0), count())
+}
+
+// Clients keep a thumbnail for a day, so what isn't one must not pass as one.
+func TestAThumbnailIsNeverSomethingElse(t *testing.T) {
+	a := newTestApp(t)
+	var other []byte
+	im := fakeImmichWith(t, func() []byte { return other })
+	id := idOf(a.createConnection(map[string]any{
+		"source": model.SourceImmich, "config": map[string]any{"url": im.URL, "api_key": "immich-key"},
+	}))
+	img := model.Image{Source: model.SourceImmich, ExternalID: "a1", ConnectionID: &id}
+	require.NoError(t, a.db.Create(&img).Error)
+	path := fmt.Sprintf("/api/gallery/thumbnail/%d", img.ID)
+
+	for _, body := range []string{`{"success":false}`, "<html>login</html>"} {
+		other = []byte(body)
+		rec := a.admin(http.MethodGet, path, nil)
+		assert.Equal(t, http.StatusBadGateway, rec.Code)
+		assert.Empty(t, rec.Header().Get("Cache-Control"))
+	}
+	other = nil
+	rec := a.admin(http.MethodGet, path, nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Header().Get("Cache-Control"), "max-age")
 }
 
 func TestImmichConnectionRejectsABadKey(t *testing.T) {

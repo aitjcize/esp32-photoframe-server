@@ -361,6 +361,19 @@ var thumbnailImageTypes = map[string]bool{
 	"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true,
 }
 
+// proxiedThumbnail serves what a photo service answered. From the dashboard's
+// origin, and kept by clients for a day: only an image, never an error page.
+func proxiedThumbnail(c echo.Context, item model.Image, data []byte) error {
+	ctype := http.DetectContentType(data)
+	if !thumbnailImageTypes[ctype] {
+		log.Printf("thumbnail %d: %s answered with %s of %d bytes", item.ID, item.Source, ctype, len(data))
+		return respondError(c, http.StatusBadGateway, "the photo service returned a non-image thumbnail")
+	}
+	c.Response().Header().Set("X-Content-Type-Options", "nosniff")
+	c.Response().Header().Set("Cache-Control", "public, max-age=86400")
+	return c.Blob(http.StatusOK, ctype, data)
+}
+
 // GetThumbnail serves the thumbnail for a photo.
 // If it's a local/google photo, it serves/generates from disk.
 // If it's a Synology photo, it proxies from Synology API.
@@ -392,10 +405,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 			fmt.Printf("Failed to fetch synology thumbnail (ID=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch synology thumbnail")
 		}
-		c.Response().Header().Set("Content-Type", "image/jpeg")
-		c.Response().Header().Set("Cache-Control", "public, max-age=86400") // Cache for 1 day
-		_, err = c.Response().Write(thumbBytes)
-		return err
+		return proxiedThumbnail(c, item, thumbBytes)
 	}
 
 	// Case 1b: Immich (Proxy)
@@ -409,10 +419,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 			fmt.Printf("Failed to fetch immich thumbnail (asset=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch immich thumbnail")
 		}
-		c.Response().Header().Set("Content-Type", "image/jpeg")
-		c.Response().Header().Set("Cache-Control", "public, max-age=86400")
-		_, err = c.Response().Write(thumbBytes)
-		return err
+		return proxiedThumbnail(c, item, thumbBytes)
 	}
 
 	// Case 1b': Nextcloud Memories (Proxy)
@@ -426,17 +433,7 @@ func (h *GalleryHandler) GetThumbnail(c echo.Context) error {
 			fmt.Printf("Failed to fetch nextcloud thumbnail (file=%s): %v\n", item.ExternalID, err)
 			return respondError(c, http.StatusInternalServerError, "failed to fetch nextcloud thumbnail")
 		}
-		// Served from the dashboard's origin: only an image, never what a
-		// server (or a proxy's error page) answered instead.
-		ctype := http.DetectContentType(thumbBytes)
-		if !thumbnailImageTypes[ctype] {
-			return respondError(c, http.StatusBadGateway, "nextcloud returned a non-image thumbnail")
-		}
-		c.Response().Header().Set("Content-Type", ctype)
-		c.Response().Header().Set("X-Content-Type-Options", "nosniff")
-		c.Response().Header().Set("Cache-Control", "public, max-age=86400")
-		_, err = c.Response().Write(thumbBytes)
-		return err
+		return proxiedThumbnail(c, item, thumbBytes)
 	}
 
 	// Case 1c: Search-topic sources (unsplash/pexels) store a remote image
@@ -542,13 +539,20 @@ func (h *GalleryHandler) generateThumbnail(srcPath, destPath string) error {
 	dst := image.NewRGBA(image.Rect(0, 0, targetW, targetH))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, bounds, draw.Over, nil)
 
-	out, err := os.Create(destPath)
+	// Renamed into place: another request may read it at any time
+	out, err := os.CreateTemp(thumbsDir, "new-*")
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-
-	return jpeg.Encode(out, dst, &jpeg.Options{Quality: 80})
+	defer os.Remove(out.Name())
+	err = jpeg.Encode(out, dst, &jpeg.Options{Quality: 80})
+	if closeErr := out.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(out.Name(), destPath)
 }
 
 // DeletePhoto deletes a single photo

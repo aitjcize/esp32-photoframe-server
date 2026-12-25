@@ -23,6 +23,8 @@ type photoNAS struct {
 	logins     atomic.Int32
 	logouts    atomic.Int32
 	thumbFails atomic.Bool
+	// Answers thumbnails as DSM does once the session is gone, until a login
+	expired atomic.Bool
 }
 
 func newPhotoNAS(t *testing.T) *photoNAS {
@@ -35,6 +37,7 @@ func newPhotoNAS(t *testing.T) *photoNAS {
 		switch {
 		case r.URL.Path == "/webapi/auth.cgi" && q.Get("method") == "login":
 			n.logins.Add(1)
+			n.expired.Store(false)
 			fmt.Fprint(w, `{"success":true,"data":{"sid":"sid-1","synotoken":"tok-1"}}`)
 		case r.URL.Path == "/webapi/auth.cgi":
 			n.logouts.Add(1)
@@ -50,6 +53,10 @@ func newPhotoNAS(t *testing.T) *photoNAS {
 				`{"id":12,"filename":"tall.jpg","additional":{"thumbnail":{"xl":"12_x"},"resolution":{"width":0,"height":0}}}]}}`)
 		case q.Get("api") == `"SYNO.Foto.Thumbnail"`:
 			n.thumbs.Add(1)
+			if n.expired.Load() {
+				fmt.Fprint(w, `{"error":{"code":119},"success":false}`)
+				return
+			}
 			if n.thumbFails.Load() {
 				w.WriteHeader(http.StatusNotFound)
 				return
@@ -125,6 +132,20 @@ func TestSynologyImportKeepsUnmeasurablePhotos(t *testing.T) {
 	var tall model.Image
 	require.NoError(t, db.Where("external_id = ?", "12").First(&tall).Error)
 	assert.Zero(t, tall.Width)
+}
+
+func TestSynologyThumbnailsSignInAgainWhenTheSessionIsGone(t *testing.T) {
+	nas := newPhotoNAS(t)
+	svc, _, _, _ := synologyServiceAt(t, nas.srv.URL)
+	require.NoError(t, svc.SetSyncAlbums([]string{"5"}, false))
+	require.NoError(t, svc.ImportPhotos())
+	logins := nas.logins.Load()
+
+	nas.expired.Store(true)
+	data, err := svc.GetPhoto(11, "", "small")
+	require.NoError(t, err)
+	assert.Equal(t, testJPEG(t, 30, 60), data)
+	assert.Equal(t, logins+1, nas.logins.Load())
 }
 
 func TestSynologyFetchAlbumAssetsRejectsANonNumericAlbum(t *testing.T) {

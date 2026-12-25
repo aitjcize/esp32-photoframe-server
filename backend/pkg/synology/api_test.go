@@ -282,6 +282,16 @@ func TestGetPhotoSizeMappingAndToken(t *testing.T) {
 	}
 }
 
+// DSM says so with 200 and JSON where the photo would be.
+func TestAPhotoIsNeverAnErrorAnswer(t *testing.T) {
+	body := `{"error":{"code":119},"success":false}`
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) })
+	_, err := c.GetPhoto(1, "k", "small", AlbumRef{}, "tok")
+	assert.ErrorContains(t, err, "code: 119")
+	_, err = c.DownloadPhoto(1)
+	assert.ErrorContains(t, err, "code: 119")
+}
+
 func TestGetPhotoUnreachable(t *testing.T) {
 	c, err := NewClient("http://127.0.0.1:1", "me", "pw", false)
 	require.NoError(t, err)
