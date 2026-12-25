@@ -37,6 +37,7 @@ func authMiddleware(authService *service.AuthService, allowDevice bool) echo.Mid
 				return c.JSON(http.StatusForbidden, map[string]string{"error": "device tokens can only fetch images and sync config"})
 			}
 
+			c.Set("token", tokenString)
 			c.Set("user_id", claims.UserID)
 			c.Set("username", claims.Username)
 			if claims.DeviceID > 0 {

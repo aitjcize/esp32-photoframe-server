@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
 
 func TestHealthCheckIsPublicAndReportsVersion(t *testing.T) {
@@ -74,6 +76,42 @@ func TestLogin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRefreshExtendsTheSameSession(t *testing.T) {
+	a := newTestApp(t)
+	_, deviceTok := a.device(model.Device{})
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodPost, "/api/auth/refresh", nil, "").Code)
+	assert.Equal(t, http.StatusForbidden, a.request(http.MethodPost, "/api/auth/refresh", nil, deviceTok).Code)
+
+	// A day left of it
+	soon := time.Now().Add(24 * time.Hour)
+	require.NoError(t, a.db.Model(&model.UserSession{}).Where("1 = 1").Update("expires_at", soon).Error)
+	var before int64
+	require.NoError(t, a.db.Model(&model.UserSession{}).Count(&before).Error)
+
+	rec := a.admin(http.MethodPost, "/api/auth/refresh", nil)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	fresh := decodeJSON[map[string]string](t, rec)["token"]
+	claims, err := a.auth.ValidateToken(fresh)
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now().Add(30*24*time.Hour), claims.ExpiresAt.Time, time.Minute)
+
+	var session model.UserSession
+	require.NoError(t, a.db.First(&session, claims.KeyID).Error)
+	assert.WithinDuration(t, claims.ExpiresAt.Time, session.ExpiresAt, time.Minute)
+	var after int64
+	require.NoError(t, a.db.Model(&model.UserSession{}).Count(&after).Error)
+	assert.Equal(t, before, after, "no second session")
+	assert.Equal(t, http.StatusOK, a.admin(http.MethodGet, "/api/settings", nil).Code, "the reply may be lost")
+
+	// Signing it out ends both tokens, and neither can bring it back
+	require.NoError(t, a.auth.RevokeSession(claims.UserID, claims.KeyID))
+	for _, tok := range []string{a.token, fresh} {
+		assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodPost, "/api/auth/refresh", nil, tok).Code)
+	}
+	_, err = a.auth.RefreshSession(fresh)
+	assert.ErrorIs(t, err, service.ErrSessionRevoked, "revoked after the token was checked")
 }
 
 func TestProtectedRoutesRequireASession(t *testing.T) {

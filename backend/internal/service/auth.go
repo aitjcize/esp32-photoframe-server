@@ -20,6 +20,9 @@ import (
 // frames still hold such a token.
 const legacyDefaultSecret = "default-insecure-secret-change-me"
 
+// ErrSessionRevoked: the token's login session is no longer on record.
+var ErrSessionRevoked = errors.New("session revoked or expired")
+
 type AuthService struct {
 	db *gorm.DB
 	// mu guards jwtSecret, which RotateSecret can swap at runtime while
@@ -122,6 +125,9 @@ func (s *AuthService) Login(username, password, userAgent, ip string) (string, e
 	return s.generateToken(&user, userAgent, ip)
 }
 
+// sessionLifetime is how long a login lasts without a refresh.
+const sessionLifetime = 30 * 24 * time.Hour
+
 func (s *AuthService) generateToken(user *model.User, userAgent, ip string) (string, error) {
 	// Generate a session ID (just a random string for now, or use UUID)
 	// For simplicity, we'll let the DB allocate an ID, but we need something in the token to link them.
@@ -130,14 +136,50 @@ func (s *AuthService) generateToken(user *model.User, userAgent, ip string) (str
 		UserID:    user.ID,
 		UserAgent: userAgent,
 		IP:        ip,
-		ExpiresAt: time.Now().Add(30 * 24 * time.Hour), // 30 days
-		TokenID:   "",                                  // Will be populated after token generation if we use JTI
+		ExpiresAt: time.Now().Add(sessionLifetime),
+		TokenID:   "", // Will be populated after token generation if we use JTI
 	}
 
 	if err := s.db.Create(&session).Error; err != nil {
 		return "", err
 	}
 
+	return sessionToken(user, session, s.secret())
+}
+
+// RefreshSession extends the login session of token and returns a new token
+// for it. The old one works until it expires, so a lost reply doesn't log
+// anyone out.
+func (s *AuthService) RefreshSession(token string) (string, error) {
+	// One secret throughout: after a rotation in between, the new token must
+	// be as invalid as the old one
+	secret := s.secret()
+	claims, err := s.parseToken(token, secret)
+	if err != nil || claims.IsDevice() {
+		return "", ErrSessionRevoked
+	}
+	return s.extendSession(claims, secret)
+}
+
+func (s *AuthService) extendSession(claims *JWTClaims, secret []byte) (string, error) {
+	var user model.User
+	if err := s.db.First(&user, claims.UserID).Error; err != nil {
+		return "", err
+	}
+	session := model.UserSession{ID: claims.KeyID, ExpiresAt: time.Now().Add(sessionLifetime)}
+	// An update, not a save: a session revoked meanwhile must stay gone
+	result := s.db.Model(&model.UserSession{}).Where("id = ? AND user_id = ?", session.ID, user.ID).
+		Update("expires_at", session.ExpiresAt)
+	if result.Error != nil {
+		return "", result.Error
+	}
+	if result.RowsAffected == 0 {
+		return "", ErrSessionRevoked
+	}
+	return sessionToken(&user, session, secret)
+}
+
+func sessionToken(user *model.User, session model.UserSession, secret []byte) (string, error) {
 	claims := JWTClaims{
 		UserID:   user.ID,
 		Username: user.Username,
@@ -149,7 +191,7 @@ func (s *AuthService) generateToken(user *model.User, userAgent, ip string) (str
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	tokenString, err := token.SignedString(s.secret())
+	tokenString, err := token.SignedString(secret)
 	if err != nil {
 		return "", err
 	}
@@ -302,7 +344,7 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 	var count int64
 	s.db.Model(&model.UserSession{}).Where("id = ? AND user_id = ?", claims.KeyID, claims.UserID).Count(&count)
 	if count == 0 {
-		return nil, errors.New("session revoked or expired")
+		return nil, ErrSessionRevoked
 	}
 	return claims, nil
 }

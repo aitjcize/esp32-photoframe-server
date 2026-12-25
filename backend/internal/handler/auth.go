@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
@@ -44,6 +45,24 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		return respondError(c, http.StatusUnauthorized, err.Error())
 	}
 
+	return c.JSON(http.StatusOK, map[string]string{"token": token})
+}
+
+// Refresh trades a login session's token for a new one, so a client in regular
+// use is never signed out.
+// POST /api/auth/refresh
+func (h *AuthHandler) Refresh(c echo.Context) error {
+	current, ok := c.Get("token").(string)
+	if !ok {
+		return respondError(c, http.StatusUnauthorized, "missing authentication token")
+	}
+	token, err := h.authService.RefreshSession(current)
+	if errors.Is(err, service.ErrSessionRevoked) {
+		return respondError(c, http.StatusUnauthorized, err.Error())
+	}
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "could not refresh the session")
+	}
 	return c.JSON(http.StatusOK, map[string]string{"token": token})
 }
 

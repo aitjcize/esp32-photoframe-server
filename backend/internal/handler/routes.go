@@ -86,6 +86,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.GET("/albums", r.Devices.ListAlbums)
 
 	// Device Tokens (Protected)
+	protectedApi.POST("/auth/refresh", r.Auth.Refresh)
 	protectedApi.POST("/auth/tokens", r.Auth.GenerateDeviceToken)
 	protectedApi.GET("/auth/tokens", r.Auth.ListTokens)
 	protectedApi.PUT("/auth/tokens/:id", r.Auth.UpdateTokenDevice)

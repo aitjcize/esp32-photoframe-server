@@ -267,3 +267,24 @@ func TestDeviceTokenFollowsTheKeysCurrentBinding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, claims.DeviceID)
 }
+
+// A refresh under way while the secret is rotated must not outlive it.
+func TestRefreshDoesNotSurviveARotation(t *testing.T) {
+	db := setupAuthDB(t)
+	svc := NewAuthService(db, "secret-a")
+	require.NoError(t, svc.Register("admin", "pw"))
+	tok, err := svc.Login("admin", "pw", "ua", "1.2.3.4")
+	require.NoError(t, err)
+
+	old := svc.secret()
+	claims, err := svc.parseToken(tok, old)
+	require.NoError(t, err)
+	require.NoError(t, svc.RotateSecret(func(string) error { return nil }))
+	fresh, err := svc.extendSession(claims, old)
+	require.NoError(t, err)
+	_, err = svc.ValidateToken(fresh)
+	assert.Error(t, err)
+
+	_, err = svc.RefreshSession(tok)
+	assert.ErrorIs(t, err, ErrSessionRevoked)
+}
