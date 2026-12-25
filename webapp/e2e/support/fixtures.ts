@@ -164,8 +164,8 @@ export async function addFrame(page: Page, host: string, password?: string) {
   const d = dialog(page);
   // Wait for the host field's autofocus, which would otherwise pull later
   // typing (the password) into it.
-  await expect(d.getByLabel('Device Host / IP')).toBeFocused();
-  await d.getByLabel('Device Host / IP').fill(host);
+  await expect(d.getByLabel('Host / IP')).toBeFocused();
+  await d.getByLabel('Host / IP').fill(host);
   if (password !== undefined) {
     await d.getByLabel('This frame requires a password').check();
     await d.getByLabel('Frame password').fill(password);

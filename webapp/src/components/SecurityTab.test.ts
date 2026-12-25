@@ -89,7 +89,7 @@ describe('SecurityTab sessions', () => {
   it('lists the sessions named by their browser', async () => {
     await mountTab();
     expect(bodyText()).toContain('iPhone');
-    expect(bodyText()).toContain('Unknown Device');
+    expect(bodyText()).toContain('Unknown device');
     expect(bodyText()).toContain('10.0.0.2');
   });
 
@@ -128,7 +128,7 @@ describe('SecurityTab device tokens', () => {
   it('shows a generated token once and adds it to the list', async () => {
     await mountTab();
     await typeInto(
-      inputByLabel('Token Name (e.g. Living Room Frame)'),
+      inputByLabel('Token name (e.g. Living Room Frame)'),
       'Spare'
     );
     await click(findButton('Generate'));
@@ -142,14 +142,14 @@ describe('SecurityTab device tokens', () => {
     expect(bodyText()).toContain('Spare');
     expect(useAuthStore().tokens).toHaveLength(2);
     // The name field is cleared for the next one.
-    expect(inputByLabel('Token Name (e.g. Living Room Frame)').value).toBe('');
+    expect(inputByLabel('Token name (e.g. Living Room Frame)').value).toBe('');
   });
 
   it('reports a failed generation', async () => {
     await mountTab({
       'POST auth/tokens': { status: 500, data: { error: 'db locked' } },
     });
-    await typeInto(inputByLabel('Token Name (e.g. Living Room Frame)'), 'X');
+    await typeInto(inputByLabel('Token name (e.g. Living Room Frame)'), 'X');
     await click(findButton('Generate'));
     expect(snackbar.message).toBe('Failed to generate token: db locked');
   });
@@ -161,7 +161,9 @@ describe('SecurityTab device tokens', () => {
     await click(findButton('Cancel'));
     expect(backend.calls('DELETE auth/tokens/5')).toHaveLength(0);
     await click(findButton('Revoke'));
-    expect(bodyText()).toContain('Revoke this token? Device will lose access.');
+    expect(bodyText()).toContain(
+      'Revoke this token? The frame will lose access.'
+    );
     await click(findButton('Confirm'));
     expect(backend.calls('DELETE auth/tokens/5')).toHaveLength(1);
     expect(snackbar.message).toBe('Token revoked.');
@@ -175,7 +177,7 @@ describe('SecurityTab device tokens', () => {
       configurable: true,
     });
     await mountTab();
-    await typeInto(inputByLabel('Token Name (e.g. Living Room Frame)'), 'C');
+    await typeInto(inputByLabel('Token name (e.g. Living Room Frame)'), 'C');
     await click(findButton('Generate'));
     const copy = document.querySelector('.mdi-content-copy') as HTMLElement;
     await click(copy);
@@ -190,7 +192,7 @@ describe('SecurityTab device tokens', () => {
 describe('SecurityTab account', () => {
   async function openForm() {
     await mountTab({ 'POST auth/account': { data: {} } });
-    await click(findButton('Edit Account'));
+    await click(findButton('Edit account'));
   }
   const fill = async (fields: Record<string, string>) => {
     for (const [label, value] of Object.entries(fields)) {
@@ -201,29 +203,29 @@ describe('SecurityTab account', () => {
   it.each([
     [{}, 'Current password is required.'],
     [
-      { 'Current Password (Required)': 'old' },
+      { 'Current password (required)': 'old' },
       'Please provide a new username or password.',
     ],
     [
       {
-        'Current Password (Required)': 'old',
-        'New Password': 'abcdef',
-        'Confirm New Password': 'abcdeg',
+        'Current password (required)': 'old',
+        'New password': 'abcdef',
+        'Confirm new password': 'abcdeg',
       },
       'New passwords do not match.',
     ],
     [
       {
-        'Current Password (Required)': 'old',
-        'New Password': 'abc',
-        'Confirm New Password': 'abc',
+        'Current password (required)': 'old',
+        'New password': 'abc',
+        'Confirm new password': 'abc',
       },
       'New password must be at least 6 characters.',
     ],
   ])('refuses %j: %s', async (fields, message) => {
     await openForm();
     await fill(fields);
-    await click(findButton('Update Account'));
+    await click(findButton('Update account'));
     expect(snackbar).toMatchObject({ message, color: 'error' });
     expect(backend.calls('POST auth/account')).toHaveLength(0);
   });
@@ -231,31 +233,31 @@ describe('SecurityTab account', () => {
   it('changes the username and password and clears the form', async () => {
     await openForm();
     await fill({
-      'New Username (Optional)': 'boss',
-      'New Password': 'longenough',
-      'Confirm New Password': 'longenough',
-      'Current Password (Required)': 'old',
+      'New username (optional)': 'boss',
+      'New password': 'longenough',
+      'Confirm new password': 'longenough',
+      'Current password (required)': 'old',
     });
-    await click(findButton('Update Account'));
+    await click(findButton('Update account'));
     expect(backend.calls('POST auth/account')[0].body).toEqual({
       old_password: 'old',
       new_username: 'boss',
       new_password: 'longenough',
     });
     expect(snackbar.message).toBe('Account updated successfully!');
-    expect(inputByLabel('Current Password (Required)').value).toBe('');
+    expect(inputByLabel('Current password (required)').value).toBe('');
   });
 
   it('shows why the server refused the change', async () => {
     await mountTab({
       'POST auth/account': { status: 401, data: { error: 'wrong password' } },
     });
-    await click(findButton('Edit Account'));
+    await click(findButton('Edit account'));
     await fill({
-      'New Username (Optional)': 'boss',
-      'Current Password (Required)': 'bad',
+      'New username (optional)': 'boss',
+      'Current password (required)': 'bad',
     });
-    await click(findButton('Update Account'));
+    await click(findButton('Update account'));
     expect(snackbar.message).toBe('Failed: wrong password');
   });
 });

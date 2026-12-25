@@ -303,7 +303,7 @@ function removeSchedule(index: number) {
       density="compact"
       class="mb-4"
     >
-      This device's firmware only supports a simple repeating interval. Update
+      This frame's firmware only supports a simple repeating interval. Update
       the firmware for day-of-week and specific-time schedules.
     </v-alert>
 
@@ -358,8 +358,8 @@ function removeSchedule(index: number) {
       density="compact"
       class="mt-3"
     >
-      This uses {{ totalRules }} rules, but the device supports at most 7.
-      Remove a schedule or simplify the specific times.
+      This uses {{ totalRules }} rules, but the frame supports at most 7. Remove
+      a schedule or simplify the specific times.
     </v-alert>
 
     <v-alert
@@ -537,7 +537,7 @@ function removeSchedule(index: number) {
             density="compact"
             class="mt-3"
           >
-            The schedules would use {{ draftTotal }} rules, but the device
+            The schedules would use {{ draftTotal }} rules, but the frame
             supports at most 7.
           </v-alert>
         </v-card-text>

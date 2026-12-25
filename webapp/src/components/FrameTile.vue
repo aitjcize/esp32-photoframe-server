@@ -35,7 +35,7 @@
             size="x-small"
             title="The panel dithers on its own and is sent full-color images"
           >
-            Dithers on device
+            Dithers on its own
           </v-chip>
         </div>
         <div class="d-flex flex-wrap align-center ga-3">

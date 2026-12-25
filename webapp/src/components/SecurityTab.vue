@@ -1,13 +1,13 @@
 <template>
   <div>
     <div class="d-flex justify-space-between align-center mb-4">
-      <h3 class="text-h6">Admin Account</h3>
+      <h3 class="text-h6">Admin account</h3>
       <v-btn
         variant="tonal"
         size="small"
         @click="showAccountForm = !showAccountForm"
       >
-        {{ showAccountForm ? 'Cancel' : 'Edit Account' }}
+        {{ showAccountForm ? 'Cancel' : 'Edit account' }}
       </v-btn>
     </div>
 
@@ -22,7 +22,7 @@
           </v-alert>
           <v-text-field
             v-model="accountForm.newUsername"
-            label="New Username (Optional)"
+            label="New username (optional)"
             placeholder="Leave empty to keep current"
             variant="outlined"
             density="compact"
@@ -33,7 +33,7 @@
 
           <v-text-field
             v-model="accountForm.newPassword"
-            label="New Password"
+            label="New password"
             type="password"
             variant="outlined"
             density="compact"
@@ -41,7 +41,7 @@
           ></v-text-field>
           <v-text-field
             v-model="accountForm.confirmPassword"
-            label="Confirm New Password"
+            label="Confirm new password"
             type="password"
             variant="outlined"
             density="compact"
@@ -52,14 +52,14 @@
 
           <v-text-field
             v-model="accountForm.oldPassword"
-            label="Current Password (Required)"
+            label="Current password (required)"
             type="password"
             variant="outlined"
             density="compact"
             class="mb-4"
           ></v-text-field>
           <v-btn color="primary" @click="updateAccountSettings"
-            >Update Account</v-btn
+            >Update account</v-btn
           >
         </v-card-text>
       </v-card>
@@ -70,7 +70,7 @@
         <div class="text-body-2 font-weight-medium">JWT signing secret</div>
         <div class="text-caption text-grey">
           Regenerate to fully rotate the secret. This signs you out and
-          invalidates every device token — each frame will need a new token
+          invalidates every frame token — each frame will need a new token
           generated and applied.
         </div>
       </div>
@@ -86,7 +86,7 @@
 
     <v-divider class="mb-6"></v-divider>
 
-    <h3 class="text-h6 mb-4">Active Sessions</h3>
+    <h3 class="text-h6 mb-4">Active sessions</h3>
     <v-list density="compact" class="bg-grey-lighten-4 rounded mb-6">
       <v-list-item
         v-for="session in sessions"
@@ -115,7 +115,7 @@
 
     <v-divider class="mb-6"></v-divider>
 
-    <h3 class="text-h6 mb-4">Device Access Tokens</h3>
+    <h3 class="text-h6 mb-4">Frame access tokens</h3>
 
     <v-alert
       v-if="generatedToken"
@@ -125,7 +125,7 @@
       closable
       @click:close="generatedToken = ''"
     >
-      <div class="font-weight-bold mb-1">Token Generated!</div>
+      <div class="font-weight-bold mb-1">Token generated!</div>
       <div class="text-caption mb-2">
         Copy this token securely. It will not be shown again.
       </div>
@@ -142,14 +142,14 @@
     </v-alert>
 
     <v-card variant="flat" class="border rounded mb-6">
-      <v-card-title class="text-subtitle-1">Generate New Token</v-card-title>
+      <v-card-title class="text-subtitle-1">Generate new token</v-card-title>
       <v-card-text>
         <div
           class="d-flex flex-column flex-sm-row ga-2 align-stretch align-sm-center"
         >
           <v-text-field
             v-model="newTokenName"
-            label="Token Name (e.g. Living Room Frame)"
+            label="Token name (e.g. Living Room Frame)"
             variant="outlined"
             density="compact"
             hide-details
@@ -161,7 +161,7 @@
               { title: 'None', value: null },
               ...devices.map((d: any) => ({ title: d.name, value: d.id })),
             ]"
-            label="Bind to Device"
+            label="Bind to frame"
             variant="outlined"
             density="compact"
             hide-details
@@ -174,14 +174,14 @@
       </v-card-text>
     </v-card>
 
-    <h4 class="text-subtitle-2 mb-2">Active Tokens</h4>
+    <h4 class="text-subtitle-2 mb-2">Active tokens</h4>
     <!-- Table on tablet/desktop -->
     <v-table v-if="!smAndDown" density="comfortable" class="border rounded">
       <thead>
         <tr>
           <th>Name</th>
-          <th>Bound Device</th>
-          <th>Created At</th>
+          <th>Bound frame</th>
+          <th>Created at</th>
           <th class="text-right">Action</th>
         </tr>
       </thead>
@@ -218,7 +218,7 @@
         </tr>
         <tr v-if="authStore.tokens.length === 0">
           <td colspan="4" class="text-center text-grey py-4">
-            No active tokens found. Create one above to connect a device.
+            No active tokens found. Create one above to connect a frame.
           </td>
         </tr>
       </tbody>
@@ -257,7 +257,7 @@
               { title: 'None', value: null },
               ...devices.map((d: any) => ({ title: d.name, value: d.id })),
             ]"
-            label="Bound device"
+            label="Bound frame"
             variant="outlined"
             density="compact"
             hide-details
@@ -270,7 +270,7 @@
         v-if="authStore.tokens.length === 0"
         class="text-center text-grey py-4"
       >
-        No active tokens found. Create one above to connect a device.
+        No active tokens found. Create one above to connect a frame.
       </div>
     </template>
 
@@ -346,7 +346,7 @@ const generateToken = async () => {
 const updateTokenDevice = async (tokenId: number, deviceId: number | null) => {
   try {
     await authStore.updateTokenDevice(tokenId, deviceId);
-    showMessage('Token device binding updated');
+    showMessage('Frame of the token updated');
   } catch (e) {
     showMessage('Failed to update token: ' + getApiError(e), true);
   }
@@ -355,7 +355,7 @@ const updateTokenDevice = async (tokenId: number, deviceId: number | null) => {
 const revokeToken = async (id: number) => {
   if (
     !(await confirmDialog.value.open(
-      'Revoke this token? Device will lose access.'
+      'Revoke this token? The frame will lose access.'
     ))
   )
     return;
@@ -409,7 +409,7 @@ const rotatingSecret = ref(false);
 const regenerateJWTSecret = async () => {
   if (
     !(await confirmDialog.value.open(
-      'Regenerate the JWT signing secret? This signs you out and invalidates ALL device tokens — every frame will need a new token generated and applied. Continue?'
+      'Regenerate the JWT signing secret? This signs you out and invalidates ALL frame tokens — every frame will need a new token generated and applied. Continue?'
     ))
   )
     return;
@@ -448,14 +448,14 @@ const revokeSessionHandler = async (id: number) => {
 };
 
 const getDeviceFromUA = (ua: string) => {
-  if (!ua) return 'Unknown Device';
+  if (!ua) return 'Unknown device';
   if (ua.includes('iPhone')) return 'iPhone';
   if (ua.includes('iPad')) return 'iPad';
   if (ua.includes('Macintosh')) return 'Mac';
   if (ua.includes('Windows')) return 'Windows';
   if (ua.includes('Android')) return 'Android';
   if (ua.includes('Linux')) return 'Linux';
-  return 'Other Device';
+  return 'Other device';
 };
 
 onMounted(() => {

@@ -45,8 +45,8 @@ test.describe('Immich', () => {
     await openAdd(app, 'Immich');
     const d = dialog(app);
     await d.getByLabel('Name').fill('Home Immich');
-    await d.getByLabel('Immich Server URL').fill(immich.url);
-    await d.getByLabel('API Key').fill('k-123');
+    await d.getByLabel('Immich server URL').fill(immich.url);
+    await d.getByLabel('API key').fill('k-123');
     await d.getByRole('button', { name: 'Connect' }).click();
 
     await expect(card(app)).toContainText(
@@ -62,7 +62,7 @@ test.describe('Immich', () => {
     const saved = app.waitForResponse((r) => r.url().includes('/sync-albums'));
     await card(app).getByLabel('Holidays').check();
     await saved;
-    await card(app).getByRole('button', { name: 'Sync Now' }).click();
+    await card(app).getByRole('button', { name: 'Sync now' }).click();
     await expect(snackbar(app)).toHaveText(
       'Sync started — importing in the background.'
     );
@@ -108,8 +108,8 @@ test.describe('Immich', () => {
     const immich = await track(startFakeImmich({ apiKey: 'right' }));
     await openAdd(app, 'Immich');
     const d = dialog(app);
-    await d.getByLabel('Immich Server URL').fill(immich.url);
-    await d.getByLabel('API Key').fill('wrong');
+    await d.getByLabel('Immich server URL').fill(immich.url);
+    await d.getByLabel('API key').fill('wrong');
     await d.getByRole('button', { name: 'Connect' }).click();
     await expect(d.locator('.v-alert')).toContainText(
       /Connection failed: .*invalid API key/i
@@ -126,8 +126,8 @@ test.describe('Immich', () => {
   }) => {
     const immich = await track(startFakeImmich());
     await openAdd(app, 'Immich');
-    await dialog(app).getByLabel('Immich Server URL').fill(immich.url);
-    await dialog(app).getByLabel('API Key').fill('immich-key');
+    await dialog(app).getByLabel('Immich server URL').fill(immich.url);
+    await dialog(app).getByLabel('API key').fill('immich-key');
     await dialog(app).getByRole('button', { name: 'Connect' }).click();
     await expect(card(app)).toContainText('Connected to Immich');
 
@@ -142,7 +142,7 @@ test.describe('Immich', () => {
     );
 
     await card(app)
-      .getByRole('button', { name: 'Delete this connection and its photos' })
+      .getByRole('button', { name: 'Remove this account and its photos' })
       .click();
     await confirm(app);
     await expect(card(app)).toHaveCount(0);
@@ -172,7 +172,7 @@ test('Nextcloud signs in through the login flow, syncs and signs out', async ({
   const saved = app.waitForResponse((r) => r.url().includes('/sync-albums'));
   await card(app).getByLabel('Trip').check();
   await saved;
-  await card(app).getByRole('button', { name: 'Sync Now' }).click();
+  await card(app).getByRole('button', { name: 'Sync now' }).click();
   await expect(app.locator('.photo-card')).toHaveCount(2, { timeout: 20_000 });
 
   // The app password is never handed back.
@@ -201,13 +201,13 @@ test('Synology asks for the one-time code and lists shared albums', async ({
     '2FA required: enter the OTP code'
   );
 
-  await d.getByLabel('OTP Code (2FA)').fill('000000');
+  await d.getByLabel('OTP code (2FA)').fill('000000');
   await d.getByRole('button', { name: 'Connect' }).click();
   await expect(d.locator('.v-alert')).toContainText(
     'The OTP code was not accepted'
   );
 
-  await d.getByLabel('OTP Code (2FA)').fill('246810');
+  await d.getByLabel('OTP code (2FA)').fill('246810');
   await d.getByRole('button', { name: 'Connect' }).click();
   await expect(card(app)).toContainText(
     `Connected to Synology Photos (me @ ${nas.url})`
@@ -241,7 +241,7 @@ test('Synology syncs a folder with its subfolders', async ({ app, track }) => {
   const saved = app.waitForResponse((r) => r.url().includes('/sync-albums'));
   await card(app).getByLabel('/Family', { exact: true }).check();
   await saved;
-  await card(app).getByRole('button', { name: 'Sync Now' }).click();
+  await card(app).getByRole('button', { name: 'Sync now' }).click();
   await expect(app.locator('.photo-card')).toHaveCount(2, {
     timeout: 20_000,
   });
@@ -259,7 +259,7 @@ for (const provider of ['Unsplash', 'Pexels']) {
     const d = dialog(app);
     await d
       .getByLabel(
-        provider === 'Unsplash' ? 'Unsplash Access Key' : 'Pexels API Key'
+        provider === 'Unsplash' ? 'Unsplash Access Key' : 'Pexels API key'
       )
       .fill('test-key');
     await d.getByRole('button', { name: 'Connect' }).click();
@@ -294,8 +294,8 @@ test('Google sign-in waits for the OAuth client, then goes to Google consent', a
   await app
     .getByLabel('Client ID')
     .fill('client-123.apps.googleusercontent.com');
-  await app.getByLabel('Client Secret').fill('shh');
-  await app.getByRole('button', { name: 'Save Credentials' }).click();
+  await app.getByLabel('Client secret').fill('shh');
+  await app.getByRole('button', { name: 'Save credentials' }).click();
   await expect(snackbar(app)).toHaveText('Settings saved successfully');
 
   let consent = '';
@@ -334,9 +334,9 @@ test.describe('Gallery Telegram bot', () => {
     server,
   }) => {
     await openSource(app, 'Gallery');
-    await app.getByLabel('Telegram Bot Token').fill('123:secret-token');
-    await app.getByRole('button', { name: 'Save Token' }).click();
-    await expect(app.getByText('Telegram Bot Configured')).toBeVisible();
+    await app.getByLabel('Telegram bot token').fill('123:secret-token');
+    await app.getByRole('button', { name: 'Save token' }).click();
+    await expect(app.getByText('Telegram bot configured')).toBeVisible();
     const settings = await server.api('GET', 'settings');
     expect(settings.has_telegram_bot_token).toBe(true);
     expect(JSON.stringify(settings)).not.toContain('secret-token');
@@ -353,7 +353,7 @@ test.describe('Gallery Telegram bot', () => {
     await app.getByRole('button', { name: 'Disconnect' }).click();
     await confirm(app);
     await expect(snackbar(app)).toHaveText('Telegram bot disconnected.');
-    await expect(app.getByLabel('Telegram Bot Token')).toBeVisible();
+    await expect(app.getByLabel('Telegram bot token')).toBeVisible();
     expect((await server.api('GET', 'settings')).has_telegram_bot_token).toBe(
       false
     );
@@ -376,12 +376,16 @@ test.describe('Gallery Telegram bot', () => {
     await server.api('POST', 'gallery/albums', { name: 'From phone' });
     await app.reload();
     await openSource(app, 'Gallery');
-    await app.getByLabel('Telegram Bot Token').fill('123:abc');
-    await app.getByRole('button', { name: 'Save Token' }).click();
+    await app.getByLabel('Telegram bot token').fill('123:abc');
+    await app.getByRole('button', { name: 'Save token' }).click();
 
     await choose(app, app.getByLabel('Upload to album'), 'From phone');
-    await app.getByLabel('Enable Push to Device').check();
-    await choose(app, app.getByLabel('Target Devices'), 'Telegram Frame');
+    await app.getByLabel('Show them on frames at once').check();
+    await choose(
+      app,
+      app.getByLabel('Frames to show them on'),
+      'Telegram Frame'
+    );
     await expect
       .poll(async () => {
         const s = await server.api('GET', 'settings');

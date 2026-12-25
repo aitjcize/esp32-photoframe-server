@@ -54,14 +54,14 @@
           <template v-if="source === 'immich'">
             <v-text-field
               v-model="form.url"
-              label="Immich Server URL"
+              label="Immich server URL"
               placeholder="http://192.168.1.10:2283"
               variant="outlined"
               class="mb-2 mt-4"
             ></v-text-field>
             <v-text-field
               v-model="form.api_key"
-              label="API Key"
+              label="API key"
               type="password"
               variant="outlined"
               class="mb-2"
@@ -115,7 +115,7 @@
             ></v-text-field>
             <v-checkbox
               v-model="form.skip_cert"
-              label="Skip Certificate Verification (Insecure)"
+              label="Skip certificate verification (insecure)"
               color="primary"
               density="compact"
               hide-details
@@ -124,7 +124,7 @@
             <v-text-field
               v-if="needsOtp"
               v-model="form.otp_code"
-              label="OTP Code (2FA)"
+              label="OTP code (2FA)"
               placeholder="6-digit code"
               variant="outlined"
               class="mb-2 mt-2"
@@ -151,7 +151,7 @@
             <div v-else class="text-body-2 text-grey mt-4">
               You will be sent to Google to sign in with the account whose
               {{ source === 'google_calendar' ? 'calendar' : 'photos' }} this
-              {{ source === 'google_calendar' ? 'connection' : 'source' }}
+              {{ source === 'google_calendar' ? 'account' : 'source' }}
               should offer, and back here afterwards.
             </div>
           </template>
@@ -160,7 +160,7 @@
             <v-text-field
               v-model="form.api_key"
               :label="
-                source === 'unsplash' ? 'Unsplash Access Key' : 'Pexels API Key'
+                source === 'unsplash' ? 'Unsplash Access Key' : 'Pexels API key'
               "
               :hint="
                 source === 'unsplash'

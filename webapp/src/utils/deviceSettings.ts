@@ -86,16 +86,16 @@ export const hhmmToMinutes = (hhmm: string) => {
 
 export const ALL_LAYOUT_OPTIONS = [
   {
-    title: 'Full Photo + Overlay',
+    title: 'Overlay',
     value: 'photo_overlay',
     orientations: ['portrait', 'landscape'],
   },
   {
-    title: 'Photo + Info Strip',
+    title: 'Info strip',
     value: 'photo_info',
     orientations: ['portrait'],
   },
-  { title: 'Side Panel', value: 'side_panel', orientations: ['landscape'] },
+  { title: 'Side panel', value: 'side_panel', orientations: ['landscape'] },
 ];
 
 export const layoutsForOrientation = (orientation: string) =>
@@ -272,7 +272,7 @@ export type DeviceSourceItem = {
 export const BUILT_IN_DEVICE_SOURCES: DeviceSourceItem[] = [
   { value: 'gallery', title: 'Gallery', icon: 'mdi-image-multiple' },
   { value: 'url_proxy', title: 'Web addresses', icon: 'mdi-link-variant' },
-  { value: 'ai_generation', title: 'AI Generation', icon: 'mdi-creation' },
+  { value: 'ai_generation', title: 'AI generation', icon: 'mdi-creation' },
   {
     value: 'fractal',
     title: 'Fractal (Mandelbrot zoom)',

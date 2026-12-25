@@ -26,7 +26,7 @@ describe('ConfirmDialog', () => {
     wrapper = mountWithVuetify(ConfirmDialog);
     const answer = (wrapper.vm as any).open('Delete it?');
     await flushPromises();
-    expect(bodyText()).toContain('Confirm Action');
+    expect(bodyText()).toContain('Confirm action');
     await click(findButton('Cancel'));
     await expect(answer).resolves.toBe(false);
   });

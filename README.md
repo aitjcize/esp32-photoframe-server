@@ -17,7 +17,7 @@ Mix and match photo sources per device:
 | [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums (including ones other users shared with your account), folders, or the whole Personal Space. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
 | [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. | Official |
 | Web addresses | Display images from any image URL. | Official |
-| AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image) or [Google Gemini](https://ai.google.dev/) (Nano Banana). | Official |
+| AI generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image) or [Google Gemini](https://ai.google.dev/) (Nano Banana). | Official |
 | Fractal | Generated Mandelbrot zooms. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
 | DLA | Generated diffusion-limited aggregation patterns. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
 
@@ -142,7 +142,7 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
      ```
    - Access the dashboard at `http://localhost:9607`
    - Go to **Settings** → **General** → **Google**
-   - Enter your **Client ID** and **Client Secret** and click **Save Credentials**
+   - Enter your **Client ID** and **Client secret** and click **Save credentials**
 
 3. **Connect a Google account**:
    - In the **Photos** tab, click **Add source**, choose **Google Photos**, give the
@@ -155,7 +155,7 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
      set of OAuth credentials serves all of them
 
 4. **Import Photos**:
-   - Click **Add Photos via Google** with the account open in the
+   - Click **Add photos via Google** with the account open in the
      **Photos** tab
    - Select the photos you want to display and click **Add** to import them
 
@@ -170,9 +170,9 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
 
 Frames can show today's events of a Google Calendar next to the photo. Calendar accounts are separate from Google Photos accounts and share the same OAuth client.
 
-1. Enter the **Client ID** and **Client Secret** under **Settings** → **General** → **Google** (the same ones Google Photos uses).
+1. Enter the **Client ID** and **Client secret** under **Settings** → **General** → **Google** (the same ones Google Photos uses).
 2. Open **Settings** → **Calendar**, click **Add Google account**, name it and click **Sign in with Google**. Repeat for every account whose calendar a frame should show.
-3. In the frame's settings tick **Show Google Calendar Events**, pick the **Google account** and then the **calendar**. A frame without a chosen account uses the first connected one.
+3. In the frame's settings tick **Calendar events**, pick the **Google account** and then the **calendar**. A frame without a chosen account uses the first connected one.
 
 ### Synology Setup
 
@@ -180,8 +180,8 @@ Frames can show today's events of a Google Calendar next to the photo. Calendar 
 2. Name the connection and enter your **NAS URL** (e.g., `https://192.168.1.10:5001`), **Account**, and **Password**, then click **Connect**.
 3. If using 2FA, the dialog asks for the **OTP Code**; enter it and click **Connect** again.
 4. Click **Refresh albums** and pick the albums to sync. Albums other DSM users shared with your account are listed too, badged **Shared with me**. **All Photos** syncs the whole Personal Space, and under **Folders to sync** you can pick folders instead; a folder includes its subfolders. Album and photo listings are paged, so large libraries (hundreds of albums, thousands of photos per album) sync in full.
-5. Click **Sync Now** to import metadata, or enable **Auto Sync Album** to keep it current.
-6. Repeat with **Add source** for a second NAS or account; each connection has its own albums and schedule. In the frame's settings a frame picks one connection as its Image Source, or **Any Synology Photos connection** to draw from all of them.
+5. Click **Sync now** to import metadata, or enable **Auto sync album** to keep it current.
+6. Repeat with **Add source** for a second NAS or account; each connection has its own albums and schedule. In the frame's settings a frame picks one connection as its source, or **Any Synology Photos connection** to draw from all of them.
 
 > [!NOTE]
 > Shared Space (FotoTeam) folders can't be picked as a source yet — see [#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55). Photos from the Shared Space do sync when they are in an album.
@@ -189,10 +189,10 @@ Frames can show today's events of a Google Calendar next to the photo. Calendar 
 ### Immich Setup
 
 1. In the **Photos** tab, click **Add source** and choose **Immich**.
-2. Name the connection and enter your **Server URL** (e.g., `https://immich.example.com`) and an **API Key** (in Immich: **Account Settings** → **API Keys**).
+2. Name the connection and enter your **Server URL** (e.g., `https://immich.example.com`) and an **API key** (in Immich: **Account Settings** → **API Keys**).
 3. Click **Connect** to validate, then choose the albums to sync on the connection's card — or the **All Photos**, **Favorites**, or **Memories** views.
-4. Click **Sync Now** to import.
-5. Repeat with **Add source** for a second Immich server. Each connection keeps its own albums and schedule. In the frame's settings a frame picks one server as its Image Source and then some of its albums, or **Any Immich connection** to draw from every server; the album picker then lists all their albums, prefixed with the connection name.
+4. Click **Sync now** to import.
+5. Repeat with **Add source** for a second Immich server. Each connection keeps its own albums and schedule. In the frame's settings a frame picks one server as its source and then some of its albums, or **Any Immich connection** to draw from every server; the album picker then lists all their albums, prefixed with the connection name.
 
 ### Nextcloud Memories Setup
 
@@ -201,8 +201,8 @@ Requires the [Memories](https://apps.nextcloud.com/apps/memories) app on your Ne
 1. In the **Photos** tab, click **Add source** and choose **Nextcloud Memories**.
 2. Enter your **Nextcloud URL** (e.g., `https://cloud.example.com`, including any sub-path such as `/nextcloud`) and click **Sign in with Nextcloud**.
 3. Your Nextcloud's login page opens in a new tab (Nextcloud [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html)). Sign in and grant access. You can instead scan the QR code shown in the dashboard with your phone, or copy the link into another browser. The server never sees your password: Nextcloud issues it an app password named "ESP32 PhotoFrame Server", which you can revoke under **Personal settings** → **Security** → **Devices & sessions**, or with **Sign out** on the connection's card.
-4. Once access is granted, choose the albums to sync on the connection's card — or the **All Photos**, **Favorites**, or **On This Day** views. Albums other users shared with you are listed and marked as such.
-5. Click **Sync Now** to import. HEIC photos are converted by Memories on download; videos and RAW files are skipped.
+4. Once access is granted, choose the albums to sync on the connection's card — or the **All Photos**, **Favorites**, or **On this day** views. Albums other users shared with you are listed and marked as such.
+5. Click **Sync now** to import. HEIC photos are converted by Memories on download; videos and RAW files are skipped.
 
 As with Immich, each Nextcloud connection keeps its own albums and schedule, and a frame can draw from one connection or from **Any Nextcloud Memories connection**.
 
@@ -212,7 +212,7 @@ The Gallery is the server's own photo store: uploads from the dashboard and phot
 
 1. Open **Gallery** in the **Photos** tab and scroll to **Albums** below the photos. Type a name and click **Add**.
 2. Select an album chip above the photos and click **Upload to <album>** to upload into it. The folder button on a photo moves it to another album, or out of every album.
-3. In its settings (**Frames** tab), a frame on the Gallery source shows the whole gallery (**All gallery photos**, unfiled photos included) or only the albums you tick. A connection or album some frame draws from cannot be deleted until that frame's Image Source is changed; the dashboard names the frames.
+3. In its settings (**Frames** tab), a frame on the Gallery source shows the whole gallery (**All gallery photos**, unfiled photos included) or only the albums you tick. A connection or album some frame draws from cannot be deleted until that frame's source is changed; the dashboard names the frames.
 4. Deleting an album offers to keep its photos (they stay in the gallery, unfiled) or to delete them too.
 
 ### Telegram Bot (Gallery)
@@ -220,7 +220,7 @@ The Gallery is the server's own photo store: uploads from the dashboard and phot
 A Telegram bot is an optional way to add photos to the **Gallery** source — send a photo to the bot and it's uploaded to your gallery.
 
 1. Create a new bot via [@BotFather](https://t.me/botfather) and copy its **Bot Token**.
-2. Open **Gallery** in the **Photos** tab, scroll below the photos, enter the **Telegram Bot Token** and save.
+2. Open **Gallery** in the **Photos** tab, scroll below the photos, enter the **Telegram bot token** and save.
 3. Send a photo (or `/start`) to your bot. The first chat to write to it becomes the bot's owner; photos from any other chat are refused, since anyone can find a bot by its username. To let more chats send photos (a family group, another phone), add their chat IDs under **Allowed chats** in the same section; a refused chat is told its ID. Each chat can send up to 20 photos an hour.
 4. Photos are added to the Gallery, and frames using the Gallery source will show them. With albums set up, **Upload to album** in the same section chooses which album the bot files photos under.
 
@@ -228,11 +228,11 @@ A Telegram bot is an optional way to add photos to the **Gallery** source — se
 
 Shows pictures from anywhere on the web, such as a camera's snapshot or a weather map.
 
-1. Edit a frame in the **Frames** tab and open **Auto Rotate**, then one of its schedules.
-2. With **Use this server as image source** on, choose **Web addresses** under **Photos from this server**.
+1. Edit a frame in the **Frames** tab and open **Auto rotate**, then one of its schedules.
+2. With **Use this server as image source** on, choose **Web addresses** under **Source on this server**.
 3. Enter the address of the picture. With several, one on each line, one of them is picked at random each time.
 
-### AI Generation Setup
+### AI generation setup
 
 Generate unique AI artwork for your photo frame using OpenAI or Google Gemini.
 
@@ -242,14 +242,14 @@ Generate unique AI artwork for your photo frame using OpenAI or Google Gemini.
 
 2. **Configure API Keys**:
    - Go to **Settings** → **General** → **AI generation**
-   - Enter your API key(s) and click **Save API Keys**
+   - Enter your API key(s) and click **Save API keys**
 
 3. **Configure Per-Frame**:
    - In the **Frames** tab, click the frame you want to configure
-   - In its **AI Generation** tab, select a provider (OpenAI or Google Gemini) under **Server-Side AI Generation**
+   - In its **AI generation** tab, select a provider (OpenAI or Google Gemini) under **Server-side AI generation**
    - Choose a model and enter a prompt describing the images you want
    - Click **Save**
-   - A schedule that shows **AI Generation** can have a prompt, provider and model of its own: change them in its dialog (**Auto Rotate** tab)
+   - A schedule that shows **AI generation** can have a prompt, provider and model of its own: change them in its dialog (**Auto rotate** tab)
 
 4. **Available Models**:
    - **OpenAI**: GPT Image 2.6 Flare, GPT Image 2.6 Sunburst, GPT Image 2.5 Flare
@@ -264,14 +264,14 @@ Turn any topic into a rotating album of free stock photography — great for a t
    - **Pexels**: request a key at [pexels.com/api](https://www.pexels.com/api/).
 2. In the **Photos** tab, click **Add source**, choose **Unsplash** or **Pexels**, name the connection, paste the key and click **Connect**. A second key is another **Add source**, with its own topics.
 3. Add one or more **topics** (e.g., `black and white`, `mountains`, `minimalist`). Each topic becomes a synced album and saves automatically.
-4. Click **Sync Now** to import, then assign the source (and specific topics) to a frame in the **Frames** tab.
+4. Click **Sync now** to import, then assign the source (and specific topics) to a frame in the **Frames** tab.
 
 ## Photo Frame Configuration
 
 Frames are configured from the dashboard — the server issues the access token and pushes settings to the device automatically:
 
 1. Open the **Frames** tab and click your frame.
-2. In the **Auto Rotate** tab, enable **"Use this server"** and pick a **Source** (and, for album/topic sources, which albums or topics to rotate through).
+2. In the **Auto rotate** tab, enable **"Use this server"** and pick a **Source** (and, for album/topic sources, which albums or topics to rotate through).
 3. Save. The server generates the device's token and pushes the image URL and settings to the frame — no manual token or URL copying required.
 
 ### Firmware Release Channel
@@ -286,7 +286,7 @@ A frame can require a password on its own web interface and API (firmware newer 
 
 - **Adding a protected frame**: in **Add frame**, tick **This frame requires a password** and enter it next to the host. Without it the frame can't be read, and the device is added with placeholder settings until you supply the password.
 - **Recording a password the frame already has**: the frame's settings → **Network** → **Frame password**. Saving it only tells the server what the frame has; **Forget password** drops it again.
-- **Changing it from the dashboard**: under **Password on the frame**, **Set a password on the frame** / **Change password on the frame** signs in to the frame with the stored password, sets the new one (typed twice), and stores it; **Turn off password on the frame** removes it. If the frame doesn't accept the change, nothing changes on either side. Give the new password to the Home Assistant integration and the mobile app too.
+- **Changing it from the dashboard**: under **Password protection**, **Set a password** / **Change password** signs in to the frame with the stored password, sets the new one (typed twice), and stores it; **Turn off password** removes it. If the frame doesn't accept the change, nothing changes on either side. Give the new password to the Home Assistant integration and the mobile app too.
 
 When a frame starts refusing the server's password — it was turned on or changed from the frame itself — the frame shows a **Password required** button and the dashboard asks for the password. Enter it (or choose **Not now**) and syncing and pushing resume; until then, settings saved in the dashboard reach the frame only with its next image fetch.
 
@@ -302,7 +302,7 @@ deep sleep:
 1. Enable Bluetooth wake on the frame and set its module, GPIO and Bluetooth
    address. Choose **XY-MBO26A** for an IO1 pulse or **XY-MBO6BA** for a
    connection on the LINK pin. Verify the wiring and signal polarity first.
-2. While the frame is awake, add it to the server or use **Sync from Device** in
+2. While the frame is awake, add it to the server or use **Sync from frame** in
    its settings. Repeat after changing or disabling wake. The server caches
    the address and wake method separately from the settings it sends to
    the frame. Changing the host clears both.

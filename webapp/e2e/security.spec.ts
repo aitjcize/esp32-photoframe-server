@@ -13,7 +13,7 @@ import { ADMIN } from './support/server';
 async function openSecurity(page: Page) {
   await openTab(page, 'Settings', 'Security');
   await expect(
-    page.getByRole('heading', { name: 'Active Sessions' })
+    page.getByRole('heading', { name: 'Active sessions' })
   ).toBeVisible();
 }
 
@@ -43,11 +43,11 @@ test('device tokens are generated once, bound to a frame and revoked', async ({
   await app.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(snackbar(app)).toHaveText('Please enter a name for the token.');
 
-  await app.getByLabel('Token Name (e.g. Living Room Frame)').fill('Hallway');
-  await choose(app, app.getByLabel('Bind to Device'), 'Token Frame');
+  await app.getByLabel('Token name (e.g. Living Room Frame)').fill('Hallway');
+  await choose(app, app.getByLabel('Bind to frame'), 'Token Frame');
   await app.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(
-    app.locator('.v-alert').filter({ hasText: 'Token Generated!' })
+    app.locator('.v-alert').filter({ hasText: 'Token generated!' })
   ).toBeVisible();
   const token = await app.locator('.v-alert input[readonly]').inputValue();
   expect(token.length).toBeGreaterThan(20);
@@ -89,15 +89,15 @@ test('the account password changes only with the current one', async ({
   server,
 }) => {
   await openSecurity(app);
-  await app.getByRole('button', { name: 'Edit Account' }).click();
-  await app.getByLabel('New Password', { exact: true }).fill('brand-new-pass');
-  await app.getByLabel('Confirm New Password').fill('brand-new-pass');
-  await app.getByLabel('Current Password (Required)').fill('wrong-current');
-  await app.getByRole('button', { name: 'Update Account' }).click();
+  await app.getByRole('button', { name: 'Edit account' }).click();
+  await app.getByLabel('New password', { exact: true }).fill('brand-new-pass');
+  await app.getByLabel('Confirm new password').fill('brand-new-pass');
+  await app.getByLabel('Current password (required)').fill('wrong-current');
+  await app.getByRole('button', { name: 'Update account' }).click();
   await expect(snackbar(app)).toContainText('Failed:');
 
-  await app.getByLabel('Current Password (Required)').fill(ADMIN.password);
-  await app.getByRole('button', { name: 'Update Account' }).click();
+  await app.getByLabel('Current password (required)').fill(ADMIN.password);
+  await app.getByRole('button', { name: 'Update account' }).click();
   await expect(snackbar(app)).toHaveText('Account updated successfully!');
 
   const login = (password: string) =>
@@ -138,7 +138,7 @@ test('regenerating the JWT secret signs everyone out', async ({
 }) => {
   await openSecurity(app);
   await app.getByRole('button', { name: 'Regenerate' }).click();
-  await expect(dialog(app)).toContainText('invalidates ALL device tokens');
+  await expect(dialog(app)).toContainText('invalidates ALL frame tokens');
   await confirm(app, 'Cancel');
   expect((await server.api('GET', 'settings')) !== undefined).toBe(true);
 

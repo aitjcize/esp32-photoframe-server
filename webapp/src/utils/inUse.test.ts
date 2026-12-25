@@ -10,7 +10,7 @@ describe('inUseMessage', () => {
     expect(
       inUseMessage(inUse([{ id: 1, name: 'Kitchen' }]), 'The album "A"')
     ).toBe(
-      'The album "A" is used by the frame Kitchen. Change their Image Source under Frames first, then try again.'
+      'The album "A" is used by the frame Kitchen. Change their source under Frames first, then try again.'
     );
   });
 
@@ -21,11 +21,11 @@ describe('inUseMessage', () => {
           { id: 1, name: 'Kitchen' },
           { id: 2, name: 'Hall' },
         ]),
-        'The connection "NAS"',
+        'The account "NAS"',
         'Pick another.'
       )
     ).toBe(
-      'The connection "NAS" is used by 2 frames: Kitchen, Hall. Pick another.'
+      'The account "NAS" is used by 2 frames: Kitchen, Hall. Pick another.'
     );
   });
 

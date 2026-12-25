@@ -43,7 +43,7 @@
             {{
               selectedAlbum
                 ? `Upload to ${selectedAlbum.name}`
-                : 'Upload Photos'
+                : 'Upload photos'
             }}
           </v-btn>
           <input
@@ -65,7 +65,7 @@
             prepend-icon="mdi-google"
             @click="startPicker"
           >
-            Add Photos via Google
+            Add photos via Google
           </v-btn>
           <v-btn
             v-if="galleryStore.photos.length > 0 && !selecting"
@@ -340,7 +340,7 @@
       <!-- Push Dialog -->
       <v-dialog v-model="pushDialog.show" max-width="400">
         <v-card>
-          <v-card-title>Push to Device</v-card-title>
+          <v-card-title>Show on a frame</v-card-title>
           <v-card-text>
             <div v-if="loadingDevices" class="d-flex justify-center pa-4">
               <v-progress-circular indeterminate></v-progress-circular>
@@ -391,7 +391,7 @@
               :loading="pushDialog.loading"
               @click="confirmPush"
             >
-              Push
+              Show now
             </v-btn>
           </v-card-actions>
         </v-card>
@@ -435,7 +435,7 @@
             Upload photos here, or send them to your Telegram bot.
           </span>
           <span v-else-if="ALBUM_SOURCES.includes(galleryStore.source)">
-            Choose the albums to sync below and click <b>Sync Now</b> to import
+            Choose the albums to sync below and click <b>Sync now</b> to import
             photos.
           </span>
           <span
@@ -444,7 +444,7 @@
               galleryStore.source === 'pexels'
             "
           >
-            Add some search topics below and click <b>Sync Now</b> to import
+            Add some search topics below and click <b>Sync now</b> to import
             photos.
           </span>
         </p>
@@ -454,7 +454,7 @@
           prepend-icon="mdi-plus"
           @click="startPicker"
         >
-          Add Photos
+          Add photos
         </v-btn>
         <v-btn
           v-else-if="galleryStore.source === 'gallery'"
@@ -462,7 +462,7 @@
           prepend-icon="mdi-upload"
           @click="triggerUpload"
         >
-          Upload Photos
+          Upload photos
         </v-btn>
       </div>
     </div>
@@ -902,7 +902,7 @@ const openPushDialog = async (imageId: number) => {
     pushDialog.selectedDevice = preselected?.id ?? null;
   } catch (e) {
     console.error(e);
-    pushDialog.error = 'Failed to load devices';
+    pushDialog.error = 'Failed to load the frames';
   } finally {
     loadingDevices.value = false;
   }
@@ -921,7 +921,7 @@ const confirmPush = async () => {
   pushDialog.loading = true;
   try {
     await pushToDevice(pushDialog.selectedDevice, pushDialog.imageId);
-    galleryStore.importMessage = 'Image pushed to device successfully';
+    galleryStore.importMessage = 'The frame shows the photo';
     pushDialog.show = false;
   } catch (e: any) {
     if (isFrameAuthRefusal(e)) {

@@ -22,7 +22,7 @@ fresh(
 
     await page.getByLabel('Username').fill('owner');
     await page.getByLabel('Password').fill('first-password');
-    await page.getByRole('button', { name: 'Get Started' }).click();
+    await page.getByRole('button', { name: 'Get started' }).click();
 
     await expect(page.getByRole('button', { name: 'Add frame' })).toBeVisible();
     await expect(page.getByText('No frames yet')).toBeVisible();

@@ -192,7 +192,7 @@
                   <v-divider class="mb-6"></v-divider>
 
                   <h3 class="text-subtitle-1 font-weight-bold mb-1">
-                    Telegram Bot (Upload)
+                    Telegram bot (upload)
                   </h3>
                   <div class="text-caption text-grey mb-3">
                     Optional. Configure a Telegram bot to upload photos into the
@@ -207,7 +207,7 @@
                       density="compact"
                       icon="mdi-check-circle"
                     >
-                      Telegram Bot Configured
+                      Telegram bot configured
                     </v-alert>
 
                     <v-text-field
@@ -225,12 +225,11 @@
                     <v-divider class="my-4"></v-divider>
 
                     <h3 class="text-subtitle-1 font-weight-bold mb-2">
-                      Push to Device
+                      Show new photos
                     </h3>
                     <div class="text-caption text-grey mb-2">
-                      When enabled, photos uploaded via the Telegram bot are
-                      also pushed to the selected devices immediately. They are
-                      added to the gallery either way.
+                      Photos sent to the bot can go straight to your frames,
+                      too. They are added to the gallery either way.
                     </div>
 
                     <v-select
@@ -250,7 +249,7 @@
 
                     <v-checkbox
                       v-model="form.telegram_push_enabled"
-                      label="Enable Push to Device"
+                      label="Show them on frames at once"
                       color="primary"
                       hide-details
                       density="compact"
@@ -264,10 +263,9 @@
                           :items="availableDevices"
                           item-title="name"
                           item-value="id"
-                          label="Target Devices"
+                          label="Frames to show them on"
                           variant="outlined"
                           density="compact"
-                          hint="Select the devices to display photos on"
                           persistent-hint
                           multiple
                           chips
@@ -282,7 +280,7 @@
                         color="warning"
                         :loading="deletingAllPhotos"
                         @click="deleteAllPhotosForSource('gallery')"
-                        >Clear All Photos</v-btn
+                        >Clear all photos</v-btn
                       >
                       <v-btn
                         color="error"
@@ -296,8 +294,8 @@
                   <div v-else>
                     <v-text-field
                       v-model="form.telegram_bot_token"
-                      label="Telegram Bot Token"
-                      placeholder="Enter Bot Token"
+                      label="Telegram bot token"
+                      placeholder="Enter bot token"
                       variant="outlined"
                       density="compact"
                       hint="Send photos to your bot to add them to the gallery."
@@ -305,7 +303,7 @@
                     ></v-text-field>
 
                     <v-btn color="primary" class="mt-4" @click="save"
-                      >Save Token</v-btn
+                      >Save token</v-btn
                     >
                   </div>
                 </v-card-text>
@@ -348,7 +346,7 @@
                   <h3 class="text-h6 mb-3">Server</h3>
                   <v-text-field
                     v-model="form.device_image_base_url"
-                    label="Server URL for devices"
+                    label="Server URL for frames"
                     :placeholder="derivedServerBase"
                     persistent-placeholder
                     hint="Base address your photo frames use to reach this server. Leave empty to derive it from your browser's address. Set this for Tailscale, reverse proxies, or custom domains."
@@ -394,7 +392,7 @@
 
                   <v-text-field
                     v-model="form.google_client_secret"
-                    label="Client Secret"
+                    label="Client secret"
                     type="password"
                     variant="outlined"
                     density="compact"
@@ -410,7 +408,7 @@
                   ></v-text-field>
 
                   <v-btn color="grey-darken-1" @click="save" class="mb-2"
-                    >Save Credentials</v-btn
+                    >Save credentials</v-btn
                   >
 
                   <v-divider class="my-6"></v-divider>
@@ -484,12 +482,12 @@
                     OpenAI or Google Gemini. What to make is set per frame (<b
                       >Frames</b
                     >
-                    → edit → <b>AI Generation</b>).
+                    → edit → <b>AI generation</b>).
                   </p>
 
                   <v-text-field
                     v-model="form.openai_api_key"
-                    label="OpenAI API Key"
+                    label="OpenAI API key"
                     type="password"
                     variant="outlined"
                     density="compact"
@@ -517,7 +515,7 @@
 
                   <v-text-field
                     v-model="form.google_api_key"
-                    label="Google Gemini API Key"
+                    label="Google Gemini API key"
                     type="password"
                     variant="outlined"
                     density="compact"
@@ -542,7 +540,7 @@
                     >
                   </div>
 
-                  <v-btn color="primary" @click="save">Save API Keys</v-btn>
+                  <v-btn color="primary" @click="save">Save API keys</v-btn>
                 </v-card-text>
               </v-window-item>
               <!-- The Google accounts whose calendars frames can show -->
@@ -556,7 +554,7 @@
                     Sign in with the Google accounts whose calendars your frames
                     should show. Each frame picks an account and one of its
                     calendars in its settings (<b>Frames</b> → edit →
-                    <b>Show Google Calendar Events</b>).
+                    <b>Calendar events</b>).
                   </div>
 
                   <v-alert
@@ -669,10 +667,10 @@
         >
           <v-tab value="general">General</v-tab>
           <v-tab value="network">Network</v-tab>
-          <v-tab value="autoRotate">Auto Rotate</v-tab>
+          <v-tab value="autoRotate">Auto rotate</v-tab>
           <v-tab value="power">Power</v-tab>
-          <v-tab value="processing">Processing</v-tab>
-          <v-tab value="ai">AI Generation</v-tab>
+          <v-tab value="processing">Image processing</v-tab>
+          <v-tab value="ai">AI generation</v-tab>
           <v-tab v-if="!isGrayscale && !dithersOnDevice" value="palette"
             >Palette</v-tab
           >
@@ -737,7 +735,7 @@
           <div v-if="isAddingDevice" class="mt-2">
             <v-text-field
               v-model="editingDevice.host"
-              label="Device Host / IP"
+              label="Host / IP"
               variant="outlined"
               hint="e.g., photoframe.local or 192.168.1.100"
               persistent-hint
@@ -776,7 +774,7 @@
                 <v-col cols="12" md="6">
                   <v-text-field
                     v-model="editingDevice.name"
-                    label="Device Name"
+                    label="Frame name"
                     variant="outlined"
                     density="compact"
                     hide-details
@@ -788,7 +786,7 @@
                   <v-select
                     v-model="deviceConfig.display_orientation"
                     :items="orientationOptions"
-                    label="Display Orientation"
+                    label="Orientation"
                     variant="outlined"
                     density="compact"
                     hide-details
@@ -994,7 +992,7 @@
               <v-row>
                 <v-col cols="12">
                   <v-card variant="outlined" class="pa-3">
-                    <div class="text-subtitle-2">Password on the frame</div>
+                    <div class="text-subtitle-2">Password protection</div>
                     <div class="text-body-2 text-medium-emphasis">
                       {{
                         editingDevice.http_password_set
@@ -1030,8 +1028,8 @@
                         @click="openFramePasswordForm"
                         >{{
                           editingDevice.http_password_set
-                            ? 'Change password on the frame'
-                            : 'Set a password on the frame'
+                            ? 'Change password'
+                            : 'Set a password'
                         }}</v-btn
                       >
                       <v-btn
@@ -1042,7 +1040,7 @@
                         :loading="framePasswordBusy"
                         :disabled="!framePasswordReady"
                         @click="turnOffFramePassword"
-                        >Turn off password on the frame</v-btn
+                        >Turn off password</v-btn
                       >
                     </div>
                     <div v-else class="mt-2">
@@ -1110,7 +1108,7 @@
             <v-tabs-window-item value="autoRotate">
               <v-switch
                 v-model="deviceConfig.auto_rotate"
-                label="Enable Auto-Rotate"
+                label="Auto rotate"
                 color="primary"
                 hide-details
                 class="mt-2 mb-2"
@@ -1160,18 +1158,16 @@
                   variant="outlined"
                   class="mt-4"
                 >
-                  <v-card-title class="text-subtitle-1"
-                    >Image source</v-card-title
-                  >
+                  <v-card-title class="text-subtitle-1">Pictures</v-card-title>
                   <v-card-text class="pt-2">
                     <v-select
                       v-if="!deviceSupportsSchedules"
                       v-model="deviceConfig.rotation_mode"
                       :items="[
-                        { title: 'Local Storage', value: 'storage' },
+                        { title: 'Frame storage', value: 'storage' },
                         { title: 'URL', value: 'url' },
                       ]"
-                      label="Rotation Mode"
+                      label="Source"
                       variant="outlined"
                       density="compact"
                       class="mb-2"
@@ -1353,7 +1349,7 @@
                         "
                         v-model="editingDevice.rotation_order"
                         :items="rotationOrderItems"
-                        label="Rotation order"
+                        label="Order"
                         variant="outlined"
                         density="compact"
                         hide-details
@@ -1397,7 +1393,7 @@
                 <v-divider class="my-3" />
                 <v-switch
                   v-model="deviceConfig.sleep_schedule_enabled"
-                  label="Enable Sleep Schedule"
+                  label="Sleep schedule"
                   color="primary"
                   hide-details
                   class="mb-2"
@@ -1435,12 +1431,12 @@
 
               <!-- Display Settings section header -->
               <div class="text-body-1 font-weight-medium mb-4">
-                Display Settings
+                Picture style
               </div>
               <div class="ml-sm-10">
                 <v-checkbox
                   v-model="editingDevice.enable_collage"
-                  label="Enable Collage Mode"
+                  label="Collage"
                   color="primary"
                   hide-details
                   class="mt-2 mb-1"
@@ -1455,19 +1451,19 @@
                 <div class="d-flex ga-4 flex-wrap">
                   <v-checkbox
                     v-model="editingDevice.show_date"
-                    label="Show Date"
+                    label="Today's date"
                     color="primary"
                     hide-details
                   ></v-checkbox>
                   <v-checkbox
                     v-model="editingDevice.show_photo_date"
-                    label="Show Photo Date"
+                    label="When the photo was taken"
                     color="primary"
                     hide-details
                   ></v-checkbox>
                   <v-checkbox
                     v-model="editingDevice.show_weather"
-                    label="Show Weather"
+                    label="Weather"
                     color="primary"
                     hide-details
                   ></v-checkbox>
@@ -1481,7 +1477,7 @@
                   :items="dateFormatOptions"
                   item-title="label"
                   item-value="value"
-                  label="Date Format"
+                  label="Date format"
                   variant="outlined"
                   density="compact"
                   :hint="
@@ -1531,7 +1527,7 @@
                     <div v-bind="props" class="d-inline-flex">
                       <v-checkbox
                         v-model="editingDevice.show_calendar"
-                        label="Show Google Calendar Events"
+                        label="Calendar events"
                         color="primary"
                         hide-details
                         class="mt-2 mb-1"
@@ -1561,7 +1557,7 @@
                     :items="deviceCalendars"
                     item-title="summary"
                     item-value="id"
-                    label="Select Calendar"
+                    label="Select calendar"
                     variant="outlined"
                     density="compact"
                     class="mt-2"
@@ -1574,7 +1570,7 @@
                     :items="calendarEventCountOptions"
                     item-title="title"
                     item-value="value"
-                    label="Calendar events to show"
+                    label="Events to show"
                     variant="outlined"
                     density="compact"
                     class="mt-2"
@@ -1626,7 +1622,7 @@
             <v-tabs-window-item value="power">
               <v-switch
                 v-model="deviceConfig.deep_sleep_enabled"
-                label="Enable Deep Sleep"
+                label="Deep sleep"
                 color="primary"
                 class="mt-2"
                 hide-details
@@ -1639,7 +1635,7 @@
                   density="compact"
                   class="mt-4"
                 >
-                  <strong>Power Consumption Notice</strong><br />
+                  <strong>Power consumption notice</strong><br />
                   Disabling deep sleep keeps the HTTP server accessible but
                   significantly increases power consumption. Only disable if
                   permanently powered via USB.
@@ -1660,7 +1656,7 @@
 
               <v-switch
                 v-model="deviceConfig.low_battery_indicator"
-                label="Show a low battery badge on the picture"
+                label="Low battery badge"
                 color="primary"
                 hint="A small empty-battery icon in the top-right corner of the picture, drawn when the battery is at or below the threshold. Never shown on USB power or while charging."
                 persistent-hint
@@ -1693,7 +1689,7 @@
                 <v-col cols="12">
                   <v-card variant="outlined" class="mb-2">
                     <v-card-subtitle class="pt-3"
-                      >Processing Preset</v-card-subtitle
+                      >Processing preset</v-card-subtitle
                     >
                     <v-card-text>
                       <v-btn-toggle
@@ -1731,7 +1727,7 @@
                         value: 'fit',
                       },
                     ]"
-                    label="Scale Mode"
+                    label="Scale mode"
                     variant="outlined"
                     density="compact"
                   ></v-select>
@@ -1747,7 +1743,7 @@
                       { title: 'White', value: 'white' },
                       { title: 'Black', value: 'black' },
                     ]"
-                    label="Background Color"
+                    label="Background"
                     variant="outlined"
                     density="compact"
                   ></v-select>
@@ -1760,7 +1756,7 @@
                     :items="ditherOptions"
                     item-title="title"
                     item-value="value"
-                    label="Dithering Algorithm"
+                    label="Dithering algorithm"
                     variant="outlined"
                     density="compact"
                   />
@@ -1772,7 +1768,7 @@
                       { title: 'RGB', value: 'rgb' },
                       { title: 'LAB', value: 'lab' },
                     ]"
-                    label="Color Matching"
+                    label="Color matching"
                     variant="outlined"
                     density="compact"
                   />
@@ -1819,7 +1815,7 @@
                 <v-col v-if="!dithersOnDevice" cols="12" md="6">
                   <v-checkbox
                     v-model="deviceProcessing.compressDynamicRange"
-                    label="Compress Dynamic Range"
+                    label="Compress dynamic range"
                     hint="Map brightness to display's actual white point"
                     persistent-hint
                     color="primary"
@@ -1834,9 +1830,9 @@
                     v-model="deviceProcessing.toneMode"
                     :items="[
                       { title: 'Contrast', value: 'contrast' },
-                      { title: 'S-Curve', value: 'scurve' },
+                      { title: 'S-curve', value: 'scurve' },
                     ]"
-                    label="Tone Mapping"
+                    label="Tone mapping"
                     variant="outlined"
                     density="compact"
                   />
@@ -1872,7 +1868,7 @@
                   class="mt-2"
                 >
                   <v-card-subtitle class="pt-3"
-                    >S-Curve Parameters</v-card-subtitle
+                    >S-curve parameters</v-card-subtitle
                   >
                   <v-card-text>
                     <v-row>
@@ -1899,7 +1895,7 @@
                           :min="-1"
                           :max="1"
                           :step="0.01"
-                          label="Shadow Boost"
+                          label="Shadow boost"
                           thumb-label
                           color="primary"
                         >
@@ -1916,7 +1912,7 @@
                           :min="0.5"
                           :max="5"
                           :step="0.01"
-                          label="Highlight Compress"
+                          label="Highlight compress"
                           thumb-label
                           color="primary"
                         >
@@ -1958,14 +1954,14 @@
                 density="compact"
                 class="mt-2 mb-4"
               >
-                API keys are stored on the device for client-side AI image
+                API keys are stored on the frame for client-side AI image
                 generation. Server-side AI provider/model/prompt are used when
-                the image source is set to AI Generation.
+                the image source is set to AI generation.
               </v-alert>
 
               <v-text-field
                 v-model="deviceConfig.openai_api_key"
-                label="OpenAI API Key"
+                label="OpenAI API key"
                 variant="outlined"
                 density="compact"
                 type="password"
@@ -1986,7 +1982,7 @@
               </v-text-field>
               <v-text-field
                 v-model="deviceConfig.google_api_key"
-                label="Google Gemini API Key"
+                label="Google Gemini API key"
                 variant="outlined"
                 density="compact"
                 type="password"
@@ -2007,7 +2003,7 @@
 
               <v-divider class="my-4" />
               <div class="text-body-1 font-weight-medium mb-4">
-                Server-Side AI Generation
+                Server-side AI generation
               </div>
 
               <AiFields
@@ -2077,7 +2073,7 @@
                 size="small"
                 class="mt-2"
                 @click="Object.assign(devicePalette, defaultPalette())"
-                >Reset to Defaults</v-btn
+                >Reset to defaults</v-btn
               >
             </v-tabs-window-item>
 
@@ -2161,7 +2157,7 @@
                     gamma: 1.42,
                   })
                 "
-                >Reset to Defaults</v-btn
+                >Reset to defaults</v-btn
               >
             </v-tabs-window-item>
           </v-tabs-window>
@@ -2177,7 +2173,7 @@
             @click="syncFromDevice"
           >
             <v-icon start>mdi-sync</v-icon>
-            Sync from Device
+            Sync from frame
           </v-btn>
           <v-spacer></v-spacer>
           <v-btn
@@ -2287,13 +2283,13 @@ import {
   deviceURL,
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
-  isUpsideDown,
-  usualRotation,
   deviceSourceKeyFor as sourceKeyFor,
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
   isGrayscaleDisplay,
+  isUpsideDown,
+  usualRotation,
   layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
@@ -2610,7 +2606,7 @@ async function applyFramePassword() {
 async function turnOffFramePassword() {
   const ok = await confirmDialog.value.open(
     'The frame will no longer ask for a password: anyone on your network can then open its web page and change its settings. The server stops sending the password.',
-    'Turn off password on the frame?'
+    'Turn off password protection?'
   );
   if (!ok) return;
   await sendFramePassword('');
@@ -2632,9 +2628,9 @@ const orderedSources = [
   'pexels',
 ];
 const rotationOrderItems = [
-  { value: 'random', title: 'Random, every photo once before any repeats' },
-  { value: 'oldest_first', title: 'By date taken, oldest first' },
-  { value: 'newest_first', title: 'By date taken, newest first' },
+  { value: 'random', title: 'Random' },
+  { value: 'oldest_first', title: 'Oldest first' },
+  { value: 'newest_first', title: 'Newest first' },
 ];
 const deviceSourceKeyFor = (
   source: string,
@@ -2899,7 +2895,7 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
     }
   } catch (e: unknown) {
     showMessage(
-      "Device saved, but failed to save the schedules' photo sources: " +
+      "Frame saved, but failed to save the schedules' photo sources: " +
         getApiError(e, 'unknown error') +
         '. Save again to retry.',
       true
@@ -3136,6 +3132,11 @@ let loadedScheduleBindings = new Set<string>();
 // Installing firmware releases unattended exists only on firmware reporting
 // auto_update
 const deviceSupportsAutoUpdate = ref(false);
+// Likewise the Home Assistant URL, which other frames may not have
+const deviceSupportsHaUrl = ref(false);
+// Boards that can be woken over Bluetooth report the switch
+const deviceSupportsBtWake = ref(false);
+
 const upsideDown = computed({
   get: () =>
     isUpsideDown(deviceConfig.display_rotation_deg, editingDevice.board_name),
@@ -3144,11 +3145,6 @@ const upsideDown = computed({
     deviceConfig.display_rotation_deg = on ? 180 - usual : usual;
   },
 });
-
-// Likewise the Home Assistant URL, which other frames may not have
-const deviceSupportsHaUrl = ref(false);
-// Boards that can be woken over Bluetooth report the switch
-const deviceSupportsBtWake = ref(false);
 
 // Device processing settings (synced remotely)
 const deviceProcessing = reactive({
@@ -3557,7 +3553,7 @@ const syncFromDevice = async () => {
     if (stale()) return;
     prefillUnboundSchedules();
     reread = false;
-    showMessage('Settings synced from device');
+    showMessage('Settings synced from the frame');
   } catch (e: any) {
     // Another opening's dialog is on screen now
     if (stale()) return;
@@ -3720,7 +3716,7 @@ const openAddDeviceDialog = () => {
   deviceSupportsBtWake.value = false;
   tzPicked.value = null;
   tzRuleOpened.value = false;
-  // The Display Settings selects bind to deviceProcessing; without a reset
+  // The Picture style selects bind to deviceProcessing; without a reset
   // they would carry the previously edited device's layout into the dialog
   deviceProcessing.scaleMode = 'cover';
   deviceProcessing.backgroundColor = 'white';
@@ -3851,7 +3847,7 @@ const saveDevice = async () => {
       editingDevice.weather_lon === undefined ||
       isNaN(editingDevice.weather_lon)
     ) {
-      showMessage('Latitude and Longitude are required for weather', true);
+      showMessage('Latitude and longitude are required for weather', true);
       return;
     }
   }
@@ -3881,7 +3877,7 @@ const saveDevice = async () => {
       });
       deviceHttpPassword.value = '';
       await loadDevices();
-      showMessage('Device added. Fetched settings from device.');
+      showMessage('Frame added, with its settings.');
       // Re-open in edit mode with fetched config
       const added = availableDevices.value.find(
         (d: Device) => d.id === newDevice.id
@@ -3972,7 +3968,7 @@ const saveDevice = async () => {
       const legacyInterval = cronToInterval(cronRules);
       if (!deviceSupportsCron.value && legacyInterval === null) {
         showMessage(
-          "This device's firmware only supports a simple repeating interval. " +
+          "This frame's firmware only supports a simple repeating interval. " +
             'Update the firmware to use day-of-week or specific-time schedules.',
           true
         );
@@ -4047,7 +4043,7 @@ const saveDevice = async () => {
           showMessage(
             'Frame password: ' +
               getApiError(e, 'the frame rejected it.') +
-              " The device's other settings were saved; the frame's settings were not sent. Fix the password and save again.",
+              ' The other settings were saved, but not sent to the frame. Fix the password and save again.',
             true
           );
           // The list shows the fields just saved, whatever the dialog does next.
@@ -4128,7 +4124,7 @@ const saveDevice = async () => {
         });
       } catch (e: any) {
         showMessage(
-          'Device saved, but failed to save gallery album bindings: ' +
+          'Frame saved, but failed to save gallery album bindings: ' +
             (e.response?.data?.error || e.message),
           true
         );
@@ -4143,7 +4139,7 @@ const saveDevice = async () => {
           });
         } catch (e: any) {
           showMessage(
-            'Device saved, but failed to save Immich album bindings: ' +
+            'Frame saved, but failed to save Immich album bindings: ' +
               (e.response?.data?.error || e.message),
             true
           );
@@ -4159,7 +4155,7 @@ const saveDevice = async () => {
           });
         } catch (e: any) {
           showMessage(
-            'Device saved, but failed to save Nextcloud album bindings: ' +
+            'Frame saved, but failed to save Nextcloud album bindings: ' +
               (e.response?.data?.error || e.message),
             true
           );
@@ -4175,7 +4171,7 @@ const saveDevice = async () => {
           });
         } catch (e: any) {
           showMessage(
-            'Device saved, but failed to save Synology album bindings: ' +
+            'Frame saved, but failed to save Synology album bindings: ' +
               (e.response?.data?.error || e.message),
             true
           );
@@ -4196,7 +4192,7 @@ const saveDevice = async () => {
           });
         } catch (e: any) {
           showMessage(
-            `Device saved, but failed to save ${source} album bindings: ` +
+            `Frame saved, but failed to save ${source} album bindings: ` +
               (e.response?.data?.error || e.message),
             true
           );
@@ -4209,22 +4205,22 @@ const saveDevice = async () => {
         return;
       }
       if (result.push_result === 'synced') {
-        showMessage('Device saved and config pushed to device.' + passwordNote);
+        showMessage('Frame saved and its settings sent.' + passwordNote);
       } else if (result.push_result === 'unchanged') {
         // Only server-side settings changed; the frame was not contacted.
-        showMessage('Device saved.' + passwordNote);
+        showMessage('Frame saved.' + passwordNote);
       } else if (result.push_result === 'auth_required') {
         // Saved server-side and delivered with the frame's next image fetch
         // (the frame's own channel, not password-gated); only the direct
         // push was refused. Asked for the password once the dialog is away.
         showMessage(
-          "Device saved. The frame refused the server's password, so the config will sync on its next image fetch." +
+          "Frame saved. It refused the server's password, so it gets its settings with its next picture." +
             passwordNote
         );
         pushRefused = true;
       } else {
         showMessage(
-          'Device saved. Device is offline — config will sync on next image fetch.' +
+          'Frame saved. It is offline and gets its settings with its next picture.' +
             passwordNote
         );
       }
@@ -4241,7 +4237,7 @@ const saveDevice = async () => {
     }
   } catch (e: any) {
     showMessage(
-      'Failed to save device: ' + (e.response?.data?.error || e.message),
+      'Failed to save the frame: ' + (e.response?.data?.error || e.message),
       true
     );
   } finally {

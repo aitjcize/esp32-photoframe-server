@@ -22,12 +22,12 @@ test.describe('secret settings are write-only', () => {
     server,
   }) => {
     await openTab(app, 'Settings');
-    const key = app.getByLabel('OpenAI API Key', { exact: true });
+    const key = app.getByLabel('OpenAI API key', { exact: true });
     await expect(key).not.toHaveAttribute('placeholder');
-    await expect(removeButton(app, 'OpenAI API Key')).toHaveCount(0);
+    await expect(removeButton(app, 'OpenAI API key')).toHaveCount(0);
 
     await key.fill('sk-test-123');
-    await app.getByRole('button', { name: 'Save API Keys' }).click();
+    await app.getByRole('button', { name: 'Save API keys' }).click();
     await expect(snackbar(app)).toHaveText('Settings saved successfully');
     await expect(key).toHaveValue('');
     await expect(key).toHaveAttribute('placeholder', '(unchanged)');
@@ -42,15 +42,15 @@ test.describe('secret settings are write-only', () => {
     await expect(key).toHaveAttribute('placeholder', '(unchanged)');
 
     // Saving again with the field blank keeps it.
-    await app.getByRole('button', { name: 'Save API Keys' }).click();
+    await app.getByRole('button', { name: 'Save API keys' }).click();
     await expect(snackbar(app)).toHaveText('Settings saved successfully');
     expect((await server.api('GET', 'settings')).has_openai_api_key).toBe(true);
 
-    await removeButton(app, 'OpenAI API Key').click();
+    await removeButton(app, 'OpenAI API key').click();
     await expect(dialog(app)).toContainText('Remove the stored key?');
     await confirm(app, 'Cancel');
     expect((await server.api('GET', 'settings')).has_openai_api_key).toBe(true);
-    await removeButton(app, 'OpenAI API Key').click();
+    await removeButton(app, 'OpenAI API key').click();
     await confirm(app);
     await expect(snackbar(app)).toHaveText('Key removed');
     await expect(key).not.toHaveAttribute('placeholder');
@@ -67,11 +67,11 @@ test.describe('secret settings are write-only', () => {
       .getByLabel('Client ID', { exact: true })
       .fill('cid.apps.googleusercontent.com');
     await app
-      .getByLabel('Client Secret', { exact: true })
+      .getByLabel('Client secret', { exact: true })
       .fill('client-secret');
-    await app.getByRole('button', { name: 'Save Credentials' }).click();
+    await app.getByRole('button', { name: 'Save credentials' }).click();
     await expect(
-      app.getByLabel('Client Secret', { exact: true })
+      app.getByLabel('Client secret', { exact: true })
     ).toHaveAttribute('placeholder', '(unchanged)');
     let settings = await server.api('GET', 'settings');
     expect(settings).toMatchObject({
@@ -80,7 +80,7 @@ test.describe('secret settings are write-only', () => {
     });
     expect(JSON.stringify(settings)).not.toContain('client-secret');
 
-    await removeButton(app, 'Client Secret').click();
+    await removeButton(app, 'Client secret').click();
     await confirm(app);
     await expect(snackbar(app)).toHaveText('Key removed');
     settings = await server.api('GET', 'settings');
@@ -105,22 +105,22 @@ test.describe('secret settings are write-only', () => {
       });
     }
     await openTab(app, 'Settings');
-    await app.getByLabel('OpenAI API Key', { exact: true }).fill('sk-x');
+    await app.getByLabel('OpenAI API key', { exact: true }).fill('sk-x');
     await app
-      .getByLabel('Google Gemini API Key', { exact: true })
+      .getByLabel('Google Gemini API key', { exact: true })
       .fill('AIza-y');
-    await app.getByRole('button', { name: 'Save API Keys' }).click();
+    await app.getByRole('button', { name: 'Save API keys' }).click();
     await expect(snackbar(app)).toHaveText('Settings saved successfully');
 
     const f = await frame({ name: 'AI Frame' });
     await openTab(app, 'Frames');
     await addFrame(app, f.host);
     const d = dialog(app);
-    await d.getByRole('tab', { name: 'AI Generation' }).click();
-    await choose(app, d.getByLabel('AI Provider'), 'Google Gemini');
+    await d.getByRole('tab', { name: 'AI generation' }).click();
+    await choose(app, d.getByLabel('AI provider'), 'Google Gemini');
     await d.getByLabel('Prompt').fill('Snowy forest');
     await d.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(snackbar(app)).toContainText('Device saved');
+    await expect(snackbar(app)).toContainText('Frame saved');
 
     expect(providerCalls).toEqual([]);
     expect(outsideRequests).toEqual([]);
@@ -133,7 +133,7 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
   server,
 }) => {
   await openTab(app, 'Settings');
-  const base = app.getByLabel('Server URL for devices', { exact: true });
+  const base = app.getByLabel('Server URL for frames', { exact: true });
   await expect(base).toHaveAttribute(
     'placeholder',
     /^http:\/\/127\.0\.0\.1:9607$/
@@ -152,9 +152,9 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
   const f = await frame({ name: 'Fetcher' });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
-  await d.getByLabel('Enable Auto-Rotate').check();
-  await choose(app, d.getByLabel('Rotation Mode'), 'URL');
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await d.getByLabel('Auto rotate').check();
+  await choose(app, d.getByLabel('Source'), 'URL');
   // A frame with no image URL yet does not point at this server.
   await expect(
     d.getByLabel('Use this server as image source')
@@ -166,9 +166,7 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
     'Fractal (Mandelbrot zoom)'
   );
   await d.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(snackbar(app)).toHaveText(
-    'Device saved and config pushed to device.'
-  );
+  await expect(snackbar(app)).toHaveText('Frame saved and its settings sent.');
 
   expect(f.state.config.rotation_mode).toBe('url');
   // The trailing slash is dropped.

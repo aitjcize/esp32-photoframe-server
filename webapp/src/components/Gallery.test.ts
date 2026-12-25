@@ -210,7 +210,7 @@ describe('Gallery', () => {
       ids: [2],
     });
     // The push dialog did not open from the delete click.
-    expect(bodyText()).not.toContain('Push to Device');
+    expect(bodyText()).not.toContain('Show now');
   });
 
   it('moves a photo to another album', async () => {
@@ -252,7 +252,7 @@ describe('Gallery', () => {
       await start();
       expect(findButton('Move to album').disabled).toBe(true);
       await click(card(0));
-      expect(bodyText()).not.toContain('Push to Device');
+      expect(bodyText()).not.toContain('Show now');
       const g = useGalleryStore();
       g.page = 2;
       await g.fetchPhotos();
@@ -310,12 +310,12 @@ describe('Gallery', () => {
     );
     await click(card(0));
     expect(bodyText()).toContain('Kitchen (k.local)');
-    await click(findButton('Push'));
+    await click(findButton('Show now'));
     expect(backend.calls('POST devices/7/push')[0].body).toEqual({
       image_id: 1,
     });
     expect(sessionStorage.getItem('photoframe_preferred_device')).toBe('7');
-    expect(bodyText()).toContain('Image pushed to device successfully');
+    expect(bodyText()).toContain('The frame shows the photo');
   });
 
   it('selects none of several when the remembered device is gone', async () => {
@@ -331,7 +331,7 @@ describe('Gallery', () => {
       })
     );
     await click(card(0));
-    expect(findButton('Push').hasAttribute('disabled')).toBe(true);
+    expect(findButton('Show now').hasAttribute('disabled')).toBe(true);
   });
 
   it('preselects the remembered device among several and shows push errors', async () => {
@@ -351,7 +351,7 @@ describe('Gallery', () => {
       })
     );
     await click(card(1));
-    await click(findButton('Push'));
+    await click(findButton('Show now'));
     expect(backend.calls('POST devices/8/push')[0].body).toEqual({
       image_id: 2,
     });
@@ -388,7 +388,7 @@ describe('Gallery', () => {
       })
     );
     await click(card(0));
-    await click(findButton('Push'));
+    await click(findButton('Show now'));
     const prompt = useFramePasswordPrompt();
     expect(prompt.state.show).toBe(true);
     expect(prompt.state.device?.id).toBe(7);
@@ -396,13 +396,13 @@ describe('Gallery', () => {
     await prompt.save();
     await flushPromises();
     expect(backend.calls('POST devices/7/push')).toHaveLength(2);
-    expect(bodyText()).toContain('Image pushed to device successfully');
+    expect(bodyText()).toContain('The frame shows the photo');
   });
 
   it('says when there is no device to push to', async () => {
     await mountGallery(galleryRoutes({ 'GET devices': { data: [] } }));
     await click(card(0));
     expect(bodyText()).toContain('No frames yet.');
-    expect(findButton('Push').disabled).toBe(true);
+    expect(findButton('Show now').disabled).toBe(true);
   });
 });

@@ -81,7 +81,7 @@ describe('TopicConnectionCard', () => {
       config: { api_key: 'access' },
       enabled: true,
     });
-    expect(showMessage).toHaveBeenCalledWith('Connection Successful!');
+    expect(showMessage).toHaveBeenCalledWith('Connection successful!');
     await flushPromises();
     expect(bodyText()).toContain('Connected to Unsplash');
     expect(bodyText()).toContain('12 photos synced');
@@ -105,7 +105,7 @@ describe('TopicConnectionCard', () => {
   it('labels a Pexels key as such', async () => {
     mountCard(unsplash({ source: 'pexels', name: 'Pexels' }));
     await flushPromises();
-    expect(inputByLabel('Pexels API Key')).toBeTruthy();
+    expect(inputByLabel('Pexels API key')).toBeTruthy();
   });
 
   it('saves added topics once, case-insensitively, and offers to sync', async () => {
@@ -168,7 +168,7 @@ describe('TopicConnectionCard', () => {
     );
     await flushPromises();
     expect(bodyText()).toContain('No topics yet.');
-    await click(findButton('Clear All Photos'));
+    await click(findButton('Clear all photos'));
     expect(backend.calls('POST connections/8/clear')).toHaveLength(1);
     expect(store.counts[8]).toBe(0);
     expect(showMessage).toHaveBeenCalledWith('All photos deleted.');
@@ -198,7 +198,7 @@ describe('TopicConnectionCard', () => {
     });
     await flushPromises();
     const del = document.querySelector(
-      'button[title="Delete this connection and its photos"]'
+      'button[title="Remove this account and its photos"]'
     )!;
     await click(del);
     expect(inform).toHaveBeenCalledWith(
@@ -231,8 +231,8 @@ describe('TopicManager', () => {
       (c.textContent || '').trim()
     );
     expect(chips).toEqual(['b', 'c']);
-    await click(inputByLabel('Auto Sync Topics'));
-    await click(findButton('Sync Now'));
+    await click(inputByLabel('Auto sync topics'));
+    await click(findButton('Sync now'));
     expect(wrapper.emitted('update:autoSyncEnabled')).toEqual([[false]]);
     expect(wrapper.emitted('sync')).toHaveLength(1);
   });

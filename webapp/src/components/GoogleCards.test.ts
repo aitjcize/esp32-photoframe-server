@@ -81,7 +81,7 @@ describe('GoogleConnectionCard', () => {
     await flushPromises();
     const gallery = useGalleryStore();
     const start = vi.spyOn(gallery, 'startPicker').mockResolvedValue();
-    await click(findButton('Add Photos via Google'));
+    await click(findButton('Add photos via Google'));
     expect(start).toHaveBeenCalledWith(4);
     expect(wrapper.emitted('synced')).toEqual([['google_photos']]);
   });
@@ -139,7 +139,7 @@ describe('GoogleConnectionCard', () => {
       }
     );
     await flushPromises();
-    await click(findButton('Clear All Photos'));
+    await click(findButton('Clear all photos'));
     expect(store.counts[4]).toBe(0);
     await click(findButton('Disconnect'));
     expect(showMessage).toHaveBeenCalledWith('Disconnected.');
@@ -147,7 +147,7 @@ describe('GoogleConnectionCard', () => {
     expect(bodyText()).toContain('Connect Google account');
     await click(
       document.querySelector(
-        'button[title="Delete this connection and its photos"]'
+        'button[title="Remove this account and its photos"]'
       )!
     );
     expect(wrapper.emitted('deleted')).toEqual([[4]]);

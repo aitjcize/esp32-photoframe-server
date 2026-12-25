@@ -98,16 +98,16 @@ describe('ConnectionCard credentials', () => {
     });
     await flushPromises();
     expect(findButton('Connect').disabled).toBe(true);
-    await typeInto(inputByLabel('Immich Server URL'), 'http://immich:2283');
+    await typeInto(inputByLabel('Immich server URL'), 'http://immich:2283');
     expect(findButton('Connect').disabled).toBe(true);
-    await typeInto(inputByLabel('API Key'), 'key-1');
+    await typeInto(inputByLabel('API key'), 'key-1');
     await click(findButton('Connect'));
     expect(backend.calls('PUT connections/3')[0].body).toEqual({
       config: { url: 'http://immich:2283', api_key: 'key-1' },
       enabled: true,
     });
     expect(backend.calls('POST connections/3/test')[0].body).toEqual({});
-    expect(showMessage).toHaveBeenCalledWith('Connection Successful!');
+    expect(showMessage).toHaveBeenCalledWith('Connection successful!');
     await flushPromises();
     expect(bodyText()).toContain('Connected to Immich (http://immich:2283)');
     expect(bodyText()).toContain('42 photos synced');
@@ -118,12 +118,12 @@ describe('ConnectionCard credentials', () => {
       immich({ config: { url: 'http://immich:2283', has_api_key: true } })
     );
     await flushPromises();
-    const key = inputByLabel('API Key');
+    const key = inputByLabel('API key');
     expect(key.placeholder).toBe('(unchanged)');
     expect(findButton('Connect').disabled).toBe(false);
-    await typeInto(inputByLabel('Immich Server URL'), 'http://IMMICH:2283/');
+    await typeInto(inputByLabel('Immich server URL'), 'http://IMMICH:2283/');
     expect(findButton('Connect').disabled).toBe(false);
-    await typeInto(inputByLabel('Immich Server URL'), 'http://other:2283');
+    await typeInto(inputByLabel('Immich server URL'), 'http://other:2283');
     expect(findButton('Connect').disabled).toBe(true);
     expect(bodyText()).toContain('Enter it again for the new server address');
   });
@@ -140,7 +140,7 @@ describe('ConnectionCard credentials', () => {
     await typeInto(inputByLabel('NAS URL'), 'https://nas:5001');
     await typeInto(inputByLabel('Account'), 'me');
     await typeInto(inputByLabel('Password'), 'pw');
-    await click(inputByLabel('Skip Certificate Verification (Insecure)'));
+    await click(inputByLabel('Skip certificate verification (insecure)'));
     await click(findButton('Connect'));
     expect(backend.calls('PUT connections/4')[0].body.config).toEqual({
       url: 'https://nas:5001',
@@ -152,7 +152,7 @@ describe('ConnectionCard credentials', () => {
       '2FA Required! Please enter OTP code and Connect again.',
       true
     );
-    await typeInto(inputByLabel('OTP Code (If 2FA enabled)'), '123456');
+    await typeInto(inputByLabel('OTP code (if 2FA enabled)'), '123456');
     await click(findButton('Connect'));
     expect(backend.calls('POST connections/4/test')[1].body).toEqual({
       otp_code: '123456',
@@ -164,11 +164,11 @@ describe('ConnectionCard credentials', () => {
       'PUT connections/3': { status: 400, data: { error: 'bad url' } },
     });
     await flushPromises();
-    await typeInto(inputByLabel('Immich Server URL'), 'x');
-    await typeInto(inputByLabel('API Key'), 'k');
+    await typeInto(inputByLabel('Immich server URL'), 'x');
+    await typeInto(inputByLabel('API key'), 'k');
     await click(findButton('Connect'));
     expect(showMessage).toHaveBeenCalledWith(
-      'Connection Failed: bad url',
+      'Connection failed: bad url',
       true
     );
   });
@@ -228,7 +228,7 @@ describe('ConnectionCard albums', () => {
     await flushPromises();
     expect(bodyText()).toContain('Folders to sync');
     expect(selectionLoadedFirst).toBe(true);
-    expect(inputByLabel('All Photos (entire Personal Space)').checked).toBe(
+    expect(inputByLabel('All photos (entire Personal Space)').checked).toBe(
       true
     );
     expect(inputByLabel('Trip album').checked).toBe(true);
@@ -279,7 +279,7 @@ describe('ConnectionCard albums', () => {
     const card = wrapper.vm as any;
     await card.promptIfDirty();
     expect(confirm).not.toHaveBeenCalled();
-    await click(inputByLabel('All Photos (entire library)'));
+    await click(inputByLabel('All photos (entire library)'));
     await card.promptIfDirty();
     expect(confirm).toHaveBeenCalledWith(
       'You changed which albums Home Immich syncs. Sync now to apply the changes?'
@@ -340,7 +340,7 @@ describe('ConnectionCard albums', () => {
     };
     await click(findButton('Refresh albums'));
     expect(showMessage).toHaveBeenCalledWith(
-      'Session expired or Unauthorized. Please connect again.',
+      'Session expired or unauthorized. Please connect again.',
       true
     );
     await flushPromises();
@@ -364,7 +364,7 @@ describe('ConnectionCard albums', () => {
       })
     );
     await flushPromises();
-    await click(inputByLabel('Auto Sync Album'));
+    await click(inputByLabel('Auto sync album'));
     expect(backend.calls('PUT connections/3')[0].body).toEqual({
       config: {
         memory_mode: 'all',
@@ -418,13 +418,13 @@ describe('ConnectionCard actions', () => {
     );
     await flushPromises();
     const del = document.querySelector(
-      'button[title="Delete this connection and its photos"]'
+      'button[title="Remove this account and its photos"]'
     )!;
     await click(del);
     expect(backend.calls('DELETE connections/3')).toHaveLength(0);
     await click(del);
     expect(confirm).toHaveBeenLastCalledWith(
-      'Delete the connection "Home Immich"? Its synced photos and album selections are removed from this server.'
+      'Remove the account "Home Immich"? Its synced photos and album selections are removed from this server.'
     );
     expect(backend.calls('DELETE connections/3')).toHaveLength(1);
     expect(store.connections).toEqual([]);
@@ -442,11 +442,11 @@ describe('ConnectionCard actions', () => {
     await flushPromises();
     await click(
       document.querySelector(
-        'button[title="Delete this connection and its photos"]'
+        'button[title="Remove this account and its photos"]'
       )!
     );
     expect(inform).toHaveBeenCalledWith(
-      'The connection "Home Immich" is used by the frame Hall. Change their Image Source under Frames first, then try again.',
+      'The account "Home Immich" is used by the frame Hall. Change their source under Frames first, then try again.',
       'Connection in use'
     );
     expect(store.connections).toHaveLength(1);
@@ -475,7 +475,7 @@ describe('ConnectionCard actions', () => {
       'Connected to Synology Photos (me @ https://nas)'
     );
     expect(bodyText()).toContain('Shared with me');
-    await click(findButton('Clear All Photos'));
+    await click(findButton('Clear all photos'));
     expect(backend.calls('DELETE gallery/photos')[0].query).toEqual({
       connection_id: '4',
     });
@@ -496,7 +496,7 @@ describe('ConnectionCard actions', () => {
       })
     );
     await flushPromises();
-    await click(findButton('Sync Now'));
+    await click(findButton('Sync now'));
     expect(showMessage).toHaveBeenCalledWith(
       'Session expired. Please connect again.',
       true
@@ -505,8 +505,8 @@ describe('ConnectionCard actions', () => {
       status: 500,
       data: { error: 'busy' },
     };
-    await click(findButton('Sync Now'));
-    expect(showMessage).toHaveBeenCalledWith('Sync Failed: busy', true);
+    await click(findButton('Sync now'));
+    expect(showMessage).toHaveBeenCalledWith('Sync failed: busy', true);
   });
 });
 

@@ -46,7 +46,7 @@
         size="small"
         variant="text"
         color="error"
-        title="Delete this connection and its photos"
+        title="Remove this account and its photos"
         @click="remove"
       ></v-btn>
     </v-card-title>
@@ -79,9 +79,9 @@
             :loading="galleryStore.loading"
             :disabled="galleryStore.loading"
             @click="pickPhotos"
-            >Add Photos via Google</v-btn
+            >Add photos via Google</v-btn
           >
-          <v-btn color="warning" @click="clearPhotos">Clear All Photos</v-btn>
+          <v-btn color="warning" @click="clearPhotos">Clear all photos</v-btn>
           <v-btn color="error" variant="text" @click="disconnect"
             >Disconnect</v-btn
           >
@@ -108,7 +108,7 @@
             >Connect Google account</v-btn
           >
           <v-btn v-if="count > 0" color="warning" @click="clearPhotos"
-            >Clear All Photos</v-btn
+            >Clear all photos</v-btn
           >
         </div>
       </div>
@@ -205,7 +205,7 @@ const disconnect = async () => {
 const remove = async () => {
   if (
     !(await props.confirm(
-      `Delete the connection "${props.connection.name}"? Its imported photos are removed from this server.`
+      `Remove the account "${props.connection.name}"? Its imported photos are removed from this server.`
     ))
   )
     return;
@@ -214,7 +214,7 @@ const remove = async () => {
     emit('deleted', props.connection.id);
     emit('synced', props.connection.source);
   } catch (e: any) {
-    const inUse = inUseMessage(e, `The connection "${props.connection.name}"`);
+    const inUse = inUseMessage(e, `The account "${props.connection.name}"`);
     if (inUse) {
       if (props.inform) await props.inform(inUse, 'Connection in use');
       else props.showMessage(inUse, true);

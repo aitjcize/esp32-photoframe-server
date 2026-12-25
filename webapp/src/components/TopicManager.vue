@@ -57,7 +57,7 @@
       <v-col cols="12" md="6">
         <v-checkbox
           :model-value="autoSyncEnabled"
-          label="Auto Sync Topics"
+          label="Auto sync topics"
           color="primary"
           density="compact"
           hide-details
@@ -70,7 +70,7 @@
           :items="autoSyncOptions"
           item-title="title"
           item-value="value"
-          label="Auto Sync Interval"
+          label="Auto sync interval"
           variant="outlined"
           density="compact"
           :disabled="!autoSyncEnabled"
@@ -87,9 +87,9 @@
         variant="tonal"
         :loading="loading"
         @click="emit('sync')"
-        >Sync Now</v-btn
+        >Sync now</v-btn
       >
-      <v-btn color="warning" @click="emit('clear')">Clear All Photos</v-btn>
+      <v-btn color="warning" @click="emit('clear')">Clear all photos</v-btn>
       <v-spacer />
       <slot name="actions" />
     </div>

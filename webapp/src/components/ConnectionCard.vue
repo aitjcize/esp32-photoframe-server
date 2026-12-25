@@ -41,7 +41,7 @@
         size="small"
         variant="text"
         color="error"
-        title="Delete this connection and its photos"
+        title="Remove this account and its photos"
         @click="remove"
       ></v-btn>
     </v-card-title>
@@ -79,7 +79,7 @@
               size="small"
               variant="text"
               @click="editingCredentials = true"
-              >Edit connection</v-btn
+              >Edit account</v-btn
             >
           </div>
         </v-alert>
@@ -127,7 +127,7 @@
                 <v-list-item>
                   <v-checkbox
                     v-model="syncAll"
-                    label="All Photos (entire Personal Space)"
+                    label="All photos (entire Personal Space)"
                     color="primary"
                     density="compact"
                     hide-details
@@ -147,7 +147,7 @@
                 <v-list-item>
                   <v-checkbox
                     v-model="syncAll"
-                    label="All Photos (entire library)"
+                    label="All photos (entire library)"
                     color="primary"
                     density="compact"
                     hide-details
@@ -156,7 +156,7 @@
                 <v-list-item>
                   <v-checkbox
                     v-model="syncMemories"
-                    :label="isImmich ? 'Memories (on this day)' : 'On This Day'"
+                    :label="isImmich ? 'Memories (on this day)' : 'On this day'"
                     color="primary"
                     density="compact"
                     hide-details
@@ -189,7 +189,7 @@
               :items="memoryModeOptions"
               item-title="title"
               item-value="value"
-              label="Memory Years"
+              label="Memory years"
               variant="outlined"
               density="compact"
               hint="Shuffle across all past years, or only the most recent year's photos"
@@ -203,7 +203,7 @@
           <v-col cols="12" md="6">
             <v-checkbox
               v-model="autoSyncEnabled"
-              label="Auto Sync Album"
+              label="Auto sync album"
               color="primary"
               density="compact"
               hide-details
@@ -216,7 +216,7 @@
               :items="intervalOptions"
               item-title="title"
               item-value="value"
-              label="Auto Sync Interval"
+              label="Auto sync interval"
               variant="outlined"
               density="compact"
               :disabled="!autoSyncEnabled"
@@ -229,9 +229,9 @@
 
         <div class="d-flex flex-wrap ga-2 mt-4">
           <v-btn color="primary" :loading="loading" @click="syncNow"
-            >Sync Now</v-btn
+            >Sync now</v-btn
           >
-          <v-btn color="warning" @click="clearPhotos">Clear All Photos</v-btn>
+          <v-btn color="warning" @click="clearPhotos">Clear all photos</v-btn>
           <v-btn
             v-if="isSynology || isNextcloud"
             color="error"
@@ -247,14 +247,14 @@
         <template v-if="isImmich">
           <v-text-field
             v-model="form.url"
-            label="Immich Server URL"
+            label="Immich server URL"
             placeholder="http://192.168.1.10:2283"
             variant="outlined"
             class="mb-2"
           ></v-text-field>
           <v-text-field
             v-model="form.api_key"
-            label="API Key"
+            label="API key"
             type="password"
             variant="outlined"
             class="mb-4"
@@ -271,7 +271,7 @@
             placeholder="https://cloud.example.com"
             variant="outlined"
             class="mb-2"
-            hint="Changing the URL signs this connection out of the old server"
+            hint="Changing the URL signs this account out of the old server"
             persistent-hint
             :disabled="nc.waiting.value"
           ></v-text-field>
@@ -319,13 +319,13 @@
           ></v-text-field>
           <v-checkbox
             v-model="form.skip_cert"
-            label="Skip Certificate Verification (Insecure)"
+            label="Skip certificate verification (insecure)"
             color="primary"
             density="compact"
           ></v-checkbox>
           <v-text-field
             v-model="form.otp_code"
-            label="OTP Code (If 2FA enabled)"
+            label="OTP code (if 2FA enabled)"
             placeholder="6-digit code"
             variant="outlined"
             class="mb-4"
@@ -526,7 +526,7 @@ const connect = async () => {
     await store.test(props.connection.id, form.otp_code);
     form.otp_code = '';
     editingCredentials.value = false;
-    props.showMessage('Connection Successful!');
+    props.showMessage('Connection successful!');
     await loadAll();
   } catch (e: any) {
     const err = e.response?.data?.error || e.message || 'Unknown error';
@@ -536,7 +536,7 @@ const connect = async () => {
         true
       );
     } else {
-      props.showMessage('Connection Failed: ' + err, true);
+      props.showMessage('Connection failed: ' + err, true);
     }
   } finally {
     loading.value = false;
@@ -566,7 +566,7 @@ const disconnect = async () => {
 
 // The server refuses to delete a connection a frame is bound to; say which.
 const reportInUse = async (e: any) => {
-  const msg = inUseMessage(e, `The connection "${props.connection.name}"`);
+  const msg = inUseMessage(e, `The account "${props.connection.name}"`);
   if (!msg) return false;
   if (props.inform) await props.inform(msg, 'Connection in use');
   else props.showMessage(msg, true);
@@ -576,7 +576,7 @@ const reportInUse = async (e: any) => {
 const remove = async () => {
   if (
     !(await props.confirm(
-      `Delete the connection "${props.connection.name}"? Its synced photos and album selections are removed from this server.`
+      `Remove the account "${props.connection.name}"? Its synced photos and album selections are removed from this server.`
     ))
   )
     return;
@@ -668,7 +668,7 @@ const loadRemoteAlbums = async (announce = false) => {
   } catch (e: any) {
     if (e.response?.status === 401) {
       props.showMessage(
-        'Session expired or Unauthorized. Please connect again.',
+        'Session expired or unauthorized. Please connect again.',
         true
       );
       await store.refreshOne(props.connection.id);
@@ -784,7 +784,7 @@ const syncNow = async () => {
       props.showMessage('Session expired. Please connect again.', true);
     } else {
       props.showMessage(
-        'Sync Failed: ' + (e.response?.data?.error || 'Unknown error'),
+        'Sync failed: ' + (e.response?.data?.error || 'Unknown error'),
         true
       );
     }

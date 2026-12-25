@@ -153,7 +153,7 @@ describe('RotationSchedule', () => {
     mountSchedule({ modelValue: schedulesFromCron(eight) });
     await flushPromises();
     expect(bodyText()).toContain(
-      'This uses 8 rules, but the device supports at most 7.'
+      'This uses 8 rules, but the frame supports at most 7.'
     );
     expect(findButton('Add schedule').disabled).toBe(true);
   });
@@ -185,7 +185,7 @@ describe('RotationSchedule', () => {
     });
     await flushPromises();
     expect(bodyText()).toContain(
-      "This device's firmware only supports a simple repeating interval."
+      "This frame's firmware only supports a simple repeating interval."
     );
     expect(bodyText()).toContain('Rotate every 30 minutes, every day');
     expect(() => findButton('Add schedule')).toThrow();

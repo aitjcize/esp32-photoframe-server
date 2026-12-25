@@ -88,8 +88,8 @@ describe('AddConnectionDialog', () => {
     await chooseProvider('Immich');
     expect(findButton('Connect').disabled).toBe(true);
     await typeInto(inputByLabel('Name'), '  Home ');
-    await typeInto(inputByLabel('Immich Server URL'), 'http://immich:2283');
-    await typeInto(inputByLabel('API Key'), 'k');
+    await typeInto(inputByLabel('Immich server URL'), 'http://immich:2283');
+    await typeInto(inputByLabel('API key'), 'k');
     await click(findButton('Connect'));
     expect(backend.calls('POST connections')[0].body).toEqual({
       source: 'immich',
@@ -117,7 +117,7 @@ describe('AddConnectionDialog', () => {
       'DELETE connections/6': { data: {} },
     });
     await chooseProvider('Pexels');
-    await typeInto(inputByLabel('Pexels API Key'), 'bad');
+    await typeInto(inputByLabel('Pexels API key'), 'bad');
     await click(findButton('Connect'));
     expect(bodyText()).toContain('Connection failed: invalid key');
     // A retry reuses the row instead of creating another.
@@ -167,13 +167,13 @@ describe('AddConnectionDialog', () => {
       'POST connections/9/test': { status: 400, data: { error: err } },
     });
     await chooseProvider('Synology Photos');
-    expect(() => inputByLabel('OTP Code (2FA)')).toThrow();
+    expect(() => inputByLabel('OTP code (2FA)')).toThrow();
     await typeInto(inputByLabel('NAS URL'), 'https://nas:5001');
     await typeInto(inputByLabel('Account'), 'me');
     await typeInto(inputByLabel('Password'), 'pw');
     await click(findButton('Connect'));
     expect(bodyText()).toContain(msg);
-    await typeInto(inputByLabel('OTP Code (2FA)'), '654321');
+    await typeInto(inputByLabel('OTP code (2FA)'), '654321');
     await click(findButton('Connect'));
     expect(backend.calls('POST connections/9/test')[1].body).toEqual({
       otp_code: '654321',
@@ -187,7 +187,7 @@ describe('AddConnectionDialog', () => {
       'DELETE connections/3': { data: {} },
     });
     await chooseProvider('Pexels');
-    await typeInto(inputByLabel('Pexels API Key'), 'k');
+    await typeInto(inputByLabel('Pexels API key'), 'k');
     await click(findButton('Connect'));
     await click(document.querySelector('button[title="Back"]')!);
     expect(backend.calls('DELETE connections/3')).toHaveLength(1);
@@ -235,7 +235,7 @@ describe('AddConnectionDialog', () => {
     );
     await flushPromises();
     expect(bodyText()).toContain('Add Google Calendar');
-    expect(bodyText()).toContain('calendar this connection should offer');
+    expect(bodyText()).toContain('calendar this account should offer');
     await click(findButton('Sign in with Google'));
     expect(before).toHaveBeenCalledTimes(1);
     expect(backend.calls('GET connections/11/google/login')).toHaveLength(1);

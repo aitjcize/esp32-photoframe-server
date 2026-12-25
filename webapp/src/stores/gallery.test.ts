@@ -352,7 +352,7 @@ describe('gallery store: Google picker', () => {
     const g = setup([google(1)]);
     useSettingsStore().settings = { google_client_id: 'cid' };
     await g.startPicker();
-    expect(g.importMessage).toMatch(/configure Google Photos Credentials/);
+    expect(g.importMessage).toMatch(/configure Google Photos credentials/);
   });
 
   it.each([

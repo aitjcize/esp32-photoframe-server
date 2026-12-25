@@ -41,7 +41,7 @@
         size="small"
         variant="text"
         color="error"
-        title="Delete this connection and its photos"
+        title="Remove this account and its photos"
         @click="remove"
       ></v-btn>
     </v-card-title>
@@ -165,7 +165,7 @@ const sourceLabel = computed(
 );
 const isUnsplash = computed(() => props.connection.source === 'unsplash');
 const keyLabel = computed(() =>
-  isUnsplash.value ? 'Unsplash Access Key' : 'Pexels API Key'
+  isUnsplash.value ? 'Unsplash Access Key' : 'Pexels API key'
 );
 const keyHint = computed(() =>
   isUnsplash.value ? "Your app's Access Key — the Secret Key is not needed" : ''
@@ -219,11 +219,11 @@ const connect = async () => {
     await store.test(props.connection.id);
     apiKey.value = '';
     editingKey.value = false;
-    props.showMessage('Connection Successful!');
+    props.showMessage('Connection successful!');
     await loadAll();
   } catch (e: any) {
     props.showMessage(
-      'Connection Failed: ' +
+      'Connection failed: ' +
         (e.response?.data?.error || e.message || 'Unknown error'),
       true
     );
@@ -245,7 +245,7 @@ const reportInUse = async (e: any, what: string, title: string) => {
 const remove = async () => {
   if (
     !(await props.confirm(
-      `Delete the connection "${props.connection.name}"? Its topics and synced photos are removed from this server.`
+      `Remove the account "${props.connection.name}"? Its topics and synced photos are removed from this server.`
     ))
   )
     return;
@@ -257,7 +257,7 @@ const remove = async () => {
     if (
       await reportInUse(
         e,
-        `The connection "${props.connection.name}"`,
+        `The account "${props.connection.name}"`,
         'Connection in use'
       )
     )
@@ -351,7 +351,7 @@ const syncNow = async () => {
     emit('synced', props.connection.source);
   } catch (e: any) {
     props.showMessage(
-      'Sync Failed: ' + (e.response?.data?.error || 'Unknown error'),
+      'Sync failed: ' + (e.response?.data?.error || 'Unknown error'),
       true
     );
   } finally {

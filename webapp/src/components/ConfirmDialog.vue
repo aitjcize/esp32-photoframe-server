@@ -30,7 +30,7 @@ const message = ref('');
 const informOnly = ref(false);
 let resolvePromise: (value: boolean) => void;
 
-const open = (msg: string, titleText = 'Confirm Action') => {
+const open = (msg: string, titleText = 'Confirm action') => {
   message.value = msg;
   title.value = titleText;
   informOnly.value = false;

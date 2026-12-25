@@ -76,7 +76,7 @@ async function setKey(key: string) {
       :items="sourceItems"
       item-title="title"
       item-value="value"
-      label="Photos from this server"
+      label="Source on this server"
       variant="outlined"
       density="compact"
       hide-details
@@ -116,7 +116,7 @@ async function setKey(key: string) {
         :items="rotationOrderItems"
         item-title="title"
         item-value="value"
-        label="Rotation order"
+        label="Order"
         variant="outlined"
         density="compact"
         hide-details
@@ -151,7 +151,7 @@ async function setKey(key: string) {
         />
         <div class="text-caption text-grey mt-1 mb-2">
           <template v-if="!binding.ai">
-            As in the frame's AI Generation tab. A change here is for this
+            As in the frame's AI generation tab. A change here is for this
             schedule only.
           </template>
           <template v-else>

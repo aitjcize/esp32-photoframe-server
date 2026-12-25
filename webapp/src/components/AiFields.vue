@@ -3,7 +3,7 @@
     <v-select
       :model-value="modelValue.provider"
       :items="providers"
-      label="AI Provider"
+      label="AI provider"
       variant="outlined"
       density="compact"
       hide-details

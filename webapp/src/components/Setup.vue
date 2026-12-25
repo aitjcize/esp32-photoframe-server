@@ -50,7 +50,7 @@
               :loading="loading"
               class="mt-2"
             >
-              Get Started
+              Get started
             </v-btn>
           </v-form>
         </v-card-text>

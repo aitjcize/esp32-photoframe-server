@@ -88,8 +88,7 @@
 
         <div v-else-if="calendars.length" class="mb-4">
           <div class="text-caption text-grey mb-1">
-            Calendars frames can show (choose one per frame in the device
-            dialog):
+            Calendars frames can show (choose one in each frame's settings):
           </div>
           <v-chip
             v-for="cal in calendars"

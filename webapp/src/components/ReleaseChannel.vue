@@ -119,7 +119,7 @@ async function send(method: 'GET' | 'PUT' | 'DELETE', channel?: Channel) {
       error.value = 'This firmware no longer supports release channels.';
   } catch {
     error.value =
-      'Could not confirm the release channel. Reopen the device to check its status.';
+      'Could not confirm the release channel. Reopen the frame to check its status.';
   } finally {
     busy.value = false;
   }
