@@ -142,6 +142,9 @@ type Device struct {
 	OTAChannel        string `json:"-" gorm:"column:ota_channel;default:''"`
 	PendingOTAChannel string `json:"-" gorm:"column:pending_ota_channel;default:''"`
 	OTADeviceID       string `json:"-" gorm:"column:ota_device_id;default:''"`
+	// The same ID for clients that match this frame to one they know. Empty
+	// until the frame has told it.
+	FrameID string `json:"frame_id" gorm:"-"`
 
 	// Kept outside synced settings. The dashboard only needs to know whether to offer Wake.
 	BTWakeMAC   string `gorm:"column:bt_wake_mac;default:''" json:"-"`
@@ -174,6 +177,7 @@ type Device struct {
 // serializing the value. Done as a hook so every load path gets it right.
 func (d *Device) AfterFind(tx *gorm.DB) error {
 	d.HTTPPasswordSet = d.HTTPPassword != ""
+	d.FrameID = d.OTADeviceID
 	d.BTWakeReady = btwake.ValidTarget(d.BTWakeMAC, d.BTWakeMode)
 	return nil
 }

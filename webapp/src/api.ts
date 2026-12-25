@@ -89,6 +89,8 @@ export interface Device {
   background_color?: string;
   battery_level?: number;
   bt_wake_ready?: boolean;
+  // The frame's own ID; empty until the server has learned it.
+  frame_id?: string;
   // Whether a password is stored for a frame whose own HTTP API is
   // protected. The password itself is never returned.
   http_password_set?: boolean;

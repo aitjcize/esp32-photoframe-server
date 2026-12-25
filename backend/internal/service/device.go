@@ -275,6 +275,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 	}
 	// AfterFind has not run on a freshly created row.
 	device.HTTPPasswordSet = device.HTTPPassword != ""
+	device.FrameID = device.OTADeviceID
 	return device, nil
 }
 
@@ -369,6 +370,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 	omit := []string{}
 	if hostChanged {
 		device.OTAChannel, device.PendingOTAChannel, device.OTADeviceID = "", "", ""
+		device.FrameID = ""
 		device.BTWakeMAC, device.BTWakeMode, device.BTWakeReady = "", "", false
 		device.HTTPPassword = ""
 		device.AuthRequired = false
@@ -455,6 +457,9 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	} else {
 		device.DeviceColorPalette = paletteRaw
 	}
+	// Learned here if not yet known. One already stored stays: this address
+	// may be another frame's by now
+	frameID, _ := sysInfo.DeviceID.(string)
 	// Every stored setting is now the frame's own: nothing is left to deliver.
 	if fetchedAll {
 		device.ConfigUndelivered = false
@@ -466,6 +471,10 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	// Pruned with it, so a save stored in between isn't pruned against it
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Omit("ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Device{}).Where("id = ? AND host = ? AND ota_device_id = ''", device.ID, device.Host).
+			UpdateColumn("ota_device_id", frameID).Error; err != nil {
 			return err
 		}
 		if err := PruneForFrameConfig(tx, device.ID, device.DeviceConfig); err != nil {
@@ -482,9 +491,10 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	// loaded before them, or one assumed from the required fetches alone.
 	// Still under the hold above, so nothing else has changed it since.
 	var recorded model.Device
-	if err := s.db.Select("auth_required", "auth_failed_at").First(&recorded, id).Error; err != nil {
+	if err := s.db.Select("auth_required", "auth_failed_at", "ota_device_id").First(&recorded, id).Error; err != nil {
 		return nil, err
 	}
+	device.OTADeviceID, device.FrameID = recorded.OTADeviceID, recorded.FrameID
 	device.AuthRequired = recorded.AuthRequired
 	device.AuthFailedAt = recorded.AuthFailedAt
 	return &device, nil

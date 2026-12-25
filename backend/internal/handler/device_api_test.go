@@ -514,3 +514,45 @@ func TestListDevicesHidesPasswords(t *testing.T) {
 	require.Len(t, devs, 1)
 	assert.True(t, devs[0].HTTPPasswordSet)
 }
+
+func TestDevicesReportTheFramesID(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Host: "hall.local", OTADeviceID: "907069115790"})
+	a.device(model.Device{Name: "Old"})
+
+	ids := map[string]string{}
+	for _, d := range decodeJSON[[]model.Device](t, a.admin(http.MethodGet, "/api/devices", nil)) {
+		ids[d.Name] = d.FrameID
+	}
+	assert.Equal(t, map[string]string{"Hall": "907069115790", "Old": ""}, ids)
+
+	// Another address may be another frame, and a client can't set the ID
+	rec := a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID),
+		map[string]any{"name": "Hall", "host": "other.local", "frame_id": "x"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Empty(t, decodeJSON[model.Device](t, rec).FrameID)
+	assert.Empty(t, a.reload(d).FrameID)
+}
+
+// A frame added while it slept has no ID until it is synced awake. One stored
+// is not replaced: the address may have moved to another frame.
+func TestRefreshLearnsTheFramesID(t *testing.T) {
+	a := newTestApp(t)
+	frame := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/system-info" {
+			io.WriteString(w, `{"device_name":"Hall","device_id":"aabbccd1a2b3","width":800,"height":480}`)
+			return
+		}
+		io.WriteString(w, `{}`)
+	}))
+	defer frame.Close()
+	host := strings.TrimPrefix(frame.URL, "http://")
+	for stored, want := range map[string]string{"": "aabbccd1a2b3", "original": "original"} {
+		d, _ := a.device(model.Device{Name: "Hall", Host: host, OTADeviceID: stored})
+		rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/refresh", d.ID), nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, want, decodeJSON[model.Device](t, rec).FrameID)
+		assert.Equal(t, want, a.reload(d).FrameID)
+	}
+}
