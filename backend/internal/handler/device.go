@@ -748,22 +748,12 @@ func (h *DeviceHandler) ListAlbums(c echo.Context) error {
 	// than the cached Album.asset_count, which can go stale when images are
 	// removed (cleared, or an album emptied/deleted upstream). One grouped query
 	// instead of a COUNT per album.
-	type albumCount struct {
-		AlbumID uint
-		N       int
-	}
-	var counts []albumCount
-	h.db.Model(&model.ImageAlbumMembership{}).
-		Select("image_album_memberships.album_id as album_id, COUNT(*) as n").
-		Joins("JOIN images ON images.id = image_album_memberships.image_id AND images.deleted_at IS NULL").
-		Group("image_album_memberships.album_id").
-		Scan(&counts)
-	countByID := make(map[uint]int, len(counts))
-	for _, cnt := range counts {
-		countByID[cnt.AlbumID] = cnt.N
-	}
+	photos := service.AlbumSummaries(h.db)
 	for i := range albums {
-		albums[i].AssetCount = countByID[albums[i].ID]
+		if has, ok := photos[albums[i].ID]; ok {
+			newest := has.Newest()
+			albums[i].AssetCount, albums[i].NewestPhotoAt = has.Count, &newest
+		}
 	}
 	return c.JSON(http.StatusOK, albums)
 }

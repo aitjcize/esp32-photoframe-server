@@ -84,7 +84,7 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 	}
 
 	var items []model.Image
-	if err := query.Order("created_at desc").Limit(limit).Offset(offset).Find(&items).Error; err != nil {
+	if err := service.NewestFirst(query).Limit(limit).Offset(offset).Find(&items).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to list photos")
 	}
 
@@ -92,12 +92,14 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 		ID           uint      `json:"id"`
 		ThumbnailURL string    `json:"thumbnail_url"`
 		CreatedAt    time.Time `json:"created_at"`
-		Caption      string    `json:"caption"`
-		Width        int       `json:"width"`
-		Height       int       `json:"height"`
-		Orientation  string    `json:"orientation"`
-		Source       string    `json:"source"`
-		ConnectionID *uint     `json:"connection_id"`
+		// Listed by this, or by created_at where it is null
+		PhotoTakenAt *time.Time `json:"photo_taken_at"`
+		Caption      string     `json:"caption"`
+		Width        int        `json:"width"`
+		Height       int        `json:"height"`
+		Orientation  string     `json:"orientation"`
+		Source       string     `json:"source"`
+		ConnectionID *uint      `json:"connection_id"`
 	}
 
 	var photos []PhotoResponse
@@ -106,6 +108,7 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 			ID:           item.ID,
 			ThumbnailURL: fmt.Sprintf("api/gallery/thumbnail/%d", item.ID),
 			CreatedAt:    item.CreatedAt,
+			PhotoTakenAt: item.PhotoTakenAt,
 			Caption:      item.Caption,
 			Width:        item.Width,
 			Height:       item.Height,

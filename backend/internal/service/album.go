@@ -6,6 +6,8 @@ package service
 import (
 	"errors"
 	"fmt"
+	"math"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -77,6 +79,40 @@ func PickRandomDBPhotoForAlbums(
 // takenKey orders photos by date taken, or added when there is none.
 // julianday() compares the stored times across their UTC offsets.
 const takenKey = "julianday(COALESCE(%[1]s.photo_taken_at, %[1]s.created_at))"
+
+// NewestFirst orders a query of images by date taken, the latest first.
+func NewestFirst(q *gorm.DB) *gorm.DB {
+	return q.Order(fmt.Sprintf(takenKey, "images") + " DESC").Order("images.id DESC")
+}
+
+// AlbumPhotos sums up the photos an album has now.
+type AlbumPhotos struct {
+	AlbumID uint
+	Count   int
+	Taken   float64 // the latest one's date, as a Julian day
+}
+
+// Newest is when the latest photo was taken, or added if that is unknown.
+func (a AlbumPhotos) Newest() time.Time {
+	const unixEpoch = 2440587.5
+	return time.UnixMilli(int64(math.Round((a.Taken - unixEpoch) * 24 * 60 * 60 * 1000))).UTC()
+}
+
+// AlbumSummaries has every album with photos, by its row id.
+func AlbumSummaries(db *gorm.DB) map[uint]AlbumPhotos {
+	var rows []AlbumPhotos
+	db.Model(&model.ImageAlbumMembership{}).
+		Select("image_album_memberships.album_id AS album_id, COUNT(*) AS count, " +
+			"MAX(" + fmt.Sprintf(takenKey, "images") + ") AS taken").
+		Joins("JOIN images ON images.id = image_album_memberships.image_id AND images.deleted_at IS NULL").
+		Group("image_album_memberships.album_id").
+		Scan(&rows)
+	byID := make(map[uint]AlbumPhotos, len(rows))
+	for _, row := range rows {
+		byID[row.AlbumID] = row
+	}
+	return byID
+}
 
 // pickDBPhoto is the shared query: db may already carry a filter on the
 // images table (the connection a frame is bound to).

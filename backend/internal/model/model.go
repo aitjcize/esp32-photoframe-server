@@ -329,10 +329,13 @@ type Album struct {
 	SyncEnabled    bool   `json:"sync_enabled"`
 	// SharePassphrase grants access to a Synology album shared with (not owned
 	// by) the logged-in account. Empty for owned albums and other sources.
-	SharePassphrase string    `json:"-"`
-	AssetCount      int       `gorm:"-" json:"asset_count"` // computed live in ListAlbums; not stored
-	CoverKey        string    `json:"cover_key"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	SharePassphrase string `json:"-"`
+	AssetCount      int    `gorm:"-" json:"asset_count"` // computed live in ListAlbums; not stored
+	// NewestPhotoAt is when its latest photo was taken, computed with
+	// AssetCount. Nil without photos.
+	NewestPhotoAt *time.Time `gorm:"-" json:"newest_photo_at"`
+	CoverKey      string     `json:"cover_key"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 // ImageAlbumMembership is the many-to-many link between an image (asset) and

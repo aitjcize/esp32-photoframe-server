@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,6 +65,55 @@ func TestUploadPhotoRejectsBadInput(t *testing.T) {
 	assert.Zero(t, n, "nothing is stored")
 	entries, _ := os.ReadDir(filepath.Join(a.dataDir, "photos", "gallery"))
 	assert.Empty(t, entries, "rejected files are removed")
+}
+
+// By date taken, across UTC offsets, and by date added without one.
+func TestGalleryNewestFirst(t *testing.T) {
+	a := newTestApp(t)
+	albums := []model.Album{{Name: "Old", ExternalID: "Old", Source: model.SourceGallery}, {Name: "New", ExternalID: "New", Source: model.SourceGallery}, {Name: "Empty", ExternalID: "Empty", Source: model.SourceGallery}}
+	require.NoError(t, a.db.Create(&albums).Error)
+	at := func(s string) *time.Time {
+		v, err := time.Parse(time.RFC3339, s)
+		require.NoError(t, err)
+		return &v
+	}
+	photos := []model.Image{
+		{Caption: "2020", PhotoTakenAt: at("2020-05-01T10:00:00Z"), CreatedAt: *at("2026-03-01T00:00:00Z")},
+		{Caption: "2024 later", PhotoTakenAt: at("2024-05-01T10:00:00Z"), CreatedAt: *at("2026-01-01T00:00:00Z")},
+		{Caption: "2024 earlier", PhotoTakenAt: at("2024-05-01T12:00:00+08:00"), CreatedAt: *at("2026-02-01T00:00:00Z")},
+		{Caption: "undated", CreatedAt: *at("2022-01-01T00:00:00Z")},
+	}
+	for i := range photos {
+		photos[i].Source = model.SourceGallery
+	}
+	require.NoError(t, a.db.Create(&photos).Error)
+	for i, album := range []int{0, 1, 1, 0} {
+		require.NoError(t, a.db.Create(&model.ImageAlbumMembership{ImageID: photos[i].ID, AlbumID: albums[album].ID}).Error)
+	}
+
+	captions := func(query string) []string {
+		rec := a.admin(http.MethodGet, "/api/gallery/photos"+query, nil)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var out []string
+		for _, p := range decodeJSON[struct {
+			Photos []struct{ Caption string }
+		}](t, rec).Photos {
+			out = append(out, p.Caption)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"2024 later", "2024 earlier", "undated", "2020"}, captions(""))
+	assert.Equal(t, []string{"undated", "2020"}, captions("?limit=2&offset=2"))
+	assert.Equal(t, []string{"undated", "2020"}, captions(fmt.Sprintf("?album=%d", albums[0].ID)))
+
+	newest := map[string]*time.Time{}
+	for _, album := range decodeJSON[[]model.Album](t, a.admin(http.MethodGet, "/api/albums", nil)) {
+		newest[album.Name] = album.NewestPhotoAt
+	}
+	assert.Nil(t, newest["Empty"])
+	require.NotNil(t, newest["Old"])
+	assert.WithinDuration(t, photos[3].CreatedAt, *newest["Old"], time.Second)
+	assert.WithinDuration(t, *photos[1].PhotoTakenAt, *newest["New"], time.Second)
 }
 
 func TestGalleryAlbumsLifecycle(t *testing.T) {
