@@ -230,6 +230,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Gallery:     gh,
 		Connections: connh,
 		Google:      googleHandler,
+		AI:          handler.NewAIHandler(aiGenerationService),
 	})
 
 	// Static Files (Frontend)

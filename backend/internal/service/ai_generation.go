@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -24,6 +26,17 @@ func NewAIGenerationService(settings *SettingsService) *AIGenerationService {
 	return &AIGenerationService{settings: settings}
 }
 
+// AIRequest is one picture to make.
+type AIRequest struct {
+	Provider string
+	Model    string
+	Prompt   string
+	Portrait bool
+	// The panel it is for, which decides how many pixels are worth asking for
+	Width, Height int
+}
+
+// Generate makes the picture device is set up to show.
 func (s *AIGenerationService) Generate(device *model.Device) (image.Image, error) {
 	fmt.Printf("AI Generation: device=%s, provider=%s, model=%s, prompt=%s\n",
 		device.Name, device.AIProvider, device.AIModel, device.AIPrompt)
@@ -56,16 +69,45 @@ func (s *AIGenerationService) Generate(device *model.Device) (image.Image, error
 		prompt += " Black and white, grayscale, high tonal contrast."
 	}
 
-	modelName = CurrentAIModel(provider, modelName)
-	switch provider {
+	return s.GenerateImage(context.Background(), AIRequest{
+		Provider: provider, Model: modelName, Prompt: prompt,
+		Portrait: isPortrait, Width: device.Width, Height: device.Height,
+	})
+}
+
+// GenerateImage makes a picture with the server's API key for r.Provider, for
+// as long as ctx lasts.
+func (s *AIGenerationService) GenerateImage(ctx context.Context, r AIRequest) (image.Image, error) {
+	modelName := CurrentAIModel(r.Provider, r.Model)
+	switch r.Provider {
 	case "openai":
-		return s.generateOpenAI(prompt, modelName, isPortrait)
+		return s.generateOpenAI(ctx, r.Prompt, modelName, r.Portrait)
 	case "google":
-		return s.generateGemini(prompt, modelName, isPortrait, device.Width, device.Height)
+		return s.generateGemini(ctx, r.Prompt, modelName, r.Portrait, r.Width, r.Height)
 	default:
-		return nil, fmt.Errorf("unsupported AI provider: %s", provider)
+		return nil, fmt.Errorf("unsupported AI provider: %s", r.Provider)
 	}
 }
+
+// apiErrorText is what a provider said went wrong, without the JSON around it.
+func apiErrorText(body []byte) string {
+	var said struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &said) == nil && said.Error.Message != "" {
+		return said.Error.Message
+	}
+	const most = 300
+	if text := []rune(string(body)); len(text) > most {
+		return string(text[:most]) + "…"
+	}
+	return string(body)
+}
+
+// maxAIReply holds a picture in base64.
+const maxAIReply = 2 * imageops.MaxImageBytes
 
 // The image models offered, and the defaults (the webapp's lists match).
 const (
@@ -105,7 +147,7 @@ func CurrentAIModel(provider, modelName string) string {
 	return DefaultOpenAIModel
 }
 
-func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrait bool) (image.Image, error) {
+func (s *AIGenerationService) generateOpenAI(ctx context.Context, prompt, modelName string, isPortrait bool) (image.Image, error) {
 	apiKey, err := s.settings.Get("openai_api_key")
 	if err != nil || apiKey == "" {
 		return nil, fmt.Errorf("OpenAI API key not configured")
@@ -134,7 +176,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 	fmt.Printf("OpenAI request: %s\n", string(jsonBody))
 
 	client := &http.Client{Timeout: 120 * time.Second}
-	req, err := http.NewRequest("POST", "https://api.openai.com/v1/images/generations", bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.openai.com/v1/images/generations", bytes.NewReader(jsonBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -147,7 +189,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxAIReply))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
@@ -156,7 +198,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 
 	if resp.StatusCode != http.StatusOK {
 		fmt.Printf("OpenAI error response: %s\n", string(respBody))
-		return nil, fmt.Errorf("OpenAI API error %d: %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("OpenAI API error %d: %s", resp.StatusCode, apiErrorText(respBody))
 	}
 
 	var result struct {
@@ -180,7 +222,11 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 			return nil, fmt.Errorf("failed to decode base64 image: %w", err)
 		}
 	} else if result.Data[0].URL != "" {
-		imgResp, err := client.Get(result.Data[0].URL)
+		imgReq, err := http.NewRequestWithContext(ctx, "GET", result.Data[0].URL, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to download image from URL: %w", err)
+		}
+		imgResp, err := client.Do(imgReq)
 		if err != nil {
 			return nil, fmt.Errorf("failed to download image from URL: %w", err)
 		}
@@ -201,7 +247,7 @@ func (s *AIGenerationService) generateOpenAI(prompt, modelName string, isPortrai
 	return img, nil
 }
 
-func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrait bool, width, height int) (image.Image, error) {
+func (s *AIGenerationService) generateGemini(ctx context.Context, prompt, modelName string, isPortrait bool, width, height int) (image.Image, error) {
 	apiKey, err := s.settings.Get("google_api_key")
 	if err != nil || apiKey == "" {
 		return nil, fmt.Errorf("Google API key not configured")
@@ -249,10 +295,12 @@ func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrai
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", modelName)
+	// Escaped: a client names the model, and the request carries the key
+	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent",
+		url.PathEscape(modelName))
 
 	client := &http.Client{Timeout: 120 * time.Second}
-	req, err := http.NewRequest("POST", url, bytes.NewReader(jsonBody))
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(jsonBody))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
@@ -266,13 +314,13 @@ func (s *AIGenerationService) generateGemini(prompt, modelName string, isPortrai
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxAIReply))
 	if err != nil {
 		return nil, fmt.Errorf("failed to read response: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Gemini API error %d: %s", resp.StatusCode, string(respBody))
+		return nil, fmt.Errorf("Gemini API error %d: %s", resp.StatusCode, apiErrorText(respBody))
 	}
 
 	var result struct {

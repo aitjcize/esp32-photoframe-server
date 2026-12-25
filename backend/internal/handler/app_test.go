@@ -96,7 +96,8 @@ func newTestApp(t *testing.T) *testApp {
 	sources.Register(service.NewTopicSourcePlugin(database, model.SourceUnsplash))
 	sources.Register(service.NewTopicSourcePlugin(database, model.SourcePexels))
 	sources.Register(service.NewURLProxySource(database))
-	sources.Register(service.NewAIGenerationSource(service.NewAIGenerationService(settings)))
+	ai := service.NewAIGenerationService(settings)
+	sources.Register(service.NewAIGenerationSource(ai))
 	sources.Register(service.NewFractalSource(generative))
 	sources.Register(service.NewDLASource(generative))
 
@@ -125,6 +126,7 @@ func newTestApp(t *testing.T) *testApp {
 		Google:      NewGoogleHandler(conns),
 		Gallery:     NewGalleryHandler(database, conns, dataDir),
 		Images:      images,
+		AI:          NewAIHandler(ai),
 	})
 
 	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images, devices: deviceHandler, waker: waker,

@@ -15,6 +15,7 @@ type Routes struct {
 	Gallery     *GalleryHandler
 	Connections *ConnectionsHandler
 	Google      *GoogleHandler
+	AI          *AIHandler
 }
 
 // RegisterRoutes mounts the API, frame and OAuth routes on e, each behind the
@@ -96,6 +97,8 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.DELETE("/auth/sessions/:id", r.Auth.RevokeSession)
 	protectedApi.POST("/auth/account", r.Auth.UpdateAccount)
 	protectedApi.POST("/auth/rotate-secret", r.Auth.RotateJWTSecret)
+
+	protectedApi.POST("/ai/generate", r.AI.Generate)
 
 	// Gallery (Protected) - Unified
 	protectedApi.GET("/gallery/photos", r.Gallery.ListPhotos)
