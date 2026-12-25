@@ -1433,181 +1433,192 @@
               <div class="text-body-1 font-weight-medium mb-4">
                 Picture style
               </div>
-              <div
-                v-if="editingDevice.id && editingDevice.width"
-                class="sticky-preview"
-              >
-                <LayoutPreview
-                  :settings="layoutSettings"
-                  :collage="!!editingDevice.enable_collage"
-                  :frame="editingDevice.id"
-                ></LayoutPreview>
-              </div>
-              <div class="ml-sm-10">
-                <v-checkbox
-                  v-model="editingDevice.enable_collage"
-                  label="Collage"
-                  color="primary"
-                  hide-details
-                  class="mt-2 mb-1"
-                ></v-checkbox>
-              </div>
-
-              <v-divider class="my-4" />
-
-              <!-- Overlay section -->
-              <div class="text-body-1 font-weight-medium mb-4">Overlay</div>
-              <div class="ml-sm-10">
-                <div class="d-flex ga-4 flex-wrap">
-                  <v-checkbox
-                    v-model="editingDevice.show_date"
-                    label="Today's date"
-                    color="primary"
-                    hide-details
-                  ></v-checkbox>
-                  <v-checkbox
-                    v-model="editingDevice.show_photo_date"
-                    label="When the photo was taken"
-                    color="primary"
-                    hide-details
-                  ></v-checkbox>
-                  <v-checkbox
-                    v-model="editingDevice.show_weather"
-                    label="Weather"
-                    color="primary"
-                    hide-details
-                  ></v-checkbox>
-                </div>
-                <!-- One format for today's date and the photo's date. -->
-                <v-select
-                  v-if="
-                    editingDevice.show_date || editingDevice.show_photo_date
-                  "
-                  v-model="editingDevice.date_format"
-                  :items="dateFormatOptions"
-                  item-title="label"
-                  item-value="value"
-                  label="Date format"
-                  variant="outlined"
-                  density="compact"
-                  :hint="
-                    editingDevice.show_photo_date && !editingDevice.date_format
-                      ? 'With the default, the photo date is shown as Jan 02, 2006.'
-                      : ''
-                  "
-                  :persistent-hint="
-                    editingDevice.show_photo_date && !editingDevice.date_format
-                  "
-                  :hide-details="
-                    !(
-                      editingDevice.show_photo_date &&
-                      !editingDevice.date_format
-                    )
-                  "
-                  class="mt-3"
-                ></v-select>
-                <WeatherPlace
-                  v-if="editingDevice.show_weather"
-                  v-model:latitude="editingDevice.weather_lat"
-                  v-model:longitude="editingDevice.weather_lon"
-                  class="mt-3"
-                ></WeatherPlace>
-                <v-tooltip
-                  :disabled="calendarAccounts.length > 0"
-                  location="top"
-                  text="Add a Google account under Settings → Calendar first"
+              <div class="picture-style">
+                <div
+                  v-if="editingDevice.id && editingDevice.width"
+                  class="sticky-preview picture-preview"
                 >
-                  <template #activator="{ props }">
-                    <div v-bind="props" class="d-inline-flex">
+                  <LayoutPreview
+                    :settings="layoutSettings"
+                    :collage="!!editingDevice.enable_collage"
+                    :frame="editingDevice.id"
+                  ></LayoutPreview>
+                </div>
+                <div>
+                  <div class="ml-sm-10">
+                    <v-checkbox
+                      v-model="editingDevice.enable_collage"
+                      label="Collage"
+                      color="primary"
+                      hide-details
+                      class="mt-2 mb-1"
+                    ></v-checkbox>
+                  </div>
+
+                  <v-divider class="my-4" />
+
+                  <!-- Overlay section -->
+                  <div class="text-body-1 font-weight-medium mb-4">Overlay</div>
+                  <div class="ml-sm-10">
+                    <div class="d-flex ga-4 flex-wrap">
                       <v-checkbox
-                        v-model="editingDevice.show_calendar"
-                        label="Calendar events"
+                        v-model="editingDevice.show_date"
+                        label="Today's date"
                         color="primary"
                         hide-details
-                        class="mt-2 mb-1"
-                        :disabled="calendarAccounts.length === 0"
+                      ></v-checkbox>
+                      <v-checkbox
+                        v-model="editingDevice.show_photo_date"
+                        label="When the photo was taken"
+                        color="primary"
+                        hide-details
+                      ></v-checkbox>
+                      <v-checkbox
+                        v-model="editingDevice.show_weather"
+                        label="Weather"
+                        color="primary"
+                        hide-details
                       ></v-checkbox>
                     </div>
-                  </template>
-                </v-tooltip>
-                <template
-                  v-if="
-                    editingDevice.show_calendar && calendarAccounts.length > 0
-                  "
-                >
-                  <v-select
-                    v-model="editingDevice.calendar_connection_id"
-                    :items="calendarAccountOptions"
-                    item-title="title"
-                    item-value="value"
-                    label="Google account"
-                    variant="outlined"
-                    density="compact"
-                    class="mt-2"
-                    @update:model-value="editingDevice.calendar_id = ''"
-                  ></v-select>
-                  <v-select
-                    v-model="editingDevice.calendar_id"
-                    :items="deviceCalendars"
-                    item-title="summary"
-                    item-value="id"
-                    label="Select calendar"
-                    variant="outlined"
-                    density="compact"
-                    class="mt-2"
-                    :loading="deviceCalendarsLoading"
-                    :hint="deviceCalendarsHint"
-                    :persistent-hint="!!deviceCalendarsHint"
-                  ></v-select>
-                  <v-select
-                    v-model="editingDevice.max_calendar_events"
-                    :items="calendarEventCountOptions"
-                    item-title="title"
-                    item-value="value"
-                    label="Events to show"
-                    variant="outlined"
-                    density="compact"
-                    class="mt-2"
-                    hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
-                    persistent-hint
-                  ></v-select>
-                </template>
-              </div>
-
-              <v-divider class="my-4" />
-
-              <!-- Layout section -->
-              <div class="text-body-1 font-weight-medium mb-4">Layout</div>
-              <div class="ml-sm-10">
-                <div class="d-flex flex-wrap ga-3 mb-3">
-                  <v-card
-                    v-for="opt in filteredLayoutOptions"
-                    :key="opt.value"
-                    :variant="
-                      editingDevice.layout === opt.value ? 'outlined' : 'flat'
-                    "
-                    :color="
-                      editingDevice.layout === opt.value ? 'primary' : undefined
-                    "
-                    class="layout-preview-card pa-2 text-center"
-                    style="width: 100px; cursor: pointer"
-                    @click="editingDevice.layout = opt.value"
-                  >
-                    <div
-                      class="layout-preview mb-1"
-                      v-html="
-                        getLayoutPreviewSvg(
-                          opt.value,
-                          deviceConfig.display_orientation ||
-                            editingDevice.orientation ||
-                            'landscape'
+                    <!-- One format for today's date and the photo's date. -->
+                    <v-select
+                      v-if="
+                        editingDevice.show_date || editingDevice.show_photo_date
+                      "
+                      v-model="editingDevice.date_format"
+                      :items="dateFormatOptions"
+                      item-title="label"
+                      item-value="value"
+                      label="Date format"
+                      variant="outlined"
+                      density="compact"
+                      :hint="
+                        editingDevice.show_photo_date &&
+                        !editingDevice.date_format
+                          ? 'With the default, the photo date is shown as Jan 02, 2006.'
+                          : ''
+                      "
+                      :persistent-hint="
+                        editingDevice.show_photo_date &&
+                        !editingDevice.date_format
+                      "
+                      :hide-details="
+                        !(
+                          editingDevice.show_photo_date &&
+                          !editingDevice.date_format
                         )
                       "
-                    ></div>
-                    <div class="text-caption" style="line-height: 1.2">
-                      {{ opt.title }}
+                      class="mt-3"
+                    ></v-select>
+                    <WeatherPlace
+                      v-if="editingDevice.show_weather"
+                      v-model:latitude="editingDevice.weather_lat"
+                      v-model:longitude="editingDevice.weather_lon"
+                      class="mt-3"
+                    ></WeatherPlace>
+                    <v-tooltip
+                      :disabled="calendarAccounts.length > 0"
+                      location="top"
+                      text="Add a Google account under Settings → Calendar first"
+                    >
+                      <template #activator="{ props }">
+                        <div v-bind="props" class="d-inline-flex">
+                          <v-checkbox
+                            v-model="editingDevice.show_calendar"
+                            label="Calendar events"
+                            color="primary"
+                            hide-details
+                            class="mt-2 mb-1"
+                            :disabled="calendarAccounts.length === 0"
+                          ></v-checkbox>
+                        </div>
+                      </template>
+                    </v-tooltip>
+                    <template
+                      v-if="
+                        editingDevice.show_calendar &&
+                        calendarAccounts.length > 0
+                      "
+                    >
+                      <v-select
+                        v-model="editingDevice.calendar_connection_id"
+                        :items="calendarAccountOptions"
+                        item-title="title"
+                        item-value="value"
+                        label="Google account"
+                        variant="outlined"
+                        density="compact"
+                        class="mt-2"
+                        @update:model-value="editingDevice.calendar_id = ''"
+                      ></v-select>
+                      <v-select
+                        v-model="editingDevice.calendar_id"
+                        :items="deviceCalendars"
+                        item-title="summary"
+                        item-value="id"
+                        label="Select calendar"
+                        variant="outlined"
+                        density="compact"
+                        class="mt-2"
+                        :loading="deviceCalendarsLoading"
+                        :hint="deviceCalendarsHint"
+                        :persistent-hint="!!deviceCalendarsHint"
+                      ></v-select>
+                      <v-select
+                        v-model="editingDevice.max_calendar_events"
+                        :items="calendarEventCountOptions"
+                        item-title="title"
+                        item-value="value"
+                        label="Events to show"
+                        variant="outlined"
+                        density="compact"
+                        class="mt-2"
+                        hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
+                        persistent-hint
+                      ></v-select>
+                    </template>
+                  </div>
+
+                  <v-divider class="my-4" />
+
+                  <!-- Layout section -->
+                  <div class="text-body-1 font-weight-medium mb-4">Layout</div>
+                  <div class="ml-sm-10">
+                    <div class="d-flex flex-wrap ga-3 mb-3">
+                      <v-card
+                        v-for="opt in filteredLayoutOptions"
+                        :key="opt.value"
+                        :variant="
+                          editingDevice.layout === opt.value
+                            ? 'outlined'
+                            : 'flat'
+                        "
+                        :color="
+                          editingDevice.layout === opt.value
+                            ? 'primary'
+                            : undefined
+                        "
+                        class="layout-preview-card pa-2 text-center"
+                        style="width: 100px; cursor: pointer"
+                        @click="editingDevice.layout = opt.value"
+                      >
+                        <div
+                          class="layout-preview mb-1"
+                          v-html="
+                            getLayoutPreviewSvg(
+                              opt.value,
+                              deviceConfig.display_orientation ||
+                                editingDevice.orientation ||
+                                'landscape'
+                            )
+                          "
+                        ></div>
+                        <div class="text-caption" style="line-height: 1.2">
+                          {{ opt.title }}
+                        </div>
+                      </v-card>
                     </div>
-                  </v-card>
+                  </div>
                 </div>
               </div>
             </v-tabs-window-item>
@@ -4779,6 +4790,21 @@ const getImageUrl = (source?: string) =>
   z-index: 1;
   padding-block: 16px 8px;
   background: rgb(var(--v-theme-surface));
+}
+/* The options, and beside them as large a preview as there is room for. Above
+   them on a small screen. */
+@media (min-width: 960px) {
+  .picture-style {
+    display: grid;
+    grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+    column-gap: 32px;
+  }
+  .picture-preview {
+    --tall: min(520px, 100vh - 300px);
+    order: 1;
+    align-self: start;
+    padding-inline: 12px; /* For its shadow */
+  }
 }
 /* One label width, so the processing sliders' tracks line up */
 .proc-slider :deep(.v-input__prepend) {

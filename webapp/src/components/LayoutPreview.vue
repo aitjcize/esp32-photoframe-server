@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .layout-preview-box {
-  width: min(100%, calc(min(220px, 28vh) * var(--shape)));
+  width: min(100%, calc(var(--tall, min(220px, 28vh)) * var(--shape)));
   margin-inline: auto;
   overflow: hidden;
   border-radius: 4px;

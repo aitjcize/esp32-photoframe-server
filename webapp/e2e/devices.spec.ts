@@ -869,9 +869,21 @@ test('the picture style is previewed as the server lays it out', async ({
   const page = (await d.locator('.layout-preview-box iframe').boundingBox())!;
   expect(Math.abs(page.width - box.width)).toBeLessThan(2);
   expect(Math.abs(page.height - box.height)).toBeLessThan(2);
+  // Beside the options, and larger than above them on a phone
+  const option = d.getByLabel('Date format');
+  const beside = (await option.boundingBox())!;
+  expect(box.x).toBeGreaterThan(beside.x + beside.width);
+  expect(box.width).toBeGreaterThan(380);
   if (process.env.SHOTS) {
     await app.screenshot({ path: `${process.env.SHOTS}/layout.png` });
-    await app.setViewportSize({ width: 390, height: 700 });
+  }
+  await app.setViewportSize({ width: 390, height: 700 });
+  await option.scrollIntoViewIfNeeded();
+  await expect(d.locator('.layout-preview-box')).toBeInViewport({ ratio: 1 });
+  const above = (await d.locator('.layout-preview-box').boundingBox())!;
+  expect(above.height).toBeLessThan(200);
+  expect(above.y + above.height).toBeLessThan((await option.boundingBox())!.y);
+  if (process.env.SHOTS) {
     await app.screenshot({ path: `${process.env.SHOTS}/layout_390.png` });
   }
 });
