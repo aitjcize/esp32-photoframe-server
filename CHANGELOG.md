@@ -1,5 +1,59 @@
 # Changelog
 
+## v2.0.0
+
+The dashboard is reorganized, and "URL Proxy" works differently. Your
+sources, frames and settings are carried over by the update.
+
+### Added
+
+- **Cover keeps people's heads in view.** When a centered crop would cut
+  the head of the person a photo is of, the crop moves just enough to show
+  it. With more people than fit, it keeps as many whole heads as it can.
+  Faces are looked for on this server as a photo is used, and nothing about
+  them is stored. Other photos are cropped around the center as before.
+- **See what a setting does before you save it.** Image processing shows a
+  photo as the frame would, with a slider to compare it with the original,
+  on a sample or a photo of your own. The picture style (date, weather,
+  calendar) is previewed on the photo the frame shows now.
+- **AI pictures for each schedule.** A schedule can have its own
+  description, service and model, or use the frame's.
+- **Nano Banana 3**, the new default for Google. Frames set to another model
+  keep it.
+- **Move or delete several gallery photos at once** with Select.
+- **Find the weather's town by name**, rather than by its coordinates.
+- **Turn Bluetooth wake on or off** for a frame that has it. On firmware
+  v2.27.0 the frame has to be awake for this.
+
+### Changed
+
+- **Three tabs: Frames, Photos and Settings.** Frames shows each frame with
+  the last picture sent to it; click one for its settings. Photos has every
+  source, with its account, albums and sync settings below its photos.
+  Settings has the rest, now including the AI keys.
+- **"URL Proxy" is now "Web addresses"**, set for each frame or schedule
+  where you choose its source, instead of in one list for all frames. Each
+  frame keeps the addresses it showed. For scripts: the `/api/gallery/urls`
+  endpoints are gone, and the addresses are `image_urls` of a device or
+  schedule.
+- A switch says whether a frame hangs upside down, instead of an angle.
+- Photos are listed by the date they were taken, and albums with the newest
+  photos first.
+- Changing the password signs out every other login. Frames are not
+  affected.
+- Many settings have clearer names, the same as on the frame's own page.
+
+### Fixed
+
+- **A photo sent to a frame showed no date**, even with the photo date
+  turned on.
+- Opening another frame's settings could replace its AI model with the
+  default one.
+- Choosing a rotation of 90 or 270 degrees, which frames refuse, kept all
+  settings of that frame from being saved to it.
+- An error from Synology could be shown as a broken thumbnail for a day.
+- On phones, a connection's address was squeezed beside its Edit button.
+
 ## v1.27.0
 
 ### Added
