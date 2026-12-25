@@ -446,7 +446,7 @@ describe('ConnectionCard actions', () => {
       )!
     );
     expect(inform).toHaveBeenCalledWith(
-      'The connection "Home Immich" is used by the frame Hall. Change their Image Source under Settings → Devices first, then try again.',
+      'The connection "Home Immich" is used by the frame Hall. Change their Image Source under Frames first, then try again.',
       'Connection in use'
     );
     expect(store.connections).toHaveLength(1);

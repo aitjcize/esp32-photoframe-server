@@ -141,7 +141,7 @@
               class="mt-4"
             >
               Enter the Google API client ID and secret under
-              <b>Settings → System → Google</b> first.
+              <b>Settings → General → Google</b> first.
               <template #append>
                 <v-btn size="small" variant="text" @click="emit('openSystem')"
                   >Open</v-btn
@@ -241,7 +241,7 @@ const emit = defineEmits<{
   // The connection is created and verified (Google: created; it is verified
   // when the browser comes back from Google).
   created: [connection: Connection];
-  // The user wants the System tab (to enter the Google client).
+  // The user wants the general settings (to enter the Google client).
   openSystem: [];
 }>();
 
@@ -432,7 +432,7 @@ const onToggle = (open: boolean) => {
 watch(
   () => props.modelValue,
   (open) => {
-    // Closed by the parent too (e.g. for the System tab): start over next
+    // Closed by the parent too (e.g. for the settings): start over next
     // time, dropping a connection that never worked.
     if (!open) {
       discardCreated();

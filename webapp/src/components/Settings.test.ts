@@ -109,16 +109,126 @@ async function mountSettings(over: Record<string, any> = {}) {
 }
 
 const editButton = (row: number) =>
-  document.querySelectorAll('button[title="Edit Device"]')[row] as HTMLElement;
+  document.querySelectorAll('.frame-tile .open')[row] as HTMLElement;
 const tab = (name: string) =>
   Array.from(document.querySelectorAll('.v-tab')).find(
     (t) => (t.textContent || '').trim() === name
   ) as HTMLElement | undefined;
 
+const menuItem = (name: string) =>
+  Array.from(document.querySelectorAll('.v-overlay--active .v-list-item')).find(
+    (i) => (i.textContent || '').trim() === name
+  ) as HTMLElement;
+
+describe('The page', () => {
+  const immich = {
+    id: 3,
+    source: 'immich',
+    name: 'Home',
+    enabled: true,
+    connected: true,
+    config: { url: 'http://immich' },
+    created_at: '',
+  };
+  const calendar = { ...immich, id: 5, source: 'google_calendar', name: 'Cal' };
+  const withImmich = {
+    'GET connections': { data: [immich, calendar] },
+    'GET connections/3/sync-status': { data: { running: false } },
+    'GET connections/3/count': { data: { count: 0 } },
+    'GET connections/3/remote-albums': { data: [] },
+  };
+  const selected = () =>
+    document.querySelector('.v-tab[aria-selected="true"]')?.textContent?.trim();
+
+  it('opens on the frames, with Photos and Settings beside them', async () => {
+    await mountSettings();
+    expect(
+      Array.from(document.querySelectorAll('.v-tab')).map((t) =>
+        t.textContent?.trim()
+      )
+    ).toEqual(['Frames', 'Photos', 'Settings']);
+    expect(selected()).toBe('Frames');
+    await click(tab('Settings')!);
+    expect(document.body.textContent).toContain('Server URL for devices');
+    expect(window.location.hash).toBe('#settings');
+  });
+
+  it('opens a source, and all of them again on Back', async () => {
+    await mountSettings(withImmich);
+    await click(tab('Photos')!);
+    const box = (key: string) =>
+      document.querySelector(`[data-source="${key}"]`) as HTMLElement;
+    await click(box('conn:3'));
+    expect(window.location.hash).toBe('#photos/conn:3');
+    expect(box('conn:3')).toBeNull();
+    expect(
+      backend
+        .calls('GET gallery/photos')
+        .some((c) => c.query.connection_id === '3' && c.query.limit === '48')
+    ).toBe(true);
+    // As the browser does it
+    window.location.hash = '#photos';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await flushPromises();
+    expect(box('conn:3')).not.toBeNull();
+  });
+
+  it('shows all sources when the one in the address is gone', async () => {
+    window.location.hash = '#photos/conn:9';
+    await mountSettings(withImmich);
+    expect(document.querySelector('[data-source="gallery"]')).not.toBeNull();
+    expect(window.location.hash).toBe('#photos');
+  });
+
+  it('opens what a Google sign-in was for', async () => {
+    window.history.replaceState({}, '', '/?tab=calendar&connection=5');
+    await mountSettings(withImmich);
+    expect(selected()).toBe('Settings');
+    expect(tab('Calendar')!.getAttribute('aria-selected')).toBe('true');
+    expect(window.location.search).toBe('');
+    wrapper.unmount();
+    backend.restore();
+
+    window.history.replaceState({}, '', '/?source=google&connection=3');
+    await mountSettings(withImmich);
+    expect(selected()).toBe('Photos');
+    expect(window.location.hash).toBe('#photos/conn:3');
+    expect(window.location.search).toBe('');
+  });
+
+  it('says when the frames could not be read, and tries again', async () => {
+    let up = false;
+    await mountSettings({
+      'GET devices': () =>
+        up ? { data: [colorFrame] } : { status: 500, data: {} },
+    });
+    expect(document.body.textContent).toContain("Couldn't load the frames");
+    expect(document.body.textContent).not.toContain('No frames yet');
+    up = true;
+    await click(findButton('Try again'));
+    expect(document.querySelectorAll('.frame-tile')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain("Couldn't load");
+  });
+
+  it('reads the frames again when they come back into view', async () => {
+    await mountSettings();
+    expect(backend.calls('GET devices')).toHaveLength(1);
+    await click(tab('Photos')!);
+    expect(backend.calls('GET devices')).toHaveLength(1);
+    await click(tab('Frames')!);
+    expect(backend.calls('GET devices')).toHaveLength(2);
+    // Not under the dialog, where a frame is being edited
+    await click(editButton(0));
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    expect(backend.calls('GET devices')).toHaveLength(2);
+  });
+});
+
 describe('Settings device list', () => {
   it('lists the frames with model, version, battery and a grayscale badge', async () => {
     await mountSettings();
-    const rows = Array.from(document.querySelectorAll('tbody tr')).map((r) =>
+    const rows = Array.from(document.querySelectorAll('.frame-tile')).map((r) =>
       (r.textContent || '').replace(/\s+/g, ' ').trim()
     );
     expect(rows[0]).toContain('Living Room');
@@ -135,7 +245,7 @@ describe('Settings device list', () => {
         data: [colorFrame, { ...grayFrame, id: 3, display_type: 'bw' }],
       },
     });
-    const rows = Array.from(document.querySelectorAll('tbody tr')).map(
+    const rows = Array.from(document.querySelectorAll('.frame-tile')).map(
       (r) => r.textContent || ''
     );
     expect(rows[1]).toContain('Grayscale');
@@ -143,7 +253,7 @@ describe('Settings device list', () => {
 
   it('needs a host before adding a frame', async () => {
     await mountSettings();
-    await click(findButton('Add Device'));
+    await click(findButton('Add frame'));
     await click(findButton('Add', '.v-dialog'));
     expect(snackbar.message).toBe('Host is required');
     expect(backend.calls('POST devices')).toHaveLength(0);
@@ -153,7 +263,7 @@ describe('Settings device list', () => {
     await mountSettings({
       'POST devices': { data: { id: 1 } },
     });
-    await click(findButton('Add Device'));
+    await click(findButton('Add frame'));
     await typeInto(inputByLabel('Device Host / IP'), '192.168.1.20');
     await click(inputByLabel('This frame requires a password'));
     await typeInto(inputByLabel('Frame password'), 'pw');
@@ -743,13 +853,12 @@ describe('Settings device dialog', () => {
   it('removes a frame after confirming', async () => {
     await mountSettings({ 'DELETE devices/2': { data: {} } });
     await click(
-      document.querySelectorAll(
-        'button[title="Delete Device"]'
-      )[1] as HTMLElement
+      document.querySelector('[aria-label="More for Study"]') as HTMLElement
     );
+    await click(menuItem('Remove'));
     await click(findButton('Confirm'));
     expect(backend.calls('DELETE devices/2')).toHaveLength(1);
-    expect(snackbar.message).toBe('Device removed');
+    expect(snackbar.message).toBe('Frame removed');
   });
 });
 
@@ -790,16 +899,19 @@ describe('Settings URL proxy', () => {
   it('shows the empty-state row once the last source is deleted', async () => {
     window.location.hash = '#src=url';
     // The server lists one source, then (after the delete) none: null.
-    let listed = 0;
+    let deleted = false;
     await mountSettings({
       'GET gallery/urls': () => ({
-        data:
-          listed++ === 0
-            ? [{ id: 7, url: 'http://cam/snap.jpg', device_ids: null }]
-            : null,
+        data: deleted
+          ? null
+          : [{ id: 7, url: 'http://cam/snap.jpg', device_ids: null }],
       }),
-      'DELETE gallery/urls/7': { data: {} },
+      'DELETE gallery/urls/7': () => {
+        deleted = true;
+        return { data: {} };
+      },
     });
+    expect(tab('URL Proxy')!.getAttribute('aria-selected')).toBe('true');
     expect(document.body.textContent).toContain('http://cam/snap.jpg');
     await click(
       document
@@ -808,7 +920,6 @@ describe('Settings URL proxy', () => {
     );
     await click(findButton('Confirm'));
     expect(backend.calls('DELETE gallery/urls/7')).toHaveLength(1);
-    expect(backend.calls('GET gallery/urls')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('http://cam/snap.jpg');
     expect(document.body.textContent).toContain('No URL sources added.');
   });
@@ -1436,7 +1547,7 @@ describe('Settings Home Assistant', () => {
       'POST home-assistant/check': { data: { status: 'ok' } },
       ...over,
     });
-    await click(tab('System')!);
+    await click(tab('Settings')!);
   };
   const saved = () => backend.calls('POST settings').map((c: any) => c.body);
 

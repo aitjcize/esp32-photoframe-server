@@ -1,11 +1,15 @@
 import type { Page } from '@playwright/test';
 import {
+  allSources,
   choose,
   confirm,
   dialog,
   expect,
-  pickSource,
+  openedSource,
+  openSource,
+  openTab,
   snackbar,
+  sourceBox,
   test,
 } from './support/fixtures';
 import {
@@ -16,7 +20,8 @@ import {
 } from './support/fakes';
 
 async function openAdd(page: Page, provider: string) {
-  await page.getByRole('button', { name: 'Add a photo source' }).click();
+  await allSources(page);
+  await page.getByRole('button', { name: 'Add source' }).click();
   await dialog(page)
     .locator('.v-list-item')
     .filter({ hasText: new RegExp(`^${provider}`) })
@@ -49,7 +54,7 @@ test.describe('Immich', () => {
     await expect(card(app)).toContainText(
       `Connected to Immich (${immich.url})`
     );
-    await expect(app.locator('.source-picker')).toContainText('Home Immich');
+    await expect(openedSource(app)).toHaveText('Home Immich');
     await expect(card(app).getByLabel('Holidays')).toBeVisible();
     await expect(card(app).getByLabel('Pets')).toBeVisible();
     expect(immich.requests('/api/users/me')[0].headers['x-api-key']).toBe(
@@ -73,6 +78,20 @@ test.describe('Immich', () => {
     await expect(card(app)).toContainText('2 photos synced', {
       timeout: 20_000,
     });
+
+    // Among the other sources it shows a photo of its own and how many.
+    await app.getByRole('button', { name: 'All sources' }).click();
+    const kind = app.getByRole('region', { name: 'Immich' });
+    const box = kind.locator('.box');
+    await expect(box).toContainText('Home Immich');
+    await expect(box).toContainText('2 photos');
+    await expect
+      .poll(() =>
+        box.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)
+      )
+      .toBeGreaterThan(0);
+    await app.goBack();
+    await expect(app.locator('.photo-card')).toHaveCount(2);
 
     // The secret is never handed back.
     const [conn] = await server.api('GET', 'connections');
@@ -129,7 +148,8 @@ test.describe('Immich', () => {
       .click();
     await confirm(app);
     await expect(card(app)).toHaveCount(0);
-    await expect(app.locator('.source-picker')).toContainText('Gallery');
+    await expect(sourceBox(app, 'Gallery')).toBeVisible();
+    await expect(app.locator('.box')).toHaveCount(1);
     expect(await server.api('GET', 'connections')).toEqual([]);
   });
 });
@@ -268,7 +288,7 @@ test('Google sign-in waits for the OAuth client, then goes to Google consent', a
     d.getByRole('button', { name: 'Sign in with Google' })
   ).toBeDisabled();
   await d.getByRole('button', { name: 'Open' }).click();
-  await expect(app.getByRole('tab', { name: 'System' })).toHaveAttribute(
+  await expect(app.getByRole('tab', { name: 'General' })).toHaveAttribute(
     'aria-selected',
     'true'
   );
@@ -288,7 +308,7 @@ test('Google sign-in waits for the OAuth client, then goes to Google consent', a
       body: '<h1>Fake consent</h1>',
     });
   });
-  // Closed for the System tab, the dialog starts over at the provider list.
+  // Closed for the settings, the dialog starts over at the provider list.
   await openAdd(app, 'Google Photos');
   await dialog(app)
     .getByRole('button', { name: 'Sign in with Google' })
@@ -315,6 +335,7 @@ test.describe('Gallery Telegram bot', () => {
     app,
     server,
   }) => {
+    await openSource(app, 'Gallery');
     await app.getByLabel('Telegram Bot Token').fill('123:secret-token');
     await app.getByRole('button', { name: 'Save Token' }).click();
     await expect(app.getByText('Telegram Bot Configured')).toBeVisible();
@@ -356,6 +377,7 @@ test.describe('Gallery Telegram bot', () => {
     });
     await server.api('POST', 'gallery/albums', { name: 'From phone' });
     await app.reload();
+    await openSource(app, 'Gallery');
     await app.getByLabel('Telegram Bot Token').fill('123:abc');
     await app.getByRole('button', { name: 'Save Token' }).click();
 
@@ -396,7 +418,7 @@ test('URL proxy sources are added, bound to frames, edited and deleted', async (
     weather_lon: 0,
   });
   await app.reload();
-  await pickSource(app, 'URL Proxy');
+  await openTab(app, 'Settings', 'URL Proxy');
 
   await app.getByRole('button', { name: 'Add URL Source' }).click();
   const d = dialog(app);
@@ -445,7 +467,7 @@ test('an empty URL proxy list shows its empty-state row', async ({ app }) => {
   const listed = app.waitForResponse((r) =>
     r.url().endsWith('/api/gallery/urls')
   );
-  await pickSource(app, 'URL Proxy');
+  await openTab(app, 'Settings', 'URL Proxy');
   expect(await (await listed).json()).toEqual([]);
   await expect(app.getByText('No URL sources added.')).toBeVisible();
 });

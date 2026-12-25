@@ -4,13 +4,14 @@ import {
   confirm,
   dialog,
   expect,
+  openTab,
   snackbar,
   test,
 } from './support/fixtures';
 import { ADMIN } from './support/server';
 
-async function openSystem(page: Page) {
-  await page.getByRole('tab', { name: 'System' }).click();
+async function openSecurity(page: Page) {
+  await openTab(page, 'Settings', 'Security');
   await expect(
     page.getByRole('heading', { name: 'Active Sessions' })
   ).toBeVisible();
@@ -36,7 +37,7 @@ test('device tokens are generated once, bound to a frame and revoked', async ({
     weather_lon: 0,
   });
   await app.reload();
-  await openSystem(app);
+  await openSecurity(app);
   await expect(app.getByText('No active tokens found.')).toBeVisible();
 
   await app.getByRole('button', { name: 'Generate', exact: true }).click();
@@ -87,7 +88,7 @@ test('the account password changes only with the current one', async ({
   app,
   server,
 }) => {
-  await openSystem(app);
+  await openSecurity(app);
   await app.getByRole('button', { name: 'Edit Account' }).click();
   await app.getByLabel('New Password', { exact: true }).fill('brand-new-pass');
   await app.getByLabel('Confirm New Password').fill('brand-new-pass');
@@ -110,7 +111,7 @@ test('the account password changes only with the current one', async ({
 });
 
 test('revoking the current session signs this browser out', async ({ app }) => {
-  await openSystem(app);
+  await openSecurity(app);
   const sessions = app.locator('.v-list').filter({ hasText: 'Expires' });
   await expect(sessions.locator('.v-list-item')).toHaveCount(1);
   app.once('dialog', (d) => d.accept());
@@ -135,7 +136,7 @@ test('regenerating the JWT secret signs everyone out', async ({
   app,
   server,
 }) => {
-  await openSystem(app);
+  await openSecurity(app);
   await app.getByRole('button', { name: 'Regenerate' }).click();
   await expect(dialog(app)).toContainText('invalidates ALL device tokens');
   await confirm(app, 'Cancel');

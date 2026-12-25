@@ -286,7 +286,7 @@ export const useGalleryStore = defineStore('gallery', {
       if (!target) {
         this.importMessage =
           connected.length === 0
-            ? 'Connect a Google account under Data Sources → Google first.'
+            ? 'Connect a Google account under Photos first.'
             : 'Choose which Google account to add photos from.';
         setTimeout(() => (this.importMessage = ''), 5000);
         return;

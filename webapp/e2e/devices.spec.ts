@@ -3,9 +3,11 @@ import {
   addFrame,
   choose,
   confirm,
-  deviceRow,
+  frameTile,
   dialog,
   expect,
+  openSource,
+  openTab,
   snackbar,
   test,
 } from './support/fixtures';
@@ -32,7 +34,7 @@ test('adding a frame reads its name and model, and opens it for editing', async 
   await expect(d.getByRole('tab', { name: 'Grayscale' })).toHaveCount(0);
   await d.getByRole('button', { name: 'Cancel' }).click();
 
-  const row = deviceRow(app, 'Living Room');
+  const row = frameTile(app, 'Living Room');
   await expect(row).toContainText('reTerminal E1002');
   await expect(row.getByTitle('Wake via server Bluetooth')).toHaveCount(0);
   await expect(row).not.toContainText('Grayscale');
@@ -73,7 +75,7 @@ test('saving pushes the edited name, schedule and processing to the frame', asyn
   expect(f.state.config.auto_rotate).toBe(true);
   expect(f.state.config.rotate_cron).toEqual(['0 */12 1-5', '0 8 *']);
   expect(f.state.processing.toneMode).toBe('scurve');
-  await expect(deviceRow(app, 'Entry Hall')).toBeVisible();
+  await expect(frameTile(app, 'Entry Hall')).toBeVisible();
 });
 
 test('a schedule fetches from this server with a photo source of its own', async ({
@@ -161,7 +163,7 @@ test('a schedule fetches from this server with a photo source of its own', async
     '127.0.0.1',
     'localhost'
   );
-  await deviceRow(app, 'Kitchen').getByTitle('Edit Device').click();
+  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
   await app.getByRole('button', { name: 'Sync from Device' }).click();
   await expect(snackbar(app)).toHaveText('Settings synced from device');
   await d.getByRole('tab', { name: 'Auto Rotate' }).click();
@@ -259,7 +261,7 @@ for (const displayType of ['gc16', 'gc4', 'bw']) {
     await save(app);
     await expect(snackbar(app)).toContainText('Device saved');
 
-    await expect(deviceRow(app, `Gray ${displayType}`)).toContainText(
+    await expect(frameTile(app, `Gray ${displayType}`)).toContainText(
       'Grayscale'
     );
     const [device] = await server.api('GET', 'devices');
@@ -301,7 +303,7 @@ test('a frame that cannot be reached is added with defaults and saved for later'
   await expect(snackbar(app)).toHaveText(
     'Device saved. Device is offline — config will sync on next image fetch.'
   );
-  await expect(deviceRow(app, host)).toContainText('800x480');
+  await expect(frameTile(app, host)).toContainText('800x480');
 });
 
 test('a frame with a password asks for it, and works once it is entered', async ({
@@ -447,18 +449,19 @@ test('a frame is deleted only after confirmation', async ({
   const f = await frame({ name: 'Spare' });
   await addFrame(app, f.host);
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
-  const del = deviceRow(app, 'Spare').getByRole('button', {
-    name: 'Delete Device',
-  });
+  const remove = async () => {
+    await app.getByRole('button', { name: 'More for Spare' }).click();
+    await app.locator('.v-list-item').filter({ hasText: 'Remove' }).click();
+  };
 
-  await del.click();
+  await remove();
   await confirm(app, 'Cancel');
-  await expect(deviceRow(app, 'Spare')).toBeVisible();
+  await expect(frameTile(app, 'Spare')).toBeVisible();
 
-  await del.click();
+  await remove();
   await confirm(app);
-  await expect(snackbar(app)).toHaveText('Device removed');
-  await expect(app.getByText('No devices added.')).toBeVisible();
+  await expect(snackbar(app)).toHaveText('Frame removed');
+  await expect(app.getByText('No frames yet')).toBeVisible();
   expect(await server.api('GET', 'devices')).toEqual([]);
 });
 
@@ -470,6 +473,7 @@ test('a gallery photo is converted and pushed to the frame', async ({
   await addFrame(app, f.host);
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
 
+  await openSource(app, 'Gallery');
   await app
     .locator('input[type="file"]')
     .setInputFiles(join(FIXTURES_DIR, 'photo.jpg'));
@@ -498,6 +502,13 @@ test('a gallery photo is converted and pushed to the frame', async ({
   expect(image.length).toBeGreaterThan(1000);
   const thumb = formPart(push.body, 'thumbnail');
   expect(thumb.subarray(0, 3).toString('hex')).toBe('ffd8ff');
+
+  // The frame's tile has the new picture, without a reload.
+  await openTab(app, 'Frames');
+  const picture = frameTile(app, 'Push Target').locator('img');
+  await expect
+    .poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth))
+    .toBeGreaterThan(0);
 });
 
 // The bytes of one part of a multipart/form-data body.
@@ -513,6 +524,7 @@ test('an old frame is sent a PNG', async ({ app, frame }) => {
   const f = await frame({ name: 'Old', version: 'v1.0.0' });
   await addFrame(app, f.host);
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await openSource(app, 'Gallery');
   await app
     .locator('input[type="file"]')
     .setInputFiles(join(FIXTURES_DIR, 'photo.jpg'));
@@ -563,7 +575,7 @@ test('AI generation settings of a frame are stored on the server', async ({
   });
 });
 
-test('Bluetooth wake uses the server from both device layouts', async ({
+test('Bluetooth wake uses the server from the tile of a frame, on a phone too', async ({
   app,
   frame,
 }) => {
@@ -589,17 +601,57 @@ test('Bluetooth wake uses the server from both device layouts', async ({
   await button.click();
   await expect(snackbar(app)).toHaveText('Wake signal sent to Sleeper');
   await app.setViewportSize({ width: 390, height: 844 });
-  const item = app.locator('.v-list-item').filter({ hasText: 'Sleeper' });
-  const wake = item.getByRole('button', { name: 'Wake', exact: true });
   // Lined up with the text above it, not indented by the button's padding
-  const title = await item.locator('.v-list-item-title').boundingBox();
-  const icon = await wake.locator('.v-icon').boundingBox();
-  expect(Math.abs(icon!.x - title!.x)).toBeLessThanOrEqual(4);
-  // The row clips what sticks out, such as the tap highlight
-  expect((await wake.boundingBox())!.x).toBeGreaterThanOrEqual(title!.x);
-  await wake.click();
+  const name = await frameTile(app, 'Sleeper').locator('.name').boundingBox();
+  const icon = await button.locator('.v-icon').boundingBox();
+  expect(Math.abs(icon!.x - (name!.x + 16))).toBeLessThanOrEqual(4);
+  await button.click();
   await expect(snackbar(app)).toHaveText('Bluetooth unavailable');
   expect(posts).toBe(2);
+});
+
+test('frames of one panel are as large upright as lying', async ({ app }) => {
+  const panel = { width: 800, height: 480, host: 'frame.local' };
+  const at = '2026-12-25T11:00:00Z';
+  await app.route('**/api/devices', (route) =>
+    route.fulfill({
+      json: [
+        { ...panel, id: 1, name: 'Upright blank', orientation: 'portrait' },
+        { ...panel, id: 2, name: 'Lying blank', orientation: 'landscape' },
+        { ...panel, id: 3, name: 'Upright photo', picture_at: at },
+        { ...panel, id: 4, name: 'Lying photo', picture_at: at },
+      ],
+    })
+  );
+  await app.route('**/api/devices/*/picture*', (route) => {
+    const upright = route.request().url().includes('/3/');
+    const [w, h] = upright ? [480, 800] : [800, 480];
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="teal"/></svg>`,
+    });
+  });
+  await app.reload();
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 390, height: 844 },
+    { width: 250, height: 844 },
+  ]) {
+    await app.setViewportSize(viewport);
+    for (const kind of ['blank', 'photo']) {
+      const size = async (name: string) => {
+        const shown = frameTile(app, name).locator('.mat > *');
+        await expect
+          .poll(async () => (await shown.boundingBox())?.height)
+          .toBeGreaterThan(50);
+        return (await shown.boundingBox())!;
+      };
+      const upright = await size(`Upright ${kind}`);
+      const lying = await size(`Lying ${kind}`);
+      expect(lying.width).toBeCloseTo(upright.height, 0);
+      expect(lying.height).toBeCloseTo(upright.width, 0);
+    }
+  }
 });
 
 test('the Home Assistant URL set here reaches the frame', async ({

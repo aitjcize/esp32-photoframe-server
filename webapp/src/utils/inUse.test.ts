@@ -10,7 +10,7 @@ describe('inUseMessage', () => {
     expect(
       inUseMessage(inUse([{ id: 1, name: 'Kitchen' }]), 'The album "A"')
     ).toBe(
-      'The album "A" is used by the frame Kitchen. Change their Image Source under Settings → Devices first, then try again.'
+      'The album "A" is used by the frame Kitchen. Change their Image Source under Frames first, then try again.'
     );
   });
 

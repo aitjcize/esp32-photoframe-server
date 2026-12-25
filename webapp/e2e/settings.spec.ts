@@ -5,7 +5,7 @@ import {
   confirm,
   dialog,
   expect,
-  pickSource,
+  openTab,
   snackbar,
   test,
 } from './support/fixtures';
@@ -21,7 +21,7 @@ test.describe('secret settings are write-only', () => {
     app,
     server,
   }) => {
-    await pickSource(app, 'AI Generation');
+    await openTab(app, 'Settings');
     const key = app.getByLabel('OpenAI API Key', { exact: true });
     await expect(key).not.toHaveAttribute('placeholder');
     await expect(removeButton(app, 'OpenAI API Key')).toHaveCount(0);
@@ -38,7 +38,6 @@ test.describe('secret settings are write-only', () => {
 
     // A reload shows it as stored, still without the value.
     await app.reload();
-    await expect(app.locator('.source-picker')).toContainText('AI Generation');
     await expect(key).toHaveValue('');
     await expect(key).toHaveAttribute('placeholder', '(unchanged)');
 
@@ -59,11 +58,11 @@ test.describe('secret settings are write-only', () => {
     expect(settings.has_openai_api_key).toBe(false);
   });
 
-  test('the Google client secret has its own remove button on the System tab', async ({
+  test('the Google client secret has its own remove button in the general settings', async ({
     app,
     server,
   }) => {
-    await app.getByRole('tab', { name: 'System' }).click();
+    await openTab(app, 'Settings');
     await app
       .getByLabel('Client ID', { exact: true })
       .fill('cid.apps.googleusercontent.com');
@@ -105,7 +104,7 @@ test.describe('secret settings are write-only', () => {
         return route.fulfill({ status: 500, body: '{}' });
       });
     }
-    await pickSource(app, 'AI Generation');
+    await openTab(app, 'Settings');
     await app.getByLabel('OpenAI API Key', { exact: true }).fill('sk-x');
     await app
       .getByLabel('Google Gemini API Key', { exact: true })
@@ -114,6 +113,7 @@ test.describe('secret settings are write-only', () => {
     await expect(snackbar(app)).toHaveText('Settings saved successfully');
 
     const f = await frame({ name: 'AI Frame' });
+    await openTab(app, 'Frames');
     await addFrame(app, f.host);
     const d = dialog(app);
     await d.getByRole('tab', { name: 'AI Generation' }).click();
@@ -132,7 +132,7 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
   frame,
   server,
 }) => {
-  await app.getByRole('tab', { name: 'System' }).click();
+  await openTab(app, 'Settings');
   const base = app.getByLabel('Server URL for devices', { exact: true });
   await expect(base).toHaveAttribute(
     'placeholder',
@@ -144,11 +144,11 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
       async () => (await server.api('GET', 'settings')).device_image_base_url
     )
     .toBe('http://frames.example:9607/');
+  // Back on the same tab
   await app.reload();
-  await app.getByRole('tab', { name: 'System' }).click();
   await expect(base).toHaveValue('http://frames.example:9607/');
 
-  await app.getByRole('tab', { name: 'Devices' }).click();
+  await openTab(app, 'Frames');
   const f = await frame({ name: 'Fetcher' });
   await addFrame(app, f.host);
   const d = dialog(app);
@@ -181,7 +181,7 @@ test('the Calendar tab waits for the Google client before adding accounts', asyn
   app,
   server,
 }) => {
-  await app.getByRole('tab', { name: 'Calendar' }).click();
+  await openTab(app, 'Settings', 'Calendar');
   await expect(
     app.getByText('Enter the Google API client ID and secret')
   ).toBeVisible();
@@ -194,7 +194,7 @@ test('the Calendar tab waits for the Google client before adding accounts', asyn
     clear: [],
   });
   await app.reload();
-  await app.getByRole('tab', { name: 'Calendar' }).click();
+  await openTab(app, 'Settings', 'Calendar');
   await expect(
     app.getByText('No Google account connected for calendars yet.')
   ).toBeVisible();

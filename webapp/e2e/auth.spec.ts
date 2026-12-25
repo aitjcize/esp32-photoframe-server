@@ -24,17 +24,13 @@ fresh(
     await page.getByLabel('Password').fill('first-password');
     await page.getByRole('button', { name: 'Get Started' }).click();
 
-    await expect(
-      page.getByRole('button', { name: 'Add Device' })
-    ).toBeVisible();
-    await expect(page.getByText('No devices added.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add frame' })).toBeVisible();
+    await expect(page.getByText('No frames yet')).toBeVisible();
 
     // The server now has an admin: a reload stays signed in, and a second
     // sign-up is refused.
     await page.reload();
-    await expect(
-      page.getByRole('button', { name: 'Add Device' })
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add frame' })).toBeVisible();
     const again = await fetch(`${fresh.url}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -63,9 +59,7 @@ test.describe('login', () => {
 
     await page.getByLabel('Password').fill(ADMIN.password);
     await page.getByRole('button', { name: 'Login' }).click();
-    await expect(
-      page.getByRole('button', { name: 'Add Device' })
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add frame' })).toBeVisible();
     expect(
       await page.evaluate(() => localStorage.getItem('token'))
     ).toBeTruthy();

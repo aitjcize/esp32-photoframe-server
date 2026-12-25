@@ -112,8 +112,8 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
    - Enter a username and password
 
 2. **Configure a Source & Frame**:
-   - Add a photo source with the **+** button next to the source picker at the top of the dashboard (see [Supported Sources](#supported-sources) below). The picker lists the built-in sources and every connection you add, grouped by provider.
-   - Configure your frame under **Settings** → **Devices**.
+   - Add a photo source with **Add source** in the **Photos** tab (see [Supported Sources](#supported-sources) below). The tab shows the built-in sources and every connection you add. Open one to see its photos, with its settings below them.
+   - Add your frame in the **Frames** tab, then click its picture to configure it.
    - Device access tokens are issued and managed automatically — you no longer generate or copy them by hand.
 
 ### Google Photos Setup
@@ -141,11 +141,11 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
      ssh -L 9607:localhost:9607 root@homeassistant.local -p 22222
      ```
    - Access the dashboard at `http://localhost:9607`
-   - Go to **Settings** → **System** → **Google**
+   - Go to **Settings** → **General** → **Google**
    - Enter your **Client ID** and **Client Secret** and click **Save Credentials**
 
 3. **Connect a Google account**:
-   - Click **+** next to the source picker, choose **Google Photos**, give the
+   - In the **Photos** tab, click **Add source**, choose **Google Photos**, give the
      connection a name (for example the account's owner) and click **Sign in
      with Google**
    - You'll be redirected to Google OAuth (sign in if needed) and back to the
@@ -155,9 +155,8 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
      set of OAuth credentials serves all of them
 
 4. **Import Photos**:
-   - Click **Add Photos via Google** on the account's card, or in the **Gallery**
-     with **Source: Google Photos** selected (with several accounts the Gallery
-     button asks which one)
+   - Click **Add Photos via Google** with the account open in the
+     **Photos** tab
    - Select the photos you want to display and click **Add** to import them
 
 5. **After Setup**:
@@ -171,35 +170,35 @@ Access the dashboard at `http://localhost:9607` (or your server IP, or via Home 
 
 Frames can show today's events of a Google Calendar next to the photo. Calendar accounts are separate from Google Photos accounts and share the same OAuth client.
 
-1. Enter the **Client ID** and **Client Secret** under **Settings** → **System** → **Google** (the same ones Google Photos uses).
+1. Enter the **Client ID** and **Client Secret** under **Settings** → **General** → **Google** (the same ones Google Photos uses).
 2. Open **Settings** → **Calendar**, click **Add Google account**, name it and click **Sign in with Google**. Repeat for every account whose calendar a frame should show.
-3. In the device dialog tick **Show Google Calendar Events**, pick the **Google account** and then the **calendar**. A frame without a chosen account uses the first connected one.
+3. In the frame's settings tick **Show Google Calendar Events**, pick the **Google account** and then the **calendar**. A frame without a chosen account uses the first connected one.
 
 ### Synology Setup
 
-1. Click **+** next to the source picker and choose **Synology Photos**.
+1. In the **Photos** tab, click **Add source** and choose **Synology Photos**.
 2. Name the connection and enter your **NAS URL** (e.g., `https://192.168.1.10:5001`), **Account**, and **Password**, then click **Connect**.
 3. If using 2FA, the dialog asks for the **OTP Code**; enter it and click **Connect** again.
 4. Click **Refresh albums** and pick the albums to sync. Albums other DSM users shared with your account are listed too, badged **Shared with me**. **All Photos** syncs the whole Personal Space, and under **Folders to sync** you can pick folders instead; a folder includes its subfolders. Album and photo listings are paged, so large libraries (hundreds of albums, thousands of photos per album) sync in full.
 5. Click **Sync Now** to import metadata, or enable **Auto Sync Album** to keep it current.
-6. Repeat with **+** for a second NAS or account; each connection has its own albums and schedule. In the device dialog a frame picks one connection as its Image Source, or **Any Synology Photos connection** to draw from all of them.
+6. Repeat with **Add source** for a second NAS or account; each connection has its own albums and schedule. In the frame's settings a frame picks one connection as its Image Source, or **Any Synology Photos connection** to draw from all of them.
 
 > [!NOTE]
 > Shared Space (FotoTeam) folders can't be picked as a source yet — see [#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55). Photos from the Shared Space do sync when they are in an album.
 
 ### Immich Setup
 
-1. Click **+** next to the source picker and choose **Immich**.
+1. In the **Photos** tab, click **Add source** and choose **Immich**.
 2. Name the connection and enter your **Server URL** (e.g., `https://immich.example.com`) and an **API Key** (in Immich: **Account Settings** → **API Keys**).
 3. Click **Connect** to validate, then choose the albums to sync on the connection's card — or the **All Photos**, **Favorites**, or **Memories** views.
 4. Click **Sync Now** to import.
-5. Repeat with **+** for a second Immich server. Each connection keeps its own albums and schedule. In the device dialog a frame picks one server as its Image Source and then some of its albums, or **Any Immich connection** to draw from every server; the album picker then lists all their albums, prefixed with the connection name.
+5. Repeat with **Add source** for a second Immich server. Each connection keeps its own albums and schedule. In the frame's settings a frame picks one server as its Image Source and then some of its albums, or **Any Immich connection** to draw from every server; the album picker then lists all their albums, prefixed with the connection name.
 
 ### Nextcloud Memories Setup
 
 Requires the [Memories](https://apps.nextcloud.com/apps/memories) app on your Nextcloud, with its index built (Memories' admin page, or `occ memories:index`).
 
-1. Click **+** next to the source picker and choose **Nextcloud Memories**.
+1. In the **Photos** tab, click **Add source** and choose **Nextcloud Memories**.
 2. Enter your **Nextcloud URL** (e.g., `https://cloud.example.com`, including any sub-path such as `/nextcloud`) and click **Sign in with Nextcloud**.
 3. Your Nextcloud's login page opens in a new tab (Nextcloud [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html)). Sign in and grant access. You can instead scan the QR code shown in the dashboard with your phone, or copy the link into another browser. The server never sees your password: Nextcloud issues it an app password named "ESP32 PhotoFrame Server", which you can revoke under **Personal settings** → **Security** → **Devices & sessions**, or with **Sign out** on the connection's card.
 4. Once access is granted, choose the albums to sync on the connection's card — or the **All Photos**, **Favorites**, or **On This Day** views. Albums other users shared with you are listed and marked as such.
@@ -211,9 +210,9 @@ As with Immich, each Nextcloud connection keeps its own albums and schedule, and
 
 The Gallery is the server's own photo store: uploads from the dashboard and photos sent to the Telegram bot. Albums are folders inside it.
 
-1. Pick **Gallery** in the source picker and scroll to **Albums** below the photos. Type a name and click **Add**.
+1. Open **Gallery** in the **Photos** tab and scroll to **Albums** below the photos. Type a name and click **Add**.
 2. Select an album chip above the photos and click **Upload to <album>** to upload into it. The folder button on a photo moves it to another album, or out of every album.
-3. Under **Settings** → **Devices**, a frame on the Gallery source shows the whole gallery (**All gallery photos**, unfiled photos included) or only the albums you tick. A connection or album some frame draws from cannot be deleted until that frame's Image Source is changed; the dashboard names the frames.
+3. In its settings (**Frames** tab), a frame on the Gallery source shows the whole gallery (**All gallery photos**, unfiled photos included) or only the albums you tick. A connection or album some frame draws from cannot be deleted until that frame's Image Source is changed; the dashboard names the frames.
 4. Deleting an album offers to keep its photos (they stay in the gallery, unfiled) or to delete them too.
 
 ### Telegram Bot (Gallery)
@@ -221,13 +220,13 @@ The Gallery is the server's own photo store: uploads from the dashboard and phot
 A Telegram bot is an optional way to add photos to the **Gallery** source — send a photo to the bot and it's uploaded to your gallery.
 
 1. Create a new bot via [@BotFather](https://t.me/botfather) and copy its **Bot Token**.
-2. Pick **Gallery** in the source picker, scroll below the photos, enter the **Telegram Bot Token** and save.
+2. Open **Gallery** in the **Photos** tab, scroll below the photos, enter the **Telegram Bot Token** and save.
 3. Send a photo (or `/start`) to your bot. The first chat to write to it becomes the bot's owner; photos from any other chat are refused, since anyone can find a bot by its username. To let more chats send photos (a family group, another phone), add their chat IDs under **Allowed chats** in the same section; a refused chat is told its ID. Each chat can send up to 20 photos an hour.
 4. Photos are added to the Gallery, and frames using the Gallery source will show them. With albums set up, **Upload to album** in the same section chooses which album the bot files photos under.
 
 ### URL Proxy Setup
 
-1. Pick **URL Proxy** in the source picker.
+1. Open **Settings → URL Proxy**.
 2. Add URLs to images you want to display.
 3. Assign URLs to specific devices.
 
@@ -240,12 +239,11 @@ Generate unique AI artwork for your photo frame using OpenAI or Google Gemini.
    - **Google Gemini**: Get your key at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
 
 2. **Configure API Keys**:
-   - Pick **AI Generation** in the source picker
+   - Go to **Settings** → **General** → **AI generation**
    - Enter your API key(s) and click **Save API Keys**
 
 3. **Configure Per-Device**:
-   - Go to **Settings** → **Devices**
-   - Click **Edit** on the device you want to configure
+   - In the **Frames** tab, click the frame you want to configure
    - Under **AI Image Generation**, select a provider (OpenAI or Google Gemini)
    - Choose a model and enter a prompt describing the images you want
    - Click **Save**
@@ -261,21 +259,21 @@ Turn any topic into a rotating album of free stock photography — great for a t
 1. **Get a free API key**:
    - **Unsplash**: create an app at [unsplash.com/developers](https://unsplash.com/developers) and copy the **Access Key** (the Secret Key is not needed).
    - **Pexels**: request a key at [pexels.com/api](https://www.pexels.com/api/).
-2. Click **+** next to the source picker, choose **Unsplash** or **Pexels**, name the connection, paste the key and click **Connect**. A second key is another **+**, with its own topics.
+2. In the **Photos** tab, click **Add source**, choose **Unsplash** or **Pexels**, name the connection, paste the key and click **Connect**. A second key is another **Add source**, with its own topics.
 3. Add one or more **topics** (e.g., `black and white`, `mountains`, `minimalist`). Each topic becomes a synced album and saves automatically.
-4. Click **Sync Now** to import, then assign the source (and specific topics) to a device under **Settings** → **Devices**.
+4. Click **Sync Now** to import, then assign the source (and specific topics) to a frame in the **Frames** tab.
 
 ## Photo Frame Configuration
 
 Frames are configured from the dashboard — the server issues the access token and pushes settings to the device automatically:
 
-1. Open **Settings** → **Devices** and select your frame.
+1. Open the **Frames** tab and click your frame.
 2. In the **Auto Rotate** tab, enable **"Use this server"** and pick a **Source** (and, for album/topic sources, which albums or topics to rotate through).
 3. Save. The server generates the device's token and pushes the image URL and settings to the frame — no manual token or URL copying required.
 
 ### Firmware Release Channel
 
-On supported frames, open **Edit Device** → **General** → **Advanced** and choose **Stable** or **Dev**. Dev follows the web flasher’s development builds and may be unstable. Automatic updates follow the selected channel. To return from a Dev build to Stable, select Stable and use **Check** and **Install** in the frame’s web interface. Selecting a channel sends a separate request right away, even if you later close the dialog without saving other settings.
+On supported frames, open the frame in the **Frames** tab → **General** → **Advanced** and choose **Stable** or **Dev**. Dev follows the web flasher’s development builds and may be unstable. Automatic updates follow the selected channel. To return from a Dev build to Stable, select Stable and use **Check** and **Install** in the frame’s web interface. Selecting a channel sends a separate request right away, even if you later close the dialog without saving other settings.
 
 If the frame is asleep or busy, the server keeps the request across restarts. It retries when the frame asks for an image. Choose **Retry now** while the frame is awake or **Cancel change** to discard a queued request. The server must be able to reach the frame’s saved address and authenticate to its HTTP API. Frames that can only make outbound connections can still switch channels in their own web interface.
 
@@ -283,17 +281,17 @@ If the frame is asleep or busy, the server keeps the request across restarts. It
 
 A frame can require a password on its own web interface and API (firmware newer than v2.18.0; set in the frame's **Network** settings). The server needs that password to reach the frame:
 
-- **Adding a protected frame**: in **Add Device**, tick **This frame requires a password** and enter it next to the host. Without it the frame can't be read, and the device is added with placeholder settings until you supply the password.
-- **Recording a password the frame already has**: **Edit Device** → **Network** → **Frame password**. Saving it only tells the server what the frame has; **Forget password** drops it again.
+- **Adding a protected frame**: in **Add frame**, tick **This frame requires a password** and enter it next to the host. Without it the frame can't be read, and the device is added with placeholder settings until you supply the password.
+- **Recording a password the frame already has**: the frame's settings → **Network** → **Frame password**. Saving it only tells the server what the frame has; **Forget password** drops it again.
 - **Changing it from the dashboard**: under **Password on the frame**, **Set a password on the frame** / **Change password on the frame** signs in to the frame with the stored password, sets the new one (typed twice), and stores it; **Turn off password on the frame** removes it. If the frame doesn't accept the change, nothing changes on either side. Give the new password to the Home Assistant integration and the mobile app too.
 
-When a frame starts refusing the server's password — it was turned on or changed from the frame itself — the device row shows a **Password required** chip and the dashboard asks for the password. Enter it (or choose **Not now**) and syncing and pushing resume; until then, settings saved in the dashboard reach the frame only with its next image fetch.
+When a frame starts refusing the server's password — it was turned on or changed from the frame itself — the frame shows a **Password required** button and the dashboard asks for the password. Enter it (or choose **Not now**) and syncing and pushing resume; until then, settings saved in the dashboard reach the frame only with its next image fetch.
 
 ### Wake a sleeping frame over Bluetooth
 
 The server wakes a sleeping frame through its Bluetooth adapter before it
 pushes a photo to it (from the gallery or the Telegram bot) or settings you
-save. **Settings → Devices → Wake** wakes one by hand. The frame must be within range of the server. A
+save. **Wake** below a frame in the **Frames** tab wakes one by hand. The frame must be within range of the server. A
 Bloomin8 Canvas 13.3" Gen 2 needs no setup: add it, or sync it once while it
 is awake. With an external Newbit module, which must remain powered during
 deep sleep:
@@ -301,8 +299,8 @@ deep sleep:
 1. Enable Bluetooth wake on the frame and set its module, GPIO and Bluetooth
    address. Choose **XY-MBO26A** for an IO1 pulse or **XY-MBO6BA** for a
    connection on the LINK pin. Verify the wiring and signal polarity first.
-2. While the frame is awake, add it to the server or use **Edit Device → Sync
-   from Device**. Repeat after changing or disabling wake. The server caches
+2. While the frame is awake, add it to the server or use **Sync from Device** in
+   its settings. Repeat after changing or disabling wake. The server caches
    the address and wake method separately from the settings it sends to
    the frame. Changing the host clears both.
 3. Push a photo, or click **Wake** beside the frame. A successful **Wake**
@@ -358,7 +356,7 @@ retrying because the wake input may still be asserted.
 
 ### Time Zone
 
-The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving time stays right all year, and the rotation schedule runs in that zone. In **Edit Device** → **General**, pick the zone by name from the **Time zone** list (IANA names such as `Europe/Berlin`; the POSIX rule the frame will get is shown beneath), or click **Use this browser's time zone**. For a rule the list can't name, tick **Advanced: POSIX TZ rule** and type any rule the frame's `tzset()` accepts, e.g. `EST5EDT,M3.2.0,M11.1.0` (fixed offsets count hours west: `UTC-8` is UTC+8).
+The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving time stays right all year, and the rotation schedule runs in that zone. In the frame's settings → **General**, pick the zone by name from the **Time zone** list (IANA names such as `Europe/Berlin`; the POSIX rule the frame will get is shown beneath), or click **Use this browser's time zone**. For a rule the list can't name, tick **Advanced: POSIX TZ rule** and type any rule the frame's `tzset()` accepts, e.g. `EST5EDT,M3.2.0,M11.1.0` (fixed offsets count hours west: `UTC-8` is UTC+8).
 
 ## Other Frames and Displays
 
@@ -367,7 +365,7 @@ The server isn't tied to the ESP32 PhotoFrame firmware: any display that speaks 
 What such a frame (or bridge) implements:
 
 - **`GET /api/system-info`** on the frame, answering JSON with at least `width`, `height` and `display_type` (and `device_name`, `board_name`, `version` if it has them, and `image_accept`: the formats it takes for "Push to frame", in `Accept` form). The server reads it when the device is added, refreshed, or pushed to.
-- **Fetching images**: `GET /image` on the server with `Authorization: Bearer <token>` (the device's token from **Settings → Devices**). Optional request headers: `X-Display-Width`, `X-Display-Height` and `X-Display-Orientation` (`landscape`/`portrait`) to size the image, `X-Display-Type` to report the display type with each fetch, `X-Firmware-Version`, and `Accept` to pick the format: `image/png`, or `application/x-epdgz` for the frame's compressed panel format (the higher `q` wins, epdgz on a tie). Without either in `Accept`, the response is PNG unless the frame reports firmware later than 2.6.1. The response's `Content-Type` names the format sent; a `skip-dithering` display always gets PNG. `X-Thumbnail-URL` points at a JPEG preview. `X-Image-Id` (optional, 16 hex digits) names the library photo shown, the same each time that photo comes back; it is absent for generated pictures and URL sources. A frame that keeps copies of what it shows can use it to replace a repeat instead of saving another.
+- **Fetching images**: `GET /image` on the server with `Authorization: Bearer <token>` (the device's token from **Settings → Security**). Optional request headers: `X-Display-Width`, `X-Display-Height` and `X-Display-Orientation` (`landscape`/`portrait`) to size the image, `X-Display-Type` to report the display type with each fetch, `X-Firmware-Version`, and `Accept` to pick the format: `image/png`, or `application/x-epdgz` for the frame's compressed panel format (the higher `q` wins, epdgz on a tie). Without either in `Accept`, the response is PNG unless the frame reports firmware later than 2.6.1. The response's `Content-Type` names the format sent; a `skip-dithering` display always gets PNG. `X-Thumbnail-URL` points at a JPEG preview. `X-Image-Id` (optional, 16 hex digits) names the library photo shown, the same each time that photo comes back; it is absent for generated pictures and URL sources. A frame that keeps copies of what it shows can use it to replace a repeat instead of saving another.
 - **"Push to frame"** (optional): the server POSTs a multipart upload to `/api/display-image` on the frame, with the image in the `image` field and a JPEG thumbnail.
 
 `display_type` picks what the server sends:
@@ -383,7 +381,7 @@ What such a frame (or bridge) implements:
 
 ### Image Endpoints
 
-- **`GET /image`**: The endpoint frames use. The device is identified by its bearer token and served its **server-assigned source** (cropped and dithered for its panel). Configure the source under **Settings → Devices**; a device with no source assigned gets an error.
+- **`GET /image`**: The endpoint frames use. The device is identified by its bearer token and served its **server-assigned source** (cropped and dithered for its panel). Configure the source in the frame's settings (**Frames** tab); a device with no source assigned gets an error.
 - **`GET /image/<source>`**: A legacy URL form still routed for older firmware — the `<source>` is **ignored**. A device is only ever served the source assigned to it in the server, never one it isn't assigned.
 
 ### Authentication

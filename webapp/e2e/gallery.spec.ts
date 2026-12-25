@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { confirm, dialog, expect, snackbar, test } from './support/fixtures';
+import {
+  confirm,
+  dialog,
+  expect,
+  openSource,
+  snackbar,
+  test,
+} from './support/fixtures';
 import { FIXTURES_DIR } from './support/paths';
 
 const PHOTOS = [
@@ -14,6 +21,8 @@ const albumItem = (page: Page, name: string) =>
   albumList(page).locator('.v-list-item').filter({ hasText: name });
 const chip = (page: Page, name: string | RegExp) =>
   page.locator('.v-chip').filter({ hasText: name });
+
+test.beforeEach(({ app }) => openSource(app, 'Gallery'));
 
 async function createAlbum(page: Page, name: string) {
   await page.getByLabel('New album').fill(name);

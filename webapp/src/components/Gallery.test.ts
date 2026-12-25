@@ -324,7 +324,7 @@ describe('Gallery', () => {
   it('says when there is no device to push to', async () => {
     await mountGallery(galleryRoutes({ 'GET devices': { data: [] } }));
     await click(card(0));
-    expect(bodyText()).toContain('No devices found.');
+    expect(bodyText()).toContain('No frames yet.');
     expect(findButton('Push').disabled).toBe(true);
   });
 });

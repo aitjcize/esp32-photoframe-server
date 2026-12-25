@@ -101,6 +101,8 @@ export interface Device {
   auth_required?: boolean;
   auth_failed_at?: string | null;
   battery_reported_at?: string;
+  // When the picture at devices/:id/picture was sent; absent without one
+  picture_at?: string;
   firmware_version?: string;
   show_calendar?: boolean;
   calendar_id?: string;

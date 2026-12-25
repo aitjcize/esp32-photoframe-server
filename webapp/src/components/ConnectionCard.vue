@@ -697,7 +697,7 @@ const saveSelection = async () => {
     const inUse = inUseMessage(
       e,
       'An album you unticked',
-      "Change those frames' album selection under Settings → Devices first, then untick it again."
+      "Change those frames' album selection under Frames first, then untick it again."
     );
     if (inUse) {
       if (props.inform) await props.inform(inUse, 'Album in use');

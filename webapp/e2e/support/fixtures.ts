@@ -15,7 +15,7 @@ import {
 type Fixtures = {
   // A fresh backend with the admin account registered.
   server: Backend;
-  // A page signed in to `server`, on the dashboard.
+  // A page signed in to `server`, on its Frames tab.
   app: Page;
   // Starts a fake frame, closed when the test ends.
   frame: (opts?: FrameOptions) => Promise<FakeFrame>;
@@ -61,9 +61,7 @@ export const test = base.extend<Fixtures>({
       }
     }, server.token);
     await page.goto(server.url + '/');
-    await expect(
-      page.getByRole('button', { name: 'Add Device' })
-    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add frame' })).toBeVisible();
     await use(page);
   },
 
@@ -129,14 +127,40 @@ export async function confirm(
   await dialog(page).getByRole('button', { name: answer, exact: true }).click();
 }
 
-// Picks the photo source shown at the top of the dashboard.
-export async function pickSource(page: Page, title: string | RegExp) {
-  await choose(page, page.locator('.source-picker input').first(), title);
+// Opens one of the page's own tabs, or one of the settings' below it.
+export async function openTab(
+  page: Page,
+  name: 'Frames' | 'Photos' | 'Settings',
+  settings?: 'General' | 'Calendar' | 'URL Proxy' | 'Security'
+) {
+  for (const tab of [name, settings]) {
+    if (tab) await page.getByRole('tab', { name: tab, exact: true }).click();
+  }
 }
 
-// Adds a frame through the dashboard and waits for its edit dialog.
+// The Photos tab with all sources, as boxes.
+export async function allSources(page: Page) {
+  await openTab(page, 'Photos');
+  // One of them is still open from an earlier visit
+  if (/#photos\/./.test(page.url())) {
+    await page.getByRole('button', { name: 'All sources' }).click();
+  }
+  await expect(sourceBox(page, 'Gallery')).toBeVisible();
+}
+export const sourceBox = (page: Page, name: string | RegExp) =>
+  page.locator('.box').filter({ hasText: name });
+
+export async function openSource(page: Page, name: string | RegExp) {
+  await allSources(page);
+  await sourceBox(page, name).click();
+}
+// The mark of the open source among the others.
+export const openedSource = (page: Page) =>
+  page.locator('.v-chip[aria-current="true"]');
+
+// Adds a frame from the Frames tab and waits for its edit dialog.
 export async function addFrame(page: Page, host: string, password?: string) {
-  await page.getByRole('button', { name: 'Add Device' }).click();
+  await page.getByRole('button', { name: 'Add frame' }).click();
   const d = dialog(page);
   // Wait for the host field's autofocus, which would otherwise pull later
   // typing (the password) into it.
@@ -149,6 +173,6 @@ export async function addFrame(page: Page, host: string, password?: string) {
   await d.getByRole('button', { name: 'Add', exact: true }).click();
 }
 
-// The device list row of a frame.
-export const deviceRow = (page: Page, name: string) =>
-  page.locator('tbody tr').filter({ hasText: name });
+// The tile of a frame.
+export const frameTile = (page: Page, name: string) =>
+  page.locator('.frame-tile').filter({ hasText: name });

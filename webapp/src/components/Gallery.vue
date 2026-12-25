@@ -67,6 +67,7 @@
           >
             Add Photos via Google
           </v-btn>
+          <slot name="actions"></slot>
         </div>
       </div>
 
@@ -271,7 +272,7 @@
               <v-progress-circular indeterminate></v-progress-circular>
             </div>
             <div v-else-if="devices.length === 0">
-              No devices found. Please add a device in Settings.
+              No frames yet. Add one in the Frames tab.
             </div>
             <div v-else>
               <v-radio-group v-model="pushDialog.selectedDevice" hide-details>

@@ -1,12 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { h } from 'vue';
 import AlbumPicker from './AlbumPicker.vue';
-import SourcePicker from './SourcePicker.vue';
-import { useConnectionsStore } from '../stores/connections';
 import {
   bodyText,
   click,
-  freshPinia,
   inputByLabel,
   mountWithVuetify,
   typeInto,
@@ -102,90 +99,5 @@ describe('AlbumPicker', () => {
       { prepend: () => h('div', { class: 'extra' }, 'Favorites') }
     );
     expect(document.querySelector('.extra')?.textContent).toBe('Favorites');
-  });
-});
-
-describe('SourcePicker', () => {
-  const conn = (
-    id: number,
-    source: string,
-    name: string,
-    connected = true
-  ) => ({
-    id,
-    source,
-    name,
-    connected,
-    enabled: true,
-    config: source === 'immich' ? { url: 'http://immich' } : {},
-    created_at: '',
-  });
-  const items = () =>
-    (wrapper.findComponent({ name: 'VSelect' }).props('items') as any[]).map(
-      (i) => i.type || i.value
-    );
-
-  it('lists the built-ins and a hint until a connection exists', () => {
-    const pinia = freshPinia();
-    useConnectionsStore().loaded = true;
-    wrapper = mountWithVuetify(SourcePicker, {
-      pinia,
-      props: { modelValue: 'gallery' },
-    });
-    expect(items()).toEqual([
-      'subheader',
-      'gallery',
-      'url',
-      'ai_generation',
-      'divider',
-      'subheader',
-      'none',
-    ]);
-  });
-
-  it('groups the connections by provider, flagging the disconnected ones', () => {
-    const pinia = freshPinia();
-    const store = useConnectionsStore();
-    store.loaded = true;
-    store.connections = [
-      conn(1, 'immich', 'Home'),
-      conn(2, 'pexels', 'Stock', false),
-      conn(3, 'google_calendar', 'Cal'),
-    ];
-    wrapper = mountWithVuetify(SourcePicker, {
-      pinia,
-      props: { modelValue: 'conn:1' },
-    });
-    const all = wrapper
-      .findComponent({ name: 'VSelect' })
-      .props('items') as any[];
-    expect(items()).toEqual([
-      'subheader',
-      'gallery',
-      'url',
-      'ai_generation',
-      'divider',
-      'subheader',
-      'conn:1',
-      'divider',
-      'subheader',
-      'conn:2',
-    ]);
-    expect(all.find((i) => i.value === 'conn:1')).toMatchObject({
-      subtitle: 'http://immich',
-      group: 'Immich',
-      notConnected: false,
-    });
-    expect(all.find((i) => i.value === 'conn:2').notConnected).toBe(true);
-    // The selected connection shows with its provider.
-    expect(bodyText()).toContain('Home');
-  });
-
-  it('asks to add a source from the + button', async () => {
-    wrapper = mountWithVuetify(SourcePicker, {
-      props: { modelValue: 'gallery' },
-    });
-    await click(document.querySelector('button[title="Add a photo source"]')!);
-    expect(wrapper.emitted('add')).toHaveLength(1);
   });
 });

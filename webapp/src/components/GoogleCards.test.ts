@@ -208,7 +208,7 @@ describe('CalendarConnectionCard', () => {
     await flushPromises();
     await click(document.querySelector('button[title="Remove this account"]')!);
     expect(inform).toHaveBeenCalledWith(
-      'The account "Family Google" is used by the frame Hall. Pick another account for their calendar in the device dialog first, then try again.',
+      `The account "Family Google" is used by the frame Hall. Pick another account for their calendar in the frame's settings first, then try again.`,
       'Account in use'
     );
   });

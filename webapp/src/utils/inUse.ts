@@ -6,7 +6,7 @@
 export const inUseMessage = (
   e: any,
   what: string,
-  hint = 'Change their Image Source under Settings → Devices first, then try again.'
+  hint = 'Change their Image Source under Frames first, then try again.'
 ): string | null => {
   const data = e?.response?.data;
   if (e?.response?.status !== 409 || data?.code !== 'in_use') return null;

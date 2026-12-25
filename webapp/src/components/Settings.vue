@@ -1,318 +1,1972 @@
 <template>
   <div class="pa-1 pa-sm-4">
-    <!-- Sources Card: one source at a time, picked from the dropdown. Photos
-         on top, that source's settings (a connection's card, the gallery's
-         Telegram bot, the URL list, the AI keys) below. -->
-    <v-card class="mb-6">
-      <v-card-text>
-        <SourcePicker
+    <!-- Icons above the names on phones, where all three have to fit -->
+    <v-tabs
+      v-model="activeMainTab"
+      color="primary"
+      grow
+      :stacked="phone"
+      class="mb-6"
+    >
+      <v-tab value="frames" prepend-icon="mdi-image-frame">Frames</v-tab>
+      <v-tab value="photos" prepend-icon="mdi-image-multiple">Photos</v-tab>
+      <v-tab value="settings" prepend-icon="mdi-cog">Settings</v-tab>
+    </v-tabs>
+
+    <v-window v-model="activeMainTab" :touch="false">
+      <v-window-item
+        value="frames"
+        :transition="false"
+        :reverse-transition="false"
+      >
+        <FramesTab
+          :devices="availableDevices"
+          :loaded="devicesLoaded"
+          :failed="devicesFailed"
+          :waking-device="wakingDevice"
+          @add="openAddDeviceDialog"
+          @retry="loadDevices"
+          @edit="editDevice"
+          @wake="wake"
+          @password="promptFramePassword"
+          @remove="(device) => removeDevice(device.id)"
+        />
+      </v-window-item>
+
+      <v-window-item
+        value="photos"
+        :transition="false"
+        :reverse-transition="false"
+      >
+        <PhotosTab
           v-model="sourceKey"
-          class="mb-4"
+          :active="activeMainTab === 'photos'"
           @add="showAddConnection = true"
-        ></SourcePicker>
-
-        <v-alert
-          v-if="
-            connectionsStore.loaded && connectionsStore.connections.length === 0
-          "
-          type="info"
-          variant="tonal"
-          density="compact"
-          class="mb-4"
         >
-          No photo sources connected yet. Click <b>+</b> to add an Immich or
-          Nextcloud Memories server, a Synology Photos or Google account, or an
-          Unsplash or Pexels key.
-        </v-alert>
-
-        <!-- A connection: its photos first, its card (credentials, albums or
-             topics, sync) below, as the per-source tabs had it. -->
-        <template v-if="activeConnection">
-          <Gallery />
-          <v-divider class="my-6"></v-divider>
-          <component
-            :is="cardComponentFor(activeConnection.source)"
-            :key="activeConnection.id"
-            ref="activeCard"
-            v-bind="activeCardProps"
-            :connection="activeConnection"
-            :confirm="confirmPrompt"
-            :inform="informPrompt"
-            :show-message="showMessage"
-            @synced="onConnectionSynced"
-            @deleted="loadDevices"
-          ></component>
-        </template>
-
-        <template v-else>
-          <div v-if="sourceHasGallery">
-            <Gallery />
-            <v-divider class="my-6"></v-divider>
-          </div>
-          <v-window v-model="sourceKey" :touch="false">
-            <!-- URL Proxy -->
-            <v-window-item value="url">
-              <UrlSources
-                :devices="availableDevices"
-                :confirm="confirmPrompt"
-              />
-            </v-window-item>
-
-            <!-- Gallery -->
-            <v-window-item value="gallery">
-              <v-card-text class="px-0">
-                <h3 class="text-subtitle-1 font-weight-bold mb-1">Albums</h3>
-                <div class="text-caption text-grey mb-3">
-                  Folders inside the gallery. Select an album above to upload
-                  into it, and pick albums per frame in the device dialog.
-                  Photos in no album still belong to the whole gallery.
-                </div>
-
-                <v-list
-                  v-if="galleryStore.albums.length > 0"
-                  density="compact"
-                  class="border rounded mb-3 py-0"
-                >
-                  <v-list-item
-                    v-for="album in galleryStore.albums"
-                    :key="album.id"
-                  >
-                    <template #prepend>
-                      <v-icon icon="mdi-folder-outline"></v-icon>
-                    </template>
-                    <v-list-item-title v-if="renamingAlbumId !== album.id">
-                      {{ album.name }}
-                    </v-list-item-title>
-                    <v-text-field
-                      v-else
-                      v-model="renamingAlbumName"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      autofocus
-                      class="my-1"
-                      style="max-width: 320px"
-                      @keyup.enter="saveAlbumName(album)"
-                      @keyup.esc="renamingAlbumId = null"
-                      @blur="saveAlbumName(album)"
-                    ></v-text-field>
-                    <v-list-item-subtitle>
-                      {{ album.asset_count }} photo{{
-                        album.asset_count === 1 ? '' : 's'
+          <!-- Its photos first, what it is set up with (credentials, albums
+               or topics, sync) below -->
+          <v-card>
+            <v-card-text>
+              <template v-if="activeConnection || sourceKey === 'gallery'">
+                <Gallery>
+                  <template #actions>
+                    <v-btn
+                      variant="tonal"
+                      height="40"
+                      prepend-icon="mdi-tune"
+                      @click="showSourceSettings"
+                    >
+                      {{
+                        activeConnection
+                          ? 'Source settings'
+                          : 'Albums and Telegram'
                       }}
-                    </v-list-item-subtitle>
-                    <template #append>
-                      <v-btn
-                        icon="mdi-pencil"
-                        size="x-small"
-                        variant="text"
-                        title="Rename"
-                        @click="startRenameAlbum(album)"
-                      ></v-btn>
-                      <v-menu>
-                        <template #activator="{ props: menu }">
-                          <v-btn
-                            v-bind="menu"
-                            icon="mdi-delete-outline"
-                            size="small"
-                            variant="text"
-                            color="error"
-                            title="Delete album"
-                          ></v-btn>
-                        </template>
-                        <v-list density="compact">
-                          <v-list-item
-                            title="Delete album, keep its photos"
-                            subtitle="The photos stay in the gallery, unfiled"
-                            @click="deleteGalleryAlbum(album, false)"
-                          ></v-list-item>
-                          <v-list-item
-                            title="Delete album and its photos"
-                            base-color="error"
-                            @click="deleteGalleryAlbum(album, true)"
-                          ></v-list-item>
-                        </v-list>
-                      </v-menu>
-                    </template>
-                  </v-list-item>
-                </v-list>
+                    </v-btn>
+                  </template>
+                </Gallery>
+                <v-divider ref="sourceSettings" class="my-6"></v-divider>
+              </template>
+              <component
+                v-if="activeConnection"
+                :is="cardComponentFor(activeConnection.source)"
+                :key="activeConnection.id"
+                ref="activeCard"
+                v-bind="activeCardProps"
+                :connection="activeConnection"
+                :confirm="confirmPrompt"
+                :inform="informPrompt"
+                :show-message="showMessage"
+                @synced="onConnectionSynced"
+                @deleted="loadDevices"
+              ></component>
 
-                <div class="d-flex align-center ga-2 mb-6">
+              <div
+                v-else-if="activeConnectionId !== null"
+                class="d-flex justify-center pa-10"
+              >
+                <v-progress-circular
+                  indeterminate
+                  color="primary"
+                ></v-progress-circular>
+              </div>
+              <template v-else-if="sourceKey === 'gallery'">
+                <v-card-text class="px-0 pb-0">
+                  <h3 class="text-subtitle-1 font-weight-bold mb-1">Albums</h3>
+                  <div class="text-caption text-grey mb-3">
+                    Folders inside the gallery. Select an album above to upload
+                    into it, and pick albums per frame in its settings. Photos
+                    in no album still belong to the whole gallery.
+                  </div>
+
+                  <v-list
+                    v-if="galleryStore.albums.length > 0"
+                    density="compact"
+                    class="border rounded mb-3 py-0"
+                  >
+                    <v-list-item
+                      v-for="album in galleryStore.albums"
+                      :key="album.id"
+                    >
+                      <template #prepend>
+                        <v-icon icon="mdi-folder-outline"></v-icon>
+                      </template>
+                      <v-list-item-title v-if="renamingAlbumId !== album.id">
+                        {{ album.name }}
+                      </v-list-item-title>
+                      <v-text-field
+                        v-else
+                        v-model="renamingAlbumName"
+                        density="compact"
+                        variant="outlined"
+                        hide-details
+                        autofocus
+                        class="my-1"
+                        style="max-width: 320px"
+                        @keyup.enter="saveAlbumName(album)"
+                        @keyup.esc="renamingAlbumId = null"
+                        @blur="saveAlbumName(album)"
+                      ></v-text-field>
+                      <v-list-item-subtitle>
+                        {{ album.asset_count }} photo{{
+                          album.asset_count === 1 ? '' : 's'
+                        }}
+                      </v-list-item-subtitle>
+                      <template #append>
+                        <v-btn
+                          icon="mdi-pencil"
+                          size="x-small"
+                          variant="text"
+                          title="Rename"
+                          @click="startRenameAlbum(album)"
+                        ></v-btn>
+                        <v-menu>
+                          <template #activator="{ props: menu }">
+                            <v-btn
+                              v-bind="menu"
+                              icon="mdi-delete-outline"
+                              size="small"
+                              variant="text"
+                              color="error"
+                              title="Delete album"
+                            ></v-btn>
+                          </template>
+                          <v-list density="compact">
+                            <v-list-item
+                              title="Delete album, keep its photos"
+                              subtitle="The photos stay in the gallery, unfiled"
+                              @click="deleteGalleryAlbum(album, false)"
+                            ></v-list-item>
+                            <v-list-item
+                              title="Delete album and its photos"
+                              base-color="error"
+                              @click="deleteGalleryAlbum(album, true)"
+                            ></v-list-item>
+                          </v-list>
+                        </v-menu>
+                      </template>
+                    </v-list-item>
+                  </v-list>
+
+                  <div class="d-flex align-center ga-2 mb-6">
+                    <v-text-field
+                      v-model="newAlbumName"
+                      label="New album"
+                      placeholder="e.g. Family, Art"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      style="max-width: 320px"
+                      @keyup.enter="createGalleryAlbum"
+                    ></v-text-field>
+                    <v-btn
+                      color="primary"
+                      variant="tonal"
+                      prepend-icon="mdi-plus"
+                      :disabled="!newAlbumName.trim()"
+                      :loading="creatingAlbum"
+                      @click="createGalleryAlbum"
+                      >Add</v-btn
+                    >
+                  </div>
+
+                  <v-divider class="mb-6"></v-divider>
+
+                  <h3 class="text-subtitle-1 font-weight-bold mb-1">
+                    Telegram Bot (Upload)
+                  </h3>
+                  <div class="text-caption text-grey mb-3">
+                    Optional. Configure a Telegram bot to upload photos into the
+                    gallery from your phone.
+                  </div>
+
+                  <div v-if="store.settings.has_telegram_bot_token">
+                    <v-alert
+                      type="success"
+                      variant="tonal"
+                      class="mb-4"
+                      density="compact"
+                      icon="mdi-check-circle"
+                    >
+                      Telegram Bot Configured
+                    </v-alert>
+
+                    <v-text-field
+                      v-model="telegramAllowedChats"
+                      label="Allowed chats"
+                      variant="outlined"
+                      density="compact"
+                      placeholder="e.g. 123456789, -1001234567890"
+                      hint="Chat IDs whose photos the bot accepts; any other chat is refused. While empty, the first chat to write to the bot claims it. Send /start to the bot to see a chat's ID."
+                      persistent-hint
+                      class="mb-2"
+                      @change="saveTelegramAllowedChats"
+                    ></v-text-field>
+
+                    <v-divider class="my-4"></v-divider>
+
+                    <h3 class="text-subtitle-1 font-weight-bold mb-2">
+                      Push to Device
+                    </h3>
+                    <div class="text-caption text-grey mb-2">
+                      When enabled, photos uploaded via the Telegram bot are
+                      also pushed to the selected devices immediately. They are
+                      added to the gallery either way.
+                    </div>
+
+                    <v-select
+                      v-if="galleryStore.albums.length > 0"
+                      v-model="form.telegram_album_id"
+                      :items="telegramAlbumOptions"
+                      item-title="name"
+                      item-value="id"
+                      label="Upload to album"
+                      variant="outlined"
+                      density="compact"
+                      hint="Photos sent to the bot are filed under this album"
+                      persistent-hint
+                      class="mb-4"
+                      @update:model-value="saveSettingsInternal()"
+                    ></v-select>
+
+                    <v-checkbox
+                      v-model="form.telegram_push_enabled"
+                      label="Enable Push to Device"
+                      color="primary"
+                      hide-details
+                      density="compact"
+                      @update:model-value="saveSettingsInternal()"
+                    ></v-checkbox>
+
+                    <v-expand-transition>
+                      <div v-if="form.telegram_push_enabled" class="mt-2">
+                        <v-select
+                          v-model="form.telegram_target_device_id"
+                          :items="availableDevices"
+                          item-title="name"
+                          item-value="id"
+                          label="Target Devices"
+                          variant="outlined"
+                          density="compact"
+                          hint="Select the devices to display photos on"
+                          persistent-hint
+                          multiple
+                          chips
+                          closable-chips
+                          @update:model-value="saveSettingsInternal()"
+                        ></v-select>
+                      </div>
+                    </v-expand-transition>
+
+                    <div class="d-flex flex-wrap ga-2 mt-4">
+                      <v-btn
+                        color="warning"
+                        :loading="deletingAllPhotos"
+                        @click="deleteAllPhotosForSource('gallery')"
+                        >Clear All Photos</v-btn
+                      >
+                      <v-btn
+                        color="error"
+                        variant="text"
+                        @click="disconnectTelegram"
+                        >Disconnect</v-btn
+                      >
+                    </div>
+                  </div>
+
+                  <div v-else>
+                    <v-text-field
+                      v-model="form.telegram_bot_token"
+                      label="Telegram Bot Token"
+                      placeholder="Enter Bot Token"
+                      variant="outlined"
+                      density="compact"
+                      hint="Send photos to your bot to add them to the gallery."
+                      persistent-hint
+                    ></v-text-field>
+
+                    <v-btn color="primary" class="mt-4" @click="save"
+                      >Save Token</v-btn
+                    >
+                  </div>
+                </v-card-text>
+              </template>
+            </v-card-text>
+          </v-card>
+        </PhotosTab>
+      </v-window-item>
+
+      <v-window-item
+        value="settings"
+        :transition="false"
+        :reverse-transition="false"
+      >
+        <v-card>
+          <div
+            v-if="store.loading"
+            class="d-flex justify-center align-center pa-10"
+          >
+            <v-progress-circular
+              indeterminate
+              color="primary"
+            ></v-progress-circular>
+          </div>
+
+          <div v-else>
+            <v-tabs v-model="settingsTab" color="primary" show-arrows>
+              <v-tab value="general">General</v-tab>
+              <v-tab value="calendar">Calendar</v-tab>
+              <v-tab value="urls">URL Proxy</v-tab>
+              <v-tab value="security">Security</v-tab>
+            </v-tabs>
+
+            <v-window v-model="settingsTab" :touch="false">
+              <v-window-item
+                value="general"
+                :transition="false"
+                :reverse-transition="false"
+              >
+                <v-card-text>
+                  <h3 class="text-h6 mb-3">Server</h3>
                   <v-text-field
-                    v-model="newAlbumName"
-                    label="New album"
-                    placeholder="e.g. Family, Art"
+                    v-model="form.device_image_base_url"
+                    label="Server URL for devices"
+                    :placeholder="derivedServerBase"
+                    persistent-placeholder
+                    hint="Base address your photo frames use to reach this server. Leave empty to derive it from your browser's address. Set this for Tailscale, reverse proxies, or custom domains."
+                    persistent-hint
                     variant="outlined"
                     density="compact"
-                    hide-details
-                    style="max-width: 320px"
-                    @keyup.enter="createGalleryAlbum"
+                    clearable
+                    @update:model-value="saveSettingsInternal()"
                   ></v-text-field>
+
+                  <v-divider class="my-6"></v-divider>
+
+                  <h3 class="text-h6 mb-3">Google</h3>
+                  <v-alert
+                    type="info"
+                    variant="tonal"
+                    class="mb-4"
+                    density="compact"
+                  >
+                    <div class="text-body-2">
+                      One OAuth client serves every Google Photos and Google
+                      Calendar account. Create a project in
+                      <a
+                        href="https://console.cloud.google.com/"
+                        target="_blank"
+                        >Google Cloud Console</a
+                      >
+                      and add the redirect URI:
+                      <br />
+                      <code
+                        >http://[YOUR_SERVER_IP]:8080/api/auth/google/callback</code
+                      >
+                    </div>
+                  </v-alert>
+
+                  <v-text-field
+                    v-model="form.google_client_id"
+                    label="Client ID"
+                    variant="outlined"
+                    density="compact"
+                    class="mb-2"
+                  ></v-text-field>
+
+                  <v-text-field
+                    v-model="form.google_client_secret"
+                    label="Client Secret"
+                    type="password"
+                    variant="outlined"
+                    density="compact"
+                    :placeholder="secretPlaceholder('google_client_secret')"
+                    :persistent-placeholder="hasSecret('google_client_secret')"
+                    :append-inner-icon="
+                      hasSecret('google_client_secret')
+                        ? 'mdi-delete-outline'
+                        : undefined
+                    "
+                    @click:append-inner="removeSecret('google_client_secret')"
+                    class="mb-4"
+                  ></v-text-field>
+
+                  <v-btn color="grey-darken-1" @click="save" class="mb-2"
+                    >Save Credentials</v-btn
+                  >
+
+                  <v-divider class="my-6"></v-divider>
+
+                  <h3 class="text-h6 mb-3">Home Assistant</h3>
+                  <p class="text-body-2 mb-4">
+                    <template v-if="store.settings.home_assistant_app">
+                      Sleeping frames are woken through Home Assistant's
+                      Bluetooth adapters and proxies, or this server's own
+                      adapter if none reaches the frame. This needs the ESP32
+                      PhotoFrame integration in Home Assistant.
+                    </template>
+                    <template v-else>
+                      Optional. Wakes sleeping frames through Home Assistant's
+                      Bluetooth adapters and proxies, for frames out of reach of
+                      this server's own adapter. This needs the ESP32 PhotoFrame
+                      integration in Home Assistant and a long-lived access
+                      token, created under your profile there, in the Security
+                      tab.
+                    </template>
+                  </p>
+
+                  <template v-if="!store.settings.home_assistant_app">
+                    <v-text-field
+                      v-model="homeAssistant.url"
+                      label="Home Assistant address"
+                      placeholder="http://homeassistant.local:8123"
+                      variant="outlined"
+                      density="compact"
+                      class="mb-2"
+                    ></v-text-field>
+
+                    <v-text-field
+                      v-model="homeAssistant.token"
+                      label="Access token"
+                      type="password"
+                      autocomplete="off"
+                      variant="outlined"
+                      density="compact"
+                      :placeholder="secretPlaceholder('home_assistant_token')"
+                      :persistent-placeholder="
+                        hasSecret('home_assistant_token')
+                      "
+                      :append-inner-icon="
+                        hasSecret('home_assistant_token')
+                          ? 'mdi-delete-outline'
+                          : undefined
+                      "
+                      @click:append-inner="removeSecret('home_assistant_token')"
+                      class="mb-4"
+                    ></v-text-field>
+                  </template>
+
+                  <v-btn
+                    color="grey-darken-1"
+                    class="mb-2"
+                    :loading="homeAssistant.busy"
+                    @click="saveHomeAssistant"
+                    >{{
+                      store.settings.home_assistant_app
+                        ? 'Check connection'
+                        : 'Save and check'
+                    }}</v-btn
+                  >
+
+                  <v-divider class="my-6"></v-divider>
+
+                  <h3 class="text-h6 mb-3">AI generation</h3>
+                  <p class="text-body-2 mb-4">
+                    Optional. With a key, frames can show pictures made by
+                    OpenAI or Google Gemini. What to make is set per frame (<b
+                      >Frames</b
+                    >
+                    → edit → <b>AI Generation</b>).
+                  </p>
+
+                  <v-text-field
+                    v-model="form.openai_api_key"
+                    label="OpenAI API Key"
+                    type="password"
+                    variant="outlined"
+                    density="compact"
+                    class="mb-1"
+                    hint="sk-..."
+                    persistent-hint
+                    :placeholder="secretPlaceholder('openai_api_key')"
+                    :persistent-placeholder="hasSecret('openai_api_key')"
+                    :append-inner-icon="
+                      hasSecret('openai_api_key')
+                        ? 'mdi-delete-outline'
+                        : undefined
+                    "
+                    @click:append-inner="removeSecret('openai_api_key')"
+                  ></v-text-field>
+                  <div class="text-caption text-grey ml-2 mb-4">
+                    Get your API key at
+                    <a
+                      href="https://platform.openai.com/api-keys"
+                      target="_blank"
+                      class="text-primary text-decoration-none"
+                      >platform.openai.com</a
+                    >
+                  </div>
+
+                  <v-text-field
+                    v-model="form.google_api_key"
+                    label="Google Gemini API Key"
+                    type="password"
+                    variant="outlined"
+                    density="compact"
+                    class="mb-1"
+                    persistent-hint
+                    :placeholder="secretPlaceholder('google_api_key')"
+                    :persistent-placeholder="hasSecret('google_api_key')"
+                    :append-inner-icon="
+                      hasSecret('google_api_key')
+                        ? 'mdi-delete-outline'
+                        : undefined
+                    "
+                    @click:append-inner="removeSecret('google_api_key')"
+                  ></v-text-field>
+                  <div class="text-caption text-grey ml-2 mb-4">
+                    Get your API key at
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      class="text-primary text-decoration-none"
+                      >aistudio.google.com</a
+                    >
+                  </div>
+
+                  <v-btn color="primary" @click="save">Save API Keys</v-btn>
+                </v-card-text>
+              </v-window-item>
+              <!-- The Google accounts whose calendars frames can show -->
+              <v-window-item
+                value="calendar"
+                :transition="false"
+                :reverse-transition="false"
+              >
+                <v-card-text>
+                  <div class="text-caption text-grey mb-4">
+                    Sign in with the Google accounts whose calendars your frames
+                    should show. Each frame picks an account and one of its
+                    calendars in its settings (<b>Frames</b> → edit →
+                    <b>Show Google Calendar Events</b>).
+                  </div>
+
+                  <v-alert
+                    v-if="!googleClientReady"
+                    type="warning"
+                    variant="tonal"
+                    density="compact"
+                    class="mb-4"
+                  >
+                    Enter the Google API client ID and secret under
+                    <b>General → Google</b> first.
+                    <template #append>
+                      <v-btn
+                        size="small"
+                        variant="text"
+                        @click="settingsTab = 'general'"
+                        >Open</v-btn
+                      >
+                    </template>
+                  </v-alert>
+
+                  <v-alert
+                    v-else-if="
+                      connectionsStore.loaded &&
+                      calendarConnections.length === 0
+                    "
+                    type="info"
+                    variant="tonal"
+                    density="compact"
+                    class="mb-4"
+                  >
+                    No Google account connected for calendars yet.
+                  </v-alert>
+
+                  <CalendarConnectionCard
+                    v-for="c in calendarConnections"
+                    :key="c.id"
+                    :connection="c"
+                    :confirm="confirmPrompt"
+                    :inform="informPrompt"
+                    :show-message="showMessage"
+                    :before-connect="saveSettingsInternal"
+                    :focus="c.id === focusConnectionId"
+                    @deleted="loadDevices"
+                  ></CalendarConnectionCard>
+
                   <v-btn
                     color="primary"
                     variant="tonal"
                     prepend-icon="mdi-plus"
-                    :disabled="!newAlbumName.trim()"
-                    :loading="creatingAlbum"
-                    @click="createGalleryAlbum"
-                    >Add</v-btn
+                    :disabled="!googleClientReady"
+                    @click="showAddCalendar = true"
                   >
-                </div>
+                    {{
+                      calendarConnections.length
+                        ? 'Add another Google account'
+                        : 'Add Google account'
+                    }}
+                  </v-btn>
+                </v-card-text>
+              </v-window-item>
+              <v-window-item
+                value="urls"
+                :transition="false"
+                :reverse-transition="false"
+              >
+                <v-card-text>
+                  <UrlSources
+                    :devices="availableDevices"
+                    :confirm="confirmPrompt"
+                  />
+                </v-card-text>
+              </v-window-item>
+              <v-window-item
+                value="security"
+                :transition="false"
+                :reverse-transition="false"
+              >
+                <v-card-text>
+                  <SecurityTab :devices="availableDevices" />
+                </v-card-text>
+              </v-window-item>
+            </v-window>
+          </div>
+        </v-card>
+      </v-window-item>
+    </v-window>
 
-                <v-divider class="mb-6"></v-divider>
+    <AddConnectionDialog
+      v-model="showAddConnection"
+      :google-ready="googleClientReady"
+      :before-google-connect="saveSettingsInternal"
+      @created="onConnectionCreated"
+      @open-system="openGoogleSettings"
+    ></AddConnectionDialog>
+    <AddConnectionDialog
+      v-model="showAddCalendar"
+      :sources="[CALENDAR_SOURCE]"
+      :google-ready="googleClientReady"
+      :before-google-connect="saveSettingsInternal"
+      @open-system="openGoogleSettings"
+    ></AddConnectionDialog>
 
-                <h3 class="text-subtitle-1 font-weight-bold mb-1">
-                  Telegram Bot (Upload)
-                </h3>
-                <div class="text-caption text-grey mb-3">
-                  Optional. Configure a Telegram bot to upload photos into the
-                  gallery from your phone.
-                </div>
+    <!-- Edit frame dialog (tabbed like the frame's own page) -->
+    <v-dialog
+      v-model="showEditDeviceDialog"
+      max-width="1100px"
+      :height="isAddingDevice || smAndDown ? undefined : 'min(80vh, 540px)'"
+      :fullscreen="smAndDown"
+      scrollable
+    >
+      <v-card>
+        <v-card-title>{{
+          isAddingDevice ? 'Add frame' : editingDevice.name || 'Edit frame'
+        }}</v-card-title>
+        <v-tabs
+          v-if="!isAddingDevice"
+          v-model="deviceDialogTab"
+          density="compact"
+          show-arrows
+          class="flex-shrink-0"
+        >
+          <v-tab value="general">General</v-tab>
+          <v-tab value="network">Network</v-tab>
+          <v-tab value="autoRotate">Auto Rotate</v-tab>
+          <v-tab value="power">Power</v-tab>
+          <v-tab value="processing">Processing</v-tab>
+          <v-tab value="ai">AI Generation</v-tab>
+          <v-tab v-if="!isGrayscale && !dithersOnDevice" value="palette"
+            >Palette</v-tab
+          >
+          <v-tab v-if="isGrayscale" value="grayscale">Grayscale</v-tab>
+        </v-tabs>
+        <v-card-text>
+          <v-alert
+            v-if="!isAddingDevice && deviceConfigState === 'failed'"
+            type="error"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            <div class="d-flex flex-wrap align-center ga-2">
+              <span
+                >Couldn't load this frame's settings from the server. What is
+                shown below isn't its own, so it can't be saved.</span
+              >
+              <v-btn size="small" variant="tonal" @click="reloadEditedDevice"
+                >Try again</v-btn
+              >
+            </div>
+          </v-alert>
+          <!-- A frame on its own hotspot (#90) joins no network, so
+                         it can't reach this server: what is saved here waits
+                         until it is back on WiFi -->
+          <v-alert
+            v-if="!isAddingDevice && deviceOnHotspot"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            This frame runs its own WiFi hotspot and can't reach this server.
+            Settings saved here reach it once it is back on a WiFi network.
+          </v-alert>
+          <!-- The frame refuses the server: say so up front, since
+                         nothing saved here reaches it until its password is
+                         entered (the field is in the Network tab). -->
+          <v-alert
+            v-if="!isAddingDevice && editingDevice.auth_required"
+            type="warning"
+            variant="tonal"
+            density="compact"
+            class="mb-3"
+          >
+            <div class="d-flex flex-wrap align-center ga-2">
+              <span
+                >This frame refuses the password the server has for it, so
+                settings saved here reach it only with its next image
+                fetch.</span
+              >
+              <v-btn
+                size="small"
+                variant="tonal"
+                @click="promptForEditingDevice"
+                >Enter password</v-btn
+              >
+            </div>
+          </v-alert>
+          <!-- Add Device: host, plus a password if the frame needs one -->
+          <div v-if="isAddingDevice" class="mt-2">
+            <v-text-field
+              v-model="editingDevice.host"
+              label="Device Host / IP"
+              variant="outlined"
+              hint="e.g., photoframe.local or 192.168.1.100"
+              persistent-hint
+              autofocus
+            ></v-text-field>
+            <v-checkbox
+              v-model="deviceNeedsPassword"
+              label="This frame requires a password"
+              color="primary"
+              density="compact"
+              class="mt-2"
+              hide-details
+            ></v-checkbox>
+            <v-text-field
+              v-if="deviceNeedsPassword"
+              v-model="deviceHttpPassword"
+              label="Frame password"
+              type="password"
+              maxlength="63"
+              variant="outlined"
+              hint="Set on the frame's own web interface. Without it the frame cannot be read, and placeholder settings are used until you supply it."
+              persistent-hint
+              class="mt-2"
+            ></v-text-field>
+          </div>
 
-                <div v-if="store.settings.has_telegram_bot_token">
-                  <v-alert
-                    type="success"
-                    variant="tonal"
-                    class="mb-4"
-                    density="compact"
-                    icon="mdi-check-circle"
-                  >
-                    Telegram Bot Configured
-                  </v-alert>
-
+          <!-- Edit Device: full tabbed UI -->
+          <v-tabs-window
+            v-if="!isAddingDevice"
+            v-model="deviceDialogTab"
+            :touch="false"
+          >
+            <!-- General Tab -->
+            <v-tabs-window-item value="general">
+              <v-row class="mt-1">
+                <v-col cols="12" md="6">
                   <v-text-field
-                    v-model="telegramAllowedChats"
-                    label="Allowed chats"
+                    v-model="editingDevice.name"
+                    label="Device Name"
                     variant="outlined"
                     density="compact"
-                    placeholder="e.g. 123456789, -1001234567890"
-                    hint="Chat IDs whose photos the bot accepts; any other chat is refused. While empty, the first chat to write to the bot claims it. Send /start to the bot to see a chat's ID."
-                    persistent-hint
-                    class="mb-2"
-                    @change="saveTelegramAllowedChats"
-                  ></v-text-field>
-
-                  <v-divider class="my-4"></v-divider>
-
-                  <h3 class="text-subtitle-1 font-weight-bold mb-2">
-                    Push to Device
-                  </h3>
-                  <div class="text-caption text-grey mb-2">
-                    When enabled, photos uploaded via the Telegram bot are also
-                    pushed to the selected devices immediately. They are added
-                    to the gallery either way.
-                  </div>
-
-                  <v-select
-                    v-if="galleryStore.albums.length > 0"
-                    v-model="form.telegram_album_id"
-                    :items="telegramAlbumOptions"
-                    item-title="name"
-                    item-value="id"
-                    label="Upload to album"
-                    variant="outlined"
-                    density="compact"
-                    hint="Photos sent to the bot are filed under this album"
-                    persistent-hint
-                    class="mb-4"
-                    @update:model-value="saveSettingsInternal()"
-                  ></v-select>
-
-                  <v-checkbox
-                    v-model="form.telegram_push_enabled"
-                    label="Enable Push to Device"
-                    color="primary"
                     hide-details
+                  ></v-text-field>
+                </v-col>
+              </v-row>
+              <v-row>
+                <v-col cols="12" md="6">
+                  <v-select
+                    v-model="deviceConfig.display_orientation"
+                    :items="orientationOptions"
+                    label="Display Orientation"
+                    variant="outlined"
                     density="compact"
-                    @update:model-value="saveSettingsInternal()"
-                  ></v-checkbox>
+                    hide-details
+                  ></v-select>
+                </v-col>
+                <v-col cols="12" md="6">
+                  <v-select
+                    v-model="deviceConfig.display_rotation_deg"
+                    :items="[
+                      { title: '0°', value: 0 },
+                      { title: '90°', value: 90 },
+                      { title: '180°', value: 180 },
+                      { title: '270°', value: 270 },
+                    ]"
+                    label="Display Rotation (deg)"
+                    variant="outlined"
+                    density="compact"
+                    hide-details
+                  ></v-select>
+                </v-col>
+              </v-row>
+              <!-- Time zone (#128). The frame stores a POSIX TZ
+                             rule and applies it with tzset(), so a zone
+                             with DST works; the picker names the rule,
+                             the advanced field takes any rule verbatim. -->
+              <v-row>
+                <v-col cols="12" md="6">
+                  <!-- Its extras sit inside the field, as on the
+                                 frame's own settings page -->
+                  <v-autocomplete
+                    v-model="tzZone"
+                    :items="tzItems"
+                    label="Time zone"
+                    variant="outlined"
+                    density="compact"
+                    auto-select-first
+                    :hint="tzHint"
+                    persistent-hint
+                    @focusin="selectTzSearch"
+                  >
+                    <template #append-inner>
+                      <v-btn
+                        icon
+                        variant="text"
+                        size="x-small"
+                        :aria-label="browserZoneLabel"
+                        :disabled="
+                          browserZoneRule === null ||
+                          deviceConfig.timezone === browserZoneRule
+                        "
+                        @mousedown.stop
+                        @keydown.stop
+                        @click.stop="useBrowserZone"
+                      >
+                        <v-icon>mdi-web</v-icon>
+                        <v-tooltip activator="parent" location="top">
+                          {{ browserZoneLabel }}
+                        </v-tooltip>
+                      </v-btn>
+                      <v-btn
+                        icon
+                        variant="text"
+                        size="x-small"
+                        aria-label="Advanced: POSIX TZ rule"
+                        :disabled="tzChoice.kind !== 'zone'"
+                        @mousedown.stop
+                        @keydown.stop
+                        @click.stop="tzRuleShown = !tzRuleShown"
+                      >
+                        <v-icon>mdi-pencil</v-icon>
+                        <v-tooltip activator="parent" location="top">
+                          Edit the POSIX TZ rule
+                        </v-tooltip>
+                      </v-btn>
+                    </template>
+                  </v-autocomplete>
+                  <div
+                    v-if="tzCaveat !== null"
+                    class="text-caption text-warning mt-1"
+                  >
+                    {{ tzCaveat }}
+                  </div>
+                  <v-text-field
+                    v-if="tzRuleShown"
+                    v-model="deviceConfig.timezone"
+                    label="POSIX TZ rule"
+                    variant="outlined"
+                    density="compact"
+                    class="mt-3"
+                    spellcheck="false"
+                    autocapitalize="off"
+                    :error-messages="tzProblem ? [tzProblem] : []"
+                    hint="Any rule the frame's tzset() takes, e.g. EST5EDT,M3.2.0,M11.1.0. Fixed offsets count hours west: UTC-8 is UTC+8."
+                    persistent-hint
+                  ></v-text-field>
+                </v-col>
+              </v-row>
+              <!-- Advanced, collapsed by default. The auto update
+                             switch renders only when the firmware reports
+                             auto_update. -->
+              <v-expansion-panels
+                v-if="showsReleaseChannel || deviceSupportsAutoUpdate"
+                class="mt-2"
+                variant="accordion"
+              >
+                <v-expansion-panel title="Advanced" elevation="0">
+                  <v-expansion-panel-text>
+                    <ReleaseChannel
+                      v-if="editingDevice.id && showsReleaseChannel"
+                      :key="editingDevice.id + ':' + editingDeviceSavedHost"
+                      :device-id="editingDevice.id"
+                      :host="editingDeviceSavedHost"
+                    />
+                    <v-switch
+                      v-if="deviceSupportsAutoUpdate"
+                      v-model="deviceConfig.auto_update"
+                      label="Update firmware automatically"
+                      color="primary"
+                      density="compact"
+                      class="mt-4"
+                      hint="Checks daily and installs available updates. Returning from Dev to Stable requires a manual install."
+                      persistent-hint
+                    ></v-switch>
+                  </v-expansion-panel-text>
+                </v-expansion-panel>
+              </v-expansion-panels>
+            </v-tabs-window-item>
 
-                  <v-expand-transition>
-                    <div v-if="form.telegram_push_enabled" class="mt-2">
+            <!-- Network Tab: how this server reaches the frame. The
+                           frame's own network settings (WiFi, static IP, DNS,
+                           NTP) are set on the frame: it ignores them in a
+                           server push. -->
+            <v-tabs-window-item value="network">
+              <v-row class="mt-1">
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model="editingDevice.host"
+                    label="Host / IP"
+                    variant="outlined"
+                    density="compact"
+                    hide-details
+                  ></v-text-field>
+                </v-col>
+              </v-row>
+              <div class="text-caption text-medium-emphasis mt-2">
+                WiFi, static IP, DNS and NTP are set on the frame itself, under
+                Settings &gt; Network on
+                <a
+                  v-if="editingDeviceSavedHost"
+                  :href="deviceURL(editingDeviceSavedHost)"
+                  target="_blank"
+                  rel="noopener"
+                  >its web page</a
+                ><template v-else>its web page</template>, while it is awake.
+              </div>
+              <v-row v-if="deviceSupportsHaUrl" class="mt-2">
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model="deviceConfig.ha_url"
+                    label="Home Assistant URL"
+                    placeholder="http://homeassistant.local:8123"
+                    maxlength="255"
+                    variant="outlined"
+                    density="compact"
+                    hint="Where the frame reports to Home Assistant. On firmware v2.26.0 or older, save while the frame is awake."
+                    persistent-hint
+                  ></v-text-field>
+                </v-col>
+              </v-row>
+              <!-- Frame password (#130), where the frame's own web
+                             interface keeps it. Two different things: the
+                             field records the password the frame already
+                             has; the card below changes the frame itself. -->
+              <div class="text-subtitle-2 mt-4">Frame password</div>
+              <v-row>
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model="deviceHttpPassword"
+                    :label="
+                      editingDevice.http_password_set && deviceHostMoved
+                        ? 'Frame password (enter it again for the new host)'
+                        : editingDevice.http_password_set
+                          ? 'Frame password (set — blank keeps it)'
+                          : 'Frame password (only if enabled on the frame)'
+                    "
+                    type="password"
+                    maxlength="63"
+                    variant="outlined"
+                    density="compact"
+                    hint="The password the frame already has, so this server can reach it. Saving it here does not change the frame."
+                    persistent-hint
+                  ></v-text-field>
+                  <v-btn
+                    v-if="editingDevice.http_password_set"
+                    size="small"
+                    variant="text"
+                    color="error"
+                    class="mt-1"
+                    :disabled="framePasswordBusy"
+                    @click="clearDeviceHttpPassword"
+                    >Forget password</v-btn
+                  >
+                </v-col>
+              </v-row>
+              <!-- Changes the frame itself, unlike the field above,
+                             which only tells this server what the frame has. -->
+              <v-row>
+                <v-col cols="12">
+                  <v-card variant="outlined" class="pa-3">
+                    <div class="text-subtitle-2">Password on the frame</div>
+                    <div class="text-body-2 text-medium-emphasis">
+                      {{
+                        editingDevice.http_password_set
+                          ? 'Changes the password the frame itself requires.'
+                          : 'Makes the frame itself require a password.'
+                      }}
+                      The server signs in to the frame with the password it has
+                      stored, sets the new one on the frame, then stores that
+                      too. If the frame does not accept it, nothing changes.
+                    </div>
+                    <div
+                      v-if="framePasswordHostUnsaved"
+                      class="text-caption text-warning mt-2"
+                    >
+                      Save the new Host / IP first: this acts on the frame at
+                      the saved address.
+                    </div>
+                    <div
+                      v-if="framePasswordTypedUnsaved"
+                      class="text-caption text-warning mt-2"
+                    >
+                      Save the password typed above first: the server signs in
+                      to the frame with the saved one.
+                    </div>
+                    <div
+                      v-if="!framePasswordFormOpen"
+                      class="d-flex flex-wrap ga-2 mt-2"
+                    >
+                      <v-btn
+                        size="small"
+                        variant="tonal"
+                        :disabled="framePasswordBusy || !framePasswordReady"
+                        @click="openFramePasswordForm"
+                        >{{
+                          editingDevice.http_password_set
+                            ? 'Change password on the frame'
+                            : 'Set a password on the frame'
+                        }}</v-btn
+                      >
+                      <v-btn
+                        v-if="editingDevice.http_password_set"
+                        size="small"
+                        variant="tonal"
+                        color="error"
+                        :loading="framePasswordBusy"
+                        :disabled="!framePasswordReady"
+                        @click="turnOffFramePassword"
+                        >Turn off password on the frame</v-btn
+                      >
+                    </div>
+                    <div v-else class="mt-2">
+                      <v-row dense>
+                        <v-col cols="12" md="6">
+                          <v-text-field
+                            v-model="newFramePassword"
+                            label="New frame password"
+                            type="password"
+                            autocomplete="new-password"
+                            variant="outlined"
+                            density="compact"
+                            hide-details="auto"
+                          ></v-text-field>
+                        </v-col>
+                        <v-col cols="12" md="6">
+                          <v-text-field
+                            v-model="newFramePasswordRepeat"
+                            label="Repeat new frame password"
+                            type="password"
+                            autocomplete="new-password"
+                            variant="outlined"
+                            density="compact"
+                            hide-details="auto"
+                            :error-messages="
+                              framePasswordTouched
+                                ? framePasswordProblem || []
+                                : []
+                            "
+                          ></v-text-field>
+                        </v-col>
+                      </v-row>
+                      <div class="d-flex flex-wrap ga-2 mt-2">
+                        <v-btn
+                          size="small"
+                          color="primary"
+                          :loading="framePasswordBusy"
+                          :disabled="!framePasswordReady"
+                          @click="applyFramePassword"
+                          >Change on the frame</v-btn
+                        >
+                        <v-btn
+                          size="small"
+                          variant="text"
+                          :disabled="framePasswordBusy"
+                          @click="closeFramePasswordForm"
+                          >Cancel</v-btn
+                        >
+                      </div>
+                    </div>
+                    <v-alert
+                      v-if="framePasswordNote"
+                      :type="framePasswordNote.type"
+                      variant="tonal"
+                      density="compact"
+                      class="mt-3"
+                      >{{ framePasswordNote.text }}</v-alert
+                    >
+                  </v-card>
+                </v-col>
+              </v-row>
+            </v-tabs-window-item>
+
+            <!-- Auto Rotate Tab -->
+            <v-tabs-window-item value="autoRotate">
+              <v-switch
+                v-model="deviceConfig.auto_rotate"
+                label="Enable Auto-Rotate"
+                color="primary"
+                hide-details
+                class="mt-2 mb-2"
+              />
+              <!-- Nothing here applies while it is off -->
+              <div v-if="deviceConfig.auto_rotate" class="ml-sm-10">
+                <v-progress-linear
+                  v-if="!scheduleSourcesReady"
+                  indeterminate
+                  color="primary"
+                  class="my-4"
+                />
+                <RotationSchedule
+                  v-else
+                  v-model="deviceConfig.rotate_schedules"
+                  :sleep="deviceSupportsCron ? null : sleepPreviewWindow"
+                  :supports-cron="deviceSupportsCron"
+                  :supports-sources="deviceSupportsSchedules"
+                  :server-image-url="serverImageUrl"
+                  :server-base-url="form.device_image_base_url"
+                  :server-urls="serverUrls"
+                  :binding-label="scheduleBindingLabel"
+                >
+                  <template #binding="{ binding, scheduleId }">
+                    <ScheduleBindingEditor
+                      :binding="binding"
+                      :load-albums="
+                        (src: string) => loadScheduleAlbums(scheduleId, src)
+                      "
+                      :source-items="deviceSourceItems"
+                      :source-of="scheduleSourceOf"
+                      :album-options="scheduleAlbumOptions"
+                      :ordered-sources="orderedSources"
+                      :rotation-order-items="rotationOrderItems"
+                    />
+                  </template>
+                </RotationSchedule>
+                <!-- Grouped like the frame's own settings page;
+                               a frame with schedules sets them per schedule,
+                               in the schedule's dialog -->
+                <v-card
+                  v-if="!deviceSupportsSchedules && scheduleSourcesReady"
+                  variant="outlined"
+                  class="mt-4"
+                >
+                  <v-card-title class="text-subtitle-1"
+                    >Image source</v-card-title
+                  >
+                  <v-card-text class="pt-2">
+                    <v-select
+                      v-if="!deviceSupportsSchedules"
+                      v-model="deviceConfig.rotation_mode"
+                      :items="[
+                        { title: 'Local Storage', value: 'storage' },
+                        { title: 'URL', value: 'url' },
+                      ]"
+                      label="Rotation Mode"
+                      variant="outlined"
+                      density="compact"
+                      class="mb-2"
+                    />
+
+                    <!-- URL source config (shown when rotation mode is URL) -->
+                    <div v-if="deviceUsesUrl">
+                      <v-checkbox
+                        v-if="!deviceSupportsSchedules"
+                        v-model="useThisServer"
+                        label="Use this server as image source"
+                        color="primary"
+                        hide-details
+                        class="mb-2"
+                      />
+
+                      <!-- This server: source dropdown -->
                       <v-select
-                        v-model="form.telegram_target_device_id"
-                        :items="availableDevices"
-                        item-title="name"
-                        item-value="id"
-                        label="Target Devices"
+                        v-if="serverSource"
+                        v-model="deviceSourceKey"
+                        :items="deviceSourceItems"
+                        item-title="title"
+                        item-value="value"
+                        label="Source on this server"
                         variant="outlined"
                         density="compact"
-                        hint="Select the devices to display photos on"
-                        persistent-hint
-                        multiple
-                        chips
-                        closable-chips
-                        @update:model-value="saveSettingsInternal()"
+                        hide-details
+                        class="mb-2 ml-8"
+                        :menu-props="{ maxHeight: 420 }"
+                      >
+                        <template #selection="{ item }">
+                          <span class="text-truncate">{{
+                            item.raw.title
+                          }}</span>
+                          <span
+                            v-if="
+                              item.raw.group &&
+                              item.raw.group !== item.raw.title
+                            "
+                            class="text-caption text-grey ml-2"
+                            >{{ item.raw.group }}</span
+                          >
+                        </template>
+                        <template #item="{ props: itemProps, item }">
+                          <v-list-item
+                            v-bind="itemProps"
+                            :title="item.raw.title"
+                            :subtitle="item.raw.subtitle"
+                            :prepend-icon="item.raw.icon"
+                          >
+                            <template v-if="item.raw.notConnected" #append>
+                              <v-chip size="x-small" variant="tonal"
+                                >Not connected</v-chip
+                              >
+                            </template>
+                          </v-list-item>
+                        </template>
+                      </v-select>
+
+                      <!-- Per-frame album selection for the chosen source -->
+                      <div
+                        v-if="serverSource && selectedSource === 'gallery'"
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Albums for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="deviceGalleryAlbumIds"
+                          all-label="All gallery photos"
+                          :albums="deviceGalleryAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No gallery albums yet. Create them under Photos → Gallery."
+                        ></AlbumPicker>
+                      </div>
+
+                      <div
+                        v-if="
+                          serverSource &&
+                          selectedSource === 'immich' &&
+                          hasConnections('immich')
+                        "
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Albums for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="deviceImmichAlbumIds"
+                          all-label="All synced Immich photos"
+                          :albums="deviceImmichAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No synced Immich albums. Add some in Photos → Immich first."
+                        ></AlbumPicker>
+                      </div>
+
+                      <div
+                        v-if="
+                          serverSource &&
+                          selectedSource === 'nextcloud_memories' &&
+                          hasConnections('nextcloud_memories')
+                        "
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Albums for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="deviceNextcloudAlbumIds"
+                          all-label="All synced Nextcloud photos"
+                          :albums="deviceNextcloudAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No synced Nextcloud albums. Add some in Photos → Nextcloud Memories first."
+                        ></AlbumPicker>
+                      </div>
+
+                      <div
+                        v-if="
+                          serverSource &&
+                          selectedSource === 'synology_photos' &&
+                          hasConnections('synology_photos')
+                        "
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Albums for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="deviceSynologyAlbumIds"
+                          all-label="All synced Synology photos"
+                          :albums="deviceSynologyAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No synced Synology albums. Add some in Photos → Synology first."
+                        ></AlbumPicker>
+                      </div>
+
+                      <div
+                        v-if="serverSource && selectedSource === 'unsplash'"
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Topics for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="deviceUnsplashAlbumIds"
+                          all-label="All synced Unsplash photos"
+                          :albums="deviceUnsplashAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No synced Unsplash topics. Add some in Photos → Unsplash first."
+                        ></AlbumPicker>
+                      </div>
+
+                      <div
+                        v-if="serverSource && selectedSource === 'pexels'"
+                        class="mb-2 ml-8"
+                      >
+                        <div class="text-caption text-grey mb-1">
+                          Topics for this frame:
+                        </div>
+                        <AlbumPicker
+                          v-model="devicePexelsAlbumIds"
+                          all-label="All synced Pexels photos"
+                          :albums="devicePexelsAlbumOptions"
+                          label-field="name"
+                          :max-height="220"
+                          empty-text="No synced Pexels topics. Add some in Photos → Pexels first."
+                        ></AlbumPicker>
+                      </div>
+
+                      <v-select
+                        v-if="
+                          serverSource &&
+                          orderedSources.includes(selectedSource)
+                        "
+                        v-model="editingDevice.rotation_order"
+                        :items="rotationOrderItems"
+                        label="Rotation order"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                        class="mb-2 ml-8"
                       ></v-select>
+
+                      <!-- Custom URL -->
+                      <v-text-field
+                        v-if="!deviceSupportsSchedules && !useThisServer"
+                        v-model="deviceConfig.image_url"
+                        label="Image URL"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                        class="mb-2 ml-8"
+                      />
+
+                      <v-checkbox
+                        v-if="!deviceSupportsSchedules"
+                        v-model="deviceConfig.save_downloaded_images"
+                        label="Save downloaded images to Downloads album"
+                        color="primary"
+                        hide-details
+                        class="mb-2"
+                      />
                     </div>
-                  </v-expand-transition>
+                  </v-card-text>
+                </v-card>
+              </div>
 
-                  <div class="d-flex flex-wrap ga-2 mt-4">
-                    <v-btn
-                      color="warning"
-                      :loading="deletingAllPhotos"
-                      @click="deleteAllPhotosForSource('gallery')"
-                      >Clear All Photos</v-btn
-                    >
-                    <v-btn
-                      color="error"
-                      variant="text"
-                      @click="disconnectTelegram"
-                      >Disconnect</v-btn
-                    >
-                  </div>
+              <!-- Sleep Schedule: legacy quiet-hours, only for
+                             pre-cron firmware. Newer firmware expresses the
+                             active window in the cron rules instead. -->
+              <template v-if="!deviceSupportsCron">
+                <v-divider class="my-3" />
+                <v-switch
+                  v-model="deviceConfig.sleep_schedule_enabled"
+                  label="Enable Sleep Schedule"
+                  color="primary"
+                  hide-details
+                  class="mb-2"
+                />
+                <div
+                  v-if="deviceConfig.sleep_schedule_enabled"
+                  class="ml-sm-10"
+                >
+                  <v-row dense>
+                    <v-col cols="12" sm="6">
+                      <v-text-field
+                        v-model="deviceConfig.sleep_start_time"
+                        label="From"
+                        type="time"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6">
+                      <v-text-field
+                        v-model="deviceConfig.sleep_end_time"
+                        label="To"
+                        type="time"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                      />
+                    </v-col>
+                  </v-row>
                 </div>
+              </template>
 
-                <div v-else>
-                  <v-text-field
-                    v-model="form.telegram_bot_token"
-                    label="Telegram Bot Token"
-                    placeholder="Enter Bot Token"
+              <v-divider class="my-4" />
+
+              <!-- Display Settings section header -->
+              <div class="text-body-1 font-weight-medium mb-4">
+                Display Settings
+              </div>
+              <div class="ml-sm-10">
+                <v-checkbox
+                  v-model="editingDevice.enable_collage"
+                  label="Enable Collage Mode"
+                  color="primary"
+                  hide-details
+                  class="mt-2 mb-1"
+                ></v-checkbox>
+              </div>
+
+              <v-divider class="my-4" />
+
+              <!-- Overlay section -->
+              <div class="text-body-1 font-weight-medium mb-4">Overlay</div>
+              <div class="ml-sm-10">
+                <div class="d-flex ga-4 flex-wrap">
+                  <v-checkbox
+                    v-model="editingDevice.show_date"
+                    label="Show Date"
+                    color="primary"
+                    hide-details
+                  ></v-checkbox>
+                  <v-checkbox
+                    v-model="editingDevice.show_photo_date"
+                    label="Show Photo Date"
+                    color="primary"
+                    hide-details
+                  ></v-checkbox>
+                  <v-checkbox
+                    v-model="editingDevice.show_weather"
+                    label="Show Weather"
+                    color="primary"
+                    hide-details
+                  ></v-checkbox>
+                </div>
+                <!-- One format for today's date and the photo's date. -->
+                <v-select
+                  v-if="
+                    editingDevice.show_date || editingDevice.show_photo_date
+                  "
+                  v-model="editingDevice.date_format"
+                  :items="dateFormatOptions"
+                  item-title="label"
+                  item-value="value"
+                  label="Date Format"
+                  variant="outlined"
+                  density="compact"
+                  :hint="
+                    editingDevice.show_photo_date && !editingDevice.date_format
+                      ? 'With the default, the photo date is shown as Jan 02, 2006.'
+                      : ''
+                  "
+                  :persistent-hint="
+                    editingDevice.show_photo_date && !editingDevice.date_format
+                  "
+                  :hide-details="
+                    !(
+                      editingDevice.show_photo_date &&
+                      !editingDevice.date_format
+                    )
+                  "
+                  class="mt-3"
+                ></v-select>
+                <v-row v-if="editingDevice.show_weather" dense class="mt-3">
+                  <v-col cols="12" sm="6">
+                    <v-text-field
+                      v-model.number="editingDevice.weather_lat"
+                      label="Latitude"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      type="number"
+                    ></v-text-field>
+                  </v-col>
+                  <v-col cols="12" sm="6">
+                    <v-text-field
+                      v-model.number="editingDevice.weather_lon"
+                      label="Longitude"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      type="number"
+                    ></v-text-field>
+                  </v-col>
+                </v-row>
+                <v-tooltip
+                  :disabled="calendarAccounts.length > 0"
+                  location="top"
+                  text="Add a Google account under Settings → Calendar first"
+                >
+                  <template #activator="{ props }">
+                    <div v-bind="props" class="d-inline-flex">
+                      <v-checkbox
+                        v-model="editingDevice.show_calendar"
+                        label="Show Google Calendar Events"
+                        color="primary"
+                        hide-details
+                        class="mt-2 mb-1"
+                        :disabled="calendarAccounts.length === 0"
+                      ></v-checkbox>
+                    </div>
+                  </template>
+                </v-tooltip>
+                <template
+                  v-if="
+                    editingDevice.show_calendar && calendarAccounts.length > 0
+                  "
+                >
+                  <v-select
+                    v-model="editingDevice.calendar_connection_id"
+                    :items="calendarAccountOptions"
+                    item-title="title"
+                    item-value="value"
+                    label="Google account"
                     variant="outlined"
                     density="compact"
-                    hint="Send photos to your bot to add them to the gallery."
+                    class="mt-2"
+                    @update:model-value="editingDevice.calendar_id = ''"
+                  ></v-select>
+                  <v-select
+                    v-model="editingDevice.calendar_id"
+                    :items="deviceCalendars"
+                    item-title="summary"
+                    item-value="id"
+                    label="Select Calendar"
+                    variant="outlined"
+                    density="compact"
+                    class="mt-2"
+                    :loading="deviceCalendarsLoading"
+                    :hint="deviceCalendarsHint"
+                    :persistent-hint="!!deviceCalendarsHint"
+                  ></v-select>
+                  <v-select
+                    v-model="editingDevice.max_calendar_events"
+                    :items="calendarEventCountOptions"
+                    item-title="title"
+                    item-value="value"
+                    label="Calendar events to show"
+                    variant="outlined"
+                    density="compact"
+                    class="mt-2"
+                    hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
                     persistent-hint
-                  ></v-text-field>
+                  ></v-select>
+                </template>
+              </div>
 
-                  <v-btn color="primary" class="mt-4" @click="save"
-                    >Save Token</v-btn
+              <v-divider class="my-4" />
+
+              <!-- Layout section -->
+              <div class="text-body-1 font-weight-medium mb-4">Layout</div>
+              <div class="ml-sm-10">
+                <div class="d-flex flex-wrap ga-3 mb-3">
+                  <v-card
+                    v-for="opt in filteredLayoutOptions"
+                    :key="opt.value"
+                    :variant="
+                      editingDevice.layout === opt.value ? 'outlined' : 'flat'
+                    "
+                    :color="
+                      editingDevice.layout === opt.value ? 'primary' : undefined
+                    "
+                    class="layout-preview-card pa-2 text-center"
+                    style="width: 100px; cursor: pointer"
+                    @click="editingDevice.layout = opt.value"
                   >
+                    <div
+                      class="layout-preview mb-1"
+                      v-html="
+                        getLayoutPreviewSvg(
+                          opt.value,
+                          deviceConfig.display_orientation ||
+                            editingDevice.orientation ||
+                            'landscape'
+                        )
+                      "
+                    ></div>
+                    <div class="text-caption" style="line-height: 1.2">
+                      {{ opt.title }}
+                    </div>
+                  </v-card>
                 </div>
-              </v-card-text>
-            </v-window-item>
+              </div>
+            </v-tabs-window-item>
 
-            <!-- AI Generation -->
-            <v-window-item value="ai_generation">
-              <v-card-text class="px-0">
+            <!-- Power Tab -->
+            <v-tabs-window-item value="power">
+              <v-switch
+                v-model="deviceConfig.deep_sleep_enabled"
+                label="Enable Deep Sleep"
+                color="primary"
+                class="mt-2"
+                hide-details
+              />
+              <v-expand-transition>
                 <v-alert
-                  type="info"
+                  v-if="!deviceConfig.deep_sleep_enabled"
+                  type="warning"
                   variant="tonal"
-                  class="mb-4"
                   density="compact"
+                  class="mt-4"
                 >
-                  Generate images using AI (OpenAI or Google Gemini). Configure
-                  API keys below, then set the prompt/model per-device in the
-                  Edit Device dialog.
+                  <strong>Power Consumption Notice</strong><br />
+                  Disabling deep sleep keeps the HTTP server accessible but
+                  significantly increases power consumption. Only disable if
+                  permanently powered via USB.
                 </v-alert>
+              </v-expand-transition>
 
-                <v-text-field
-                  v-model="form.openai_api_key"
-                  label="OpenAI API Key"
-                  type="password"
-                  variant="outlined"
-                  class="mb-1"
-                  hint="sk-..."
-                  persistent-hint
-                  :placeholder="secretPlaceholder('openai_api_key')"
-                  :persistent-placeholder="hasSecret('openai_api_key')"
-                  :append-inner-icon="
-                    hasSecret('openai_api_key')
-                      ? 'mdi-delete-outline'
-                      : undefined
-                  "
-                  @click:append-inner="removeSecret('openai_api_key')"
-                ></v-text-field>
-                <div class="text-caption text-grey ml-2 mb-4">
+              <v-divider class="my-4" />
+
+              <v-switch
+                v-model="deviceConfig.low_battery_indicator"
+                label="Show a low battery badge on the picture"
+                color="primary"
+                hint="A small empty-battery icon in the top-right corner of the picture, drawn when the battery is at or below the threshold. Never shown on USB power or while charging."
+                persistent-hint
+              />
+              <v-slider
+                v-model="deviceConfig.low_battery_threshold"
+                :disabled="!deviceConfig.low_battery_indicator"
+                label="Low battery threshold"
+                :min="5"
+                :max="50"
+                :step="5"
+                thumb-label="always"
+                color="primary"
+                class="mt-6"
+              >
+                <template #thumb-label="{ modelValue }">
+                  {{ modelValue }}%
+                </template>
+              </v-slider>
+            </v-tabs-window-item>
+
+            <!-- Processing Tab (matches device webapp ProcessingControls) -->
+            <v-tabs-window-item value="processing">
+              <v-row class="mt-1">
+                <v-col cols="12">
+                  <v-card variant="outlined" class="mb-2">
+                    <v-card-subtitle class="pt-3"
+                      >Processing Preset</v-card-subtitle
+                    >
+                    <v-card-text>
+                      <v-btn-toggle
+                        v-model="processingPreset"
+                        mandatory
+                        color="primary"
+                        variant="outlined"
+                        class="wrap-toggle"
+                        @update:model-value="applyProcessingPreset"
+                      >
+                        <v-btn
+                          v-for="p in processingPresetOptions"
+                          :key="p.value"
+                          :value="p.value"
+                        >
+                          {{ p.title }}
+                        </v-btn>
+                      </v-btn-toggle>
+                    </v-card-text>
+                  </v-card>
+                </v-col>
+              </v-row>
+              <!-- Layout first, matching the device web app -->
+              <v-row>
+                <v-col cols="12" md="4">
+                  <v-select
+                    v-model="deviceProcessing.scaleMode"
+                    :items="[
+                      {
+                        title: 'Cover (fill, may crop)',
+                        value: 'cover',
+                      },
+                      {
+                        title: 'Fit (show entire photo)',
+                        value: 'fit',
+                      },
+                    ]"
+                    label="Scale Mode"
+                    variant="outlined"
+                    density="compact"
+                  ></v-select>
+                </v-col>
+                <v-col
+                  v-if="deviceProcessing.scaleMode === 'fit'"
+                  cols="12"
+                  md="4"
+                >
+                  <v-select
+                    v-model="deviceProcessing.backgroundColor"
+                    :items="[
+                      { title: 'White', value: 'white' },
+                      { title: 'Black', value: 'black' },
+                    ]"
+                    label="Background Color"
+                    variant="outlined"
+                    density="compact"
+                  ></v-select>
+                </v-col>
+              </v-row>
+              <v-row v-if="!dithersOnDevice">
+                <v-col cols="12" md="4">
+                  <v-select
+                    v-model="deviceProcessing.ditherAlgorithm"
+                    :items="ditherOptions"
+                    item-title="title"
+                    item-value="value"
+                    label="Dithering Algorithm"
+                    variant="outlined"
+                    density="compact"
+                  />
+                </v-col>
+                <v-col cols="12" md="4">
+                  <v-select
+                    v-model="deviceProcessing.colorMethod"
+                    :items="[
+                      { title: 'RGB', value: 'rgb' },
+                      { title: 'LAB', value: 'lab' },
+                    ]"
+                    label="Color Matching"
+                    variant="outlined"
+                    density="compact"
+                  />
+                </v-col>
+              </v-row>
+
+              <v-row>
+                <v-col cols="12" md="4">
+                  <v-slider
+                    v-model="deviceProcessing.exposure"
+                    :min="0.5"
+                    :max="2.0"
+                    :step="0.01"
+                    label="Exposure"
+                    thumb-label
+                    color="primary"
+                    class="proc-slider"
+                  >
+                    <template #append>
+                      <span class="text-body-2">{{
+                        deviceProcessing.exposure.toFixed(2)
+                      }}</span>
+                    </template>
+                  </v-slider>
+                </v-col>
+                <v-col v-if="!isGrayscale" cols="12" md="4">
+                  <v-slider
+                    v-model="deviceProcessing.saturation"
+                    :min="0.5"
+                    :max="2.0"
+                    :step="0.01"
+                    label="Saturation"
+                    thumb-label
+                    color="primary"
+                    class="proc-slider"
+                  >
+                    <template #append>
+                      <span class="text-body-2">{{
+                        deviceProcessing.saturation.toFixed(2)
+                      }}</span>
+                    </template>
+                  </v-slider>
+                </v-col>
+                <v-col v-if="!dithersOnDevice" cols="12" md="4">
+                  <v-checkbox
+                    v-model="deviceProcessing.compressDynamicRange"
+                    label="Compress Dynamic Range"
+                    hint="Map brightness to display's actual white point"
+                    persistent-hint
+                    color="primary"
+                    density="compact"
+                  />
+                </v-col>
+              </v-row>
+
+              <v-row>
+                <v-col cols="12" md="4">
+                  <v-select
+                    v-model="deviceProcessing.toneMode"
+                    :items="[
+                      { title: 'Contrast', value: 'contrast' },
+                      { title: 'S-Curve', value: 'scurve' },
+                    ]"
+                    label="Tone Mapping"
+                    variant="outlined"
+                    density="compact"
+                  />
+                </v-col>
+                <v-col
+                  v-if="deviceProcessing.toneMode !== 'scurve'"
+                  cols="12"
+                  md="4"
+                >
+                  <v-slider
+                    v-model="deviceProcessing.contrast"
+                    :min="0.5"
+                    :max="2.0"
+                    :step="0.01"
+                    label="Contrast"
+                    thumb-label
+                    color="primary"
+                    class="proc-slider"
+                  >
+                    <template #append>
+                      <span class="text-body-2">{{
+                        deviceProcessing.contrast.toFixed(2)
+                      }}</span>
+                    </template>
+                  </v-slider>
+                </v-col>
+              </v-row>
+
+              <v-expand-transition>
+                <v-card
+                  v-if="deviceProcessing.toneMode === 'scurve'"
+                  variant="tonal"
+                  class="mt-2"
+                >
+                  <v-card-subtitle class="pt-3"
+                    >S-Curve Parameters</v-card-subtitle
+                  >
+                  <v-card-text>
+                    <v-row>
+                      <v-col cols="12" md="6">
+                        <v-slider
+                          v-model="deviceProcessing.strength"
+                          :min="0"
+                          :max="1"
+                          :step="0.01"
+                          label="Strength"
+                          thumb-label
+                          color="primary"
+                        >
+                          <template #append
+                            ><span class="text-body-2">{{
+                              deviceProcessing.strength.toFixed(2)
+                            }}</span></template
+                          >
+                        </v-slider>
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-slider
+                          v-model="deviceProcessing.shadowBoost"
+                          :min="-1"
+                          :max="1"
+                          :step="0.01"
+                          label="Shadow Boost"
+                          thumb-label
+                          color="primary"
+                        >
+                          <template #append
+                            ><span class="text-body-2">{{
+                              deviceProcessing.shadowBoost.toFixed(2)
+                            }}</span></template
+                          >
+                        </v-slider>
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-slider
+                          v-model="deviceProcessing.highlightCompress"
+                          :min="0.5"
+                          :max="5"
+                          :step="0.01"
+                          label="Highlight Compress"
+                          thumb-label
+                          color="primary"
+                        >
+                          <template #append
+                            ><span class="text-body-2">{{
+                              deviceProcessing.highlightCompress.toFixed(2)
+                            }}</span></template
+                          >
+                        </v-slider>
+                      </v-col>
+                      <v-col cols="12" md="6">
+                        <v-slider
+                          v-model="deviceProcessing.midpoint"
+                          :min="0.3"
+                          :max="0.7"
+                          :step="0.01"
+                          label="Midpoint"
+                          thumb-label
+                          color="primary"
+                        >
+                          <template #append
+                            ><span class="text-body-2">{{
+                              deviceProcessing.midpoint.toFixed(2)
+                            }}</span></template
+                          >
+                        </v-slider>
+                      </v-col>
+                    </v-row>
+                  </v-card-text>
+                </v-card>
+              </v-expand-transition>
+            </v-tabs-window-item>
+
+            <!-- AI Generation Tab -->
+            <v-tabs-window-item value="ai">
+              <v-alert
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mt-2 mb-4"
+              >
+                API keys are stored on the device for client-side AI image
+                generation. Server-side AI provider/model/prompt are used when
+                the image source is set to AI Generation.
+              </v-alert>
+
+              <v-text-field
+                v-model="deviceConfig.openai_api_key"
+                label="OpenAI API Key"
+                variant="outlined"
+                density="compact"
+                type="password"
+                placeholder="sk-..."
+                hint="Get your API key at platform.openai.com"
+                persistent-hint
+                class="mb-4"
+              >
+                <template #message>
                   Get your API key at
                   <a
                     href="https://platform.openai.com/api-keys"
@@ -320,25 +1974,19 @@
                     class="text-primary text-decoration-none"
                     >platform.openai.com</a
                   >
-                </div>
-
-                <v-text-field
-                  v-model="form.google_api_key"
-                  label="Google Gemini API Key"
-                  type="password"
-                  variant="outlined"
-                  class="mb-1"
-                  persistent-hint
-                  :placeholder="secretPlaceholder('google_api_key')"
-                  :persistent-placeholder="hasSecret('google_api_key')"
-                  :append-inner-icon="
-                    hasSecret('google_api_key')
-                      ? 'mdi-delete-outline'
-                      : undefined
-                  "
-                  @click:append-inner="removeSecret('google_api_key')"
-                ></v-text-field>
-                <div class="text-caption text-grey ml-2 mb-4">
+                </template>
+              </v-text-field>
+              <v-text-field
+                v-model="deviceConfig.google_api_key"
+                label="Google Gemini API Key"
+                variant="outlined"
+                density="compact"
+                type="password"
+                hint="Get your API key at aistudio.google.com"
+                persistent-hint
+                class="mb-4"
+              >
+                <template #message>
                   Get your API key at
                   <a
                     href="https://aistudio.google.com/app/apikey"
@@ -346,2172 +1994,246 @@
                     class="text-primary text-decoration-none"
                     >aistudio.google.com</a
                   >
-                </div>
+                </template>
+              </v-text-field>
 
-                <v-btn color="primary" @click="save">Save API Keys</v-btn>
-              </v-card-text>
-            </v-window-item>
-          </v-window>
-        </template>
-      </v-card-text>
-    </v-card>
-
-    <AddConnectionDialog
-      v-model="showAddConnection"
-      :google-ready="googleClientReady"
-      :before-google-connect="saveSettingsInternal"
-      @created="onConnectionCreated"
-      @open-system="openSystemTab"
-    ></AddConnectionDialog>
-    <AddConnectionDialog
-      v-model="showAddCalendar"
-      :sources="[CALENDAR_SOURCE]"
-      :google-ready="googleClientReady"
-      :before-google-connect="saveSettingsInternal"
-      @open-system="openSystemTab"
-    ></AddConnectionDialog>
-
-    <!-- Settings Card -->
-    <v-card>
-      <v-card-title class="d-flex align-center">
-        <v-icon icon="mdi-cog" class="mr-2" />
-        Settings
-      </v-card-title>
-
-      <div
-        v-if="store.loading"
-        class="d-flex justify-center align-center pa-10"
-      >
-        <v-progress-circular
-          indeterminate
-          color="primary"
-        ></v-progress-circular>
-      </div>
-
-      <div v-else>
-        <v-tabs v-model="activeMainTab" color="primary" grow>
-          <v-tab value="devices">Devices</v-tab>
-          <v-tab value="calendar">Calendar</v-tab>
-          <v-tab value="security">System</v-tab>
-        </v-tabs>
-
-        <v-window v-model="activeMainTab" :touch="false">
-          <!-- Calendar Tab: the Google accounts whose calendars frames can show -->
-          <v-window-item value="calendar">
-            <v-card-text>
-              <div class="text-caption text-grey mb-4">
-                Sign in with the Google accounts whose calendars your frames
-                should show. Each frame picks an account and one of its
-                calendars in the device dialog (<b>Devices</b> → edit →
-                <b>Show Google Calendar Events</b>).
+              <v-divider class="my-4" />
+              <div class="text-body-1 font-weight-medium mb-4">
+                Server-Side AI Generation
               </div>
 
-              <v-alert
-                v-if="!googleClientReady"
-                type="warning"
-                variant="tonal"
+              <v-select
+                v-model="editingDevice.ai_provider"
+                :items="[
+                  { title: 'None', value: '' },
+                  { title: 'OpenAI', value: 'openai' },
+                  { title: 'Google Gemini', value: 'google' },
+                ]"
+                label="AI Provider"
+                variant="outlined"
                 density="compact"
-                class="mb-4"
-              >
-                Enter the Google API client ID and secret under
-                <b>System → Google</b> first.
-                <template #append>
-                  <v-btn
-                    size="small"
-                    variant="text"
-                    @click="activeMainTab = 'security'"
-                    >Open</v-btn
-                  >
-                </template>
-              </v-alert>
-
-              <v-alert
-                v-else-if="
-                  connectionsStore.loaded && calendarConnections.length === 0
-                "
-                type="info"
-                variant="tonal"
+                hide-details
+                class="mb-3"
+              ></v-select>
+              <v-select
+                v-if="editingDevice.ai_provider"
+                v-model="editingDevice.ai_model"
+                :items="aiModelOptionsForProvider(editingDevice.ai_provider)"
+                label="Model"
+                variant="outlined"
                 density="compact"
-                class="mb-4"
-              >
-                No Google account connected for calendars yet.
-              </v-alert>
+                hide-details
+                class="mb-3"
+              ></v-select>
+              <v-textarea
+                v-if="editingDevice.ai_provider"
+                v-model="editingDevice.ai_prompt"
+                label="Prompt"
+                variant="outlined"
+                density="compact"
+                rows="3"
+                placeholder="A beautiful landscape painting..."
+                hide-details
+              ></v-textarea>
+            </v-tabs-window-item>
 
-              <CalendarConnectionCard
-                v-for="c in calendarConnections"
-                :key="c.id"
-                :connection="c"
-                :confirm="confirmPrompt"
-                :inform="informPrompt"
-                :show-message="showMessage"
-                :before-connect="saveSettingsInternal"
-                :focus="c.id === focusConnectionId"
-                @deleted="loadDevices"
-              ></CalendarConnectionCard>
-
+            <!-- Palette Tab (matches device webapp PaletteCalibration) -->
+            <v-tabs-window-item value="palette">
+              <v-row class="mt-2">
+                <v-col
+                  v-for="colorName in paletteColors"
+                  :key="colorName"
+                  cols="6"
+                  md="4"
+                  lg="2"
+                >
+                  <v-card variant="outlined">
+                    <div
+                      class="color-swatch"
+                      :style="{
+                        backgroundColor: `rgb(${devicePalette[colorName].r}, ${devicePalette[colorName].g}, ${devicePalette[colorName].b})`,
+                      }"
+                    />
+                    <v-card-text class="pa-2">
+                      <div class="text-subtitle-2 text-capitalize mb-2">
+                        {{ colorName }}
+                      </div>
+                      <v-text-field
+                        v-model.number="devicePalette[colorName].r"
+                        label="R"
+                        type="number"
+                        :min="0"
+                        :max="255"
+                        density="compact"
+                        variant="outlined"
+                        class="mb-1"
+                      />
+                      <v-text-field
+                        v-model.number="devicePalette[colorName].g"
+                        label="G"
+                        type="number"
+                        :min="0"
+                        :max="255"
+                        density="compact"
+                        variant="outlined"
+                        class="mb-1"
+                      />
+                      <v-text-field
+                        v-model.number="devicePalette[colorName].b"
+                        label="B"
+                        type="number"
+                        :min="0"
+                        :max="255"
+                        density="compact"
+                        variant="outlined"
+                      />
+                    </v-card-text>
+                  </v-card>
+                </v-col>
+              </v-row>
               <v-btn
-                color="primary"
-                variant="tonal"
-                prepend-icon="mdi-plus"
-                :disabled="!googleClientReady"
-                @click="showAddCalendar = true"
+                variant="text"
+                color="error"
+                size="small"
+                class="mt-2"
+                @click="Object.assign(devicePalette, defaultPalette())"
+                >Reset to Defaults</v-btn
               >
-                {{
-                  calendarConnections.length
-                    ? 'Add another Google account'
-                    : 'Add Google account'
-                }}
-              </v-btn>
-            </v-card-text>
-          </v-window-item>
+            </v-tabs-window-item>
 
-          <!-- System Tab (server + security) -->
-          <v-window-item value="security">
-            <v-card-text>
-              <h3 class="text-h6 mb-3">Server</h3>
-              <v-text-field
-                v-model="form.device_image_base_url"
-                label="Server URL for devices"
-                :placeholder="derivedServerBase"
-                persistent-placeholder
-                hint="Base address your photo frames use to reach this server. Leave empty to derive it from your browser's address. Set this for Tailscale, reverse proxies, or custom domains."
-                persistent-hint
-                variant="outlined"
-                density="compact"
-                clearable
-                @update:model-value="saveSettingsInternal()"
-              ></v-text-field>
-
-              <v-divider class="my-6"></v-divider>
-
-              <h3 class="text-h6 mb-3">Google</h3>
+            <!-- Grayscale Calibration Tab (mirrors device webapp GrayscaleCalibration) -->
+            <v-tabs-window-item value="grayscale">
               <v-alert
                 type="info"
                 variant="tonal"
-                class="mb-4"
                 density="compact"
+                class="mt-2 mb-4"
               >
-                <div class="text-body-2">
-                  One OAuth client serves every Google Photos and Google
-                  Calendar account. Create a project in
-                  <a href="https://console.cloud.google.com/" target="_blank"
-                    >Google Cloud Console</a
-                  >
-                  and add the redirect URI:
-                  <br />
-                  <code
-                    >http://[YOUR_SERVER_IP]:8080/api/auth/google/callback</code
-                  >
-                </div>
+                Calibrate the measured luminance of your grayscale panel. These
+                two values are the relative luminance (Y, 0&ndash;1) of full
+                black and full white as displayed by your specific panel. They
+                drive the grayscale dithering and dynamic-range compression.
               </v-alert>
 
-              <v-text-field
-                v-model="form.google_client_id"
-                label="Client ID"
-                variant="outlined"
-                density="compact"
-                class="mb-2"
-              ></v-text-field>
-
-              <v-text-field
-                v-model="form.google_client_secret"
-                label="Client Secret"
-                type="password"
-                variant="outlined"
-                density="compact"
-                :placeholder="secretPlaceholder('google_client_secret')"
-                :persistent-placeholder="hasSecret('google_client_secret')"
-                :append-inner-icon="
-                  hasSecret('google_client_secret')
-                    ? 'mdi-delete-outline'
-                    : undefined
-                "
-                @click:append-inner="removeSecret('google_client_secret')"
-                class="mb-4"
-              ></v-text-field>
-
-              <v-btn color="grey-darken-1" @click="save" class="mb-2"
-                >Save Credentials</v-btn
-              >
-
-              <v-divider class="my-6"></v-divider>
-
-              <h3 class="text-h6 mb-3">Home Assistant</h3>
               <p class="text-body-2 mb-4">
-                <template v-if="store.settings.home_assistant_app">
-                  Sleeping frames are woken through Home Assistant's Bluetooth
-                  adapters and proxies, or this server's own adapter if none
-                  reaches the frame. This needs the ESP32 PhotoFrame integration
-                  in Home Assistant.
-                </template>
-                <template v-else>
-                  Optional. Wakes sleeping frames through Home Assistant's
-                  Bluetooth adapters and proxies, for frames out of reach of
-                  this server's own adapter. This needs the ESP32 PhotoFrame
-                  integration in Home Assistant and a long-lived access token,
-                  created under your profile there, in the Security tab.
-                </template>
+                Keeping <strong>black luminance at 0</strong> renders shadows as
+                pure black for a punchier, higher-contrast result. Raising it
+                toward your panel's real black makes the on-screen preview match
+                what the panel actually shows (WYSIWYG). You can measure these
+                by displaying a full-black image, then a full-white image, and
+                metering the panel's luminance.
               </p>
 
-              <template v-if="!store.settings.home_assistant_app">
-                <v-text-field
-                  v-model="homeAssistant.url"
-                  label="Home Assistant address"
-                  placeholder="http://homeassistant.local:8123"
-                  variant="outlined"
-                  density="compact"
-                  class="mb-2"
-                ></v-text-field>
-
-                <v-text-field
-                  v-model="homeAssistant.token"
-                  label="Access token"
-                  type="password"
-                  autocomplete="off"
-                  variant="outlined"
-                  density="compact"
-                  :placeholder="secretPlaceholder('home_assistant_token')"
-                  :persistent-placeholder="hasSecret('home_assistant_token')"
-                  :append-inner-icon="
-                    hasSecret('home_assistant_token')
-                      ? 'mdi-delete-outline'
-                      : undefined
-                  "
-                  @click:append-inner="removeSecret('home_assistant_token')"
-                  class="mb-4"
-                ></v-text-field>
-              </template>
+              <v-row>
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model.number="grayscaleCal.black_y"
+                    label="Black luminance (Y)"
+                    type="number"
+                    :min="0"
+                    :max="1"
+                    :step="0.001"
+                    variant="outlined"
+                    density="compact"
+                    hint="Measured relative luminance of full black (0–1). 0 keeps shadows pure black."
+                    persistent-hint
+                  />
+                </v-col>
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model.number="grayscaleCal.white_y"
+                    label="White luminance (Y)"
+                    type="number"
+                    :min="0"
+                    :max="1"
+                    :step="0.01"
+                    variant="outlined"
+                    density="compact"
+                    hint="Measured relative luminance of full white (0–1). Default 0.65."
+                    persistent-hint
+                  />
+                </v-col>
+                <v-col cols="12" md="6">
+                  <v-text-field
+                    v-model.number="grayscaleCal.gamma"
+                    label="Mid-tone gamma"
+                    type="number"
+                    :min="0.2"
+                    :max="4"
+                    :step="0.05"
+                    variant="outlined"
+                    density="compact"
+                    hint="Mid-level shaping; 1.0 = neutral, >1 darkens mid-tones. Default 1.42."
+                    persistent-hint
+                  />
+                </v-col>
+              </v-row>
 
               <v-btn
-                color="grey-darken-1"
-                class="mb-2"
-                :loading="homeAssistant.busy"
-                @click="saveHomeAssistant"
-                >{{
-                  store.settings.home_assistant_app
-                    ? 'Check connection'
-                    : 'Save and check'
-                }}</v-btn
-              >
-
-              <v-divider class="my-6"></v-divider>
-
-              <SecurityTab :devices="availableDevices" />
-            </v-card-text>
-          </v-window-item>
-          <!-- Devices Tab -->
-          <v-window-item value="devices">
-            <v-card-text>
-              <div class="d-flex justify-end mb-4">
-                <v-btn
-                  color="primary"
-                  prepend-icon="mdi-plus"
-                  @click="openAddDeviceDialog"
-                  :loading="deviceListLoading"
-                >
-                  Add Device
-                </v-btn>
-              </div>
-
-              <div
-                v-if="deviceListLoading && availableDevices.length === 0"
-                class="d-flex justify-center align-center pa-10"
-              >
-                <v-progress-circular
-                  indeterminate
-                  color="primary"
-                ></v-progress-circular>
-              </div>
-
-              <template v-else>
-                <!-- Table on tablet/desktop -->
-                <v-table
-                  v-if="!smAndDown"
-                  density="comfortable"
-                  class="border rounded"
-                >
-                  <thead>
-                    <tr>
-                      <th>Name</th>
-                      <th>Model</th>
-                      <th>Version</th>
-                      <th>Battery</th>
-                      <th class="text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="device in availableDevices" :key="device.id">
-                      <td>
-                        {{ device.name }}
-                        <v-chip
-                          v-if="device.auth_required"
-                          size="x-small"
-                          color="warning"
-                          variant="flat"
-                          class="ml-2"
-                          prepend-icon="mdi-lock-alert"
-                          title="The frame refuses the server's password. Click to enter it."
-                          @click="promptFramePassword(device)"
-                        >
-                          Password required
-                        </v-chip>
-                      </td>
-                      <td>
-                        {{
-                          device.board_name ||
-                          `${device.width}x${device.height}`
-                        }}
-                        <v-chip
-                          v-if="isGrayscaleDisplay(device.display_type)"
-                          size="x-small"
-                          class="ml-2"
-                        >
-                          Grayscale
-                        </v-chip>
-                        <v-chip
-                          v-else-if="device.display_type === 'skip-dithering'"
-                          size="x-small"
-                          class="ml-2"
-                          title="The panel dithers on its own and is sent full-color images"
-                        >
-                          Dithers on device
-                        </v-chip>
-                      </td>
-                      <td>
-                        <span v-if="device.firmware_version">
-                          {{ device.firmware_version }}
-                        </span>
-                        <span v-else class="text-medium-emphasis">&mdash;</span>
-                      </td>
-                      <td>
-                        <span
-                          v-if="(device.battery_level ?? -1) >= 0"
-                          :title="
-                            'Last reported ' +
-                            formatReportedAt(device.battery_reported_at)
-                          "
-                        >
-                          <v-icon
-                            size="small"
-                            :color="
-                              device.battery_level! <= 20 ? 'error' : undefined
-                            "
-                            :icon="batteryIcon(device.battery_level!)"
-                          ></v-icon>
-                          {{ device.battery_level }}%
-                        </span>
-                        <span v-else class="text-medium-emphasis">&mdash;</span>
-                      </td>
-                      <td class="text-right">
-                        <v-btn
-                          v-if="device.bt_wake_ready"
-                          color="primary"
-                          variant="text"
-                          size="small"
-                          prepend-icon="mdi-bluetooth"
-                          title="Wake via server Bluetooth"
-                          :loading="wakingDevice === device.id"
-                          :disabled="wakingDevice !== null"
-                          @click="wake(device)"
-                          >Wake</v-btn
-                        >
-                        <v-btn
-                          color="primary"
-                          variant="text"
-                          size="small"
-                          icon="mdi-open-in-new"
-                          title="Open Device"
-                          :href="deviceURL(device)"
-                          target="_blank"
-                        ></v-btn>
-                        <v-btn
-                          color="primary"
-                          variant="text"
-                          size="small"
-                          icon="mdi-pencil"
-                          title="Edit Device"
-                          @click="editDevice(device)"
-                        ></v-btn>
-                        <v-btn
-                          color="error"
-                          variant="text"
-                          size="small"
-                          icon="mdi-delete"
-                          title="Delete Device"
-                          @click="removeDevice(device.id)"
-                        ></v-btn>
-                      </td>
-                    </tr>
-                    <tr v-if="availableDevices.length === 0">
-                      <td colspan="5" class="text-center text-grey py-4">
-                        No devices added.
-                      </td>
-                    </tr>
-                  </tbody>
-                </v-table>
-
-                <!-- Stacked list on phones (no horizontal scroll) -->
-                <v-list
-                  v-else-if="availableDevices.length"
-                  class="border rounded"
-                  density="comfortable"
-                >
-                  <template
-                    v-for="(device, i) in availableDevices"
-                    :key="device.id"
-                  >
-                    <v-divider v-if="i > 0"></v-divider>
-                    <v-list-item>
-                      <v-list-item-title class="text-truncate">
-                        {{ device.name }}
-                      </v-list-item-title>
-                      <v-list-item-subtitle
-                        class="d-flex flex-wrap align-center ga-1"
-                      >
-                        {{
-                          device.board_name ||
-                          `${device.width}x${device.height}`
-                        }}
-                        <v-chip
-                          v-if="isGrayscaleDisplay(device.display_type)"
-                          size="x-small"
-                        >
-                          Grayscale
-                        </v-chip>
-                        <v-chip
-                          v-else-if="device.display_type === 'skip-dithering'"
-                          size="x-small"
-                          title="The panel dithers on its own and is sent full-color images"
-                        >
-                          Dithers on device
-                        </v-chip>
-                      </v-list-item-subtitle>
-                      <v-list-item-subtitle v-if="device.auth_required">
-                        <v-chip
-                          size="x-small"
-                          color="warning"
-                          variant="flat"
-                          prepend-icon="mdi-lock-alert"
-                          @click="promptFramePassword(device)"
-                        >
-                          Password required
-                        </v-chip>
-                      </v-list-item-subtitle>
-                      <v-list-item-subtitle
-                        v-if="device.firmware_version"
-                        class="text-truncate"
-                      >
-                        {{ device.firmware_version }}
-                      </v-list-item-subtitle>
-                      <v-list-item-subtitle
-                        v-if="(device.battery_level ?? -1) >= 0"
-                        class="d-flex align-center ga-1"
-                        :title="
-                          'Last reported ' +
-                          formatReportedAt(device.battery_reported_at)
-                        "
-                      >
-                        <v-icon
-                          size="x-small"
-                          :color="
-                            device.battery_level! <= 20 ? 'error' : undefined
-                          "
-                          :icon="batteryIcon(device.battery_level!)"
-                        ></v-icon>
-                        {{ device.battery_level }}%
-                      </v-list-item-subtitle>
-                      <v-btn
-                        v-if="device.bt_wake_ready"
-                        color="primary"
-                        variant="text"
-                        size="small"
-                        class="px-1"
-                        prepend-icon="mdi-bluetooth"
-                        title="Wake via server Bluetooth"
-                        :loading="wakingDevice === device.id"
-                        :disabled="wakingDevice !== null"
-                        @click="wake(device)"
-                        >Wake</v-btn
-                      >
-                      <template #append>
-                        <v-btn
-                          color="primary"
-                          variant="text"
-                          size="small"
-                          icon="mdi-open-in-new"
-                          title="Open Device"
-                          :href="deviceURL(device)"
-                          target="_blank"
-                        ></v-btn>
-                        <v-btn
-                          color="primary"
-                          variant="text"
-                          size="small"
-                          icon="mdi-pencil"
-                          title="Edit Device"
-                          @click="editDevice(device)"
-                        ></v-btn>
-                        <v-btn
-                          color="error"
-                          variant="text"
-                          size="small"
-                          icon="mdi-delete"
-                          title="Delete Device"
-                          @click="removeDevice(device.id)"
-                        ></v-btn>
-                      </template>
-                    </v-list-item>
-                  </template>
-                </v-list>
-                <div v-else class="text-center text-grey py-4">
-                  No devices added.
-                </div>
-              </template>
-
-              <!-- Edit Device Dialog (tabbed like device webapp) -->
-              <v-dialog
-                v-model="showEditDeviceDialog"
-                max-width="1100px"
-                :height="
-                  isAddingDevice || smAndDown ? undefined : 'min(80vh, 540px)'
+                variant="text"
+                color="error"
+                size="small"
+                class="mt-2"
+                @click="
+                  Object.assign(grayscaleCal, {
+                    black_y: 0.009,
+                    white_y: 0.65,
+                    gamma: 1.42,
+                  })
                 "
-                :fullscreen="smAndDown"
-                scrollable
+                >Reset to Defaults</v-btn
               >
-                <v-card>
-                  <v-card-title>{{
-                    isAddingDevice
-                      ? 'Add Device'
-                      : editingDevice.name || 'Edit Device'
-                  }}</v-card-title>
-                  <v-tabs
-                    v-if="!isAddingDevice"
-                    v-model="deviceDialogTab"
-                    density="compact"
-                    show-arrows
-                    class="flex-shrink-0"
-                  >
-                    <v-tab value="general">General</v-tab>
-                    <v-tab value="network">Network</v-tab>
-                    <v-tab value="autoRotate">Auto Rotate</v-tab>
-                    <v-tab value="power">Power</v-tab>
-                    <v-tab value="processing">Processing</v-tab>
-                    <v-tab value="ai">AI Generation</v-tab>
-                    <v-tab
-                      v-if="!isGrayscale && !dithersOnDevice"
-                      value="palette"
-                      >Palette</v-tab
-                    >
-                    <v-tab v-if="isGrayscale" value="grayscale"
-                      >Grayscale</v-tab
-                    >
-                  </v-tabs>
-                  <v-card-text>
-                    <v-alert
-                      v-if="!isAddingDevice && deviceConfigState === 'failed'"
-                      type="error"
-                      variant="tonal"
-                      density="compact"
-                      class="mb-3"
-                    >
-                      <div class="d-flex flex-wrap align-center ga-2">
-                        <span
-                          >Couldn't load this frame's settings from the server.
-                          What is shown below isn't its own, so it can't be
-                          saved.</span
-                        >
-                        <v-btn
-                          size="small"
-                          variant="tonal"
-                          @click="reloadEditedDevice"
-                          >Try again</v-btn
-                        >
-                      </div>
-                    </v-alert>
-                    <!-- A frame on its own hotspot (#90) joins no network, so
-                         it can't reach this server: what is saved here waits
-                         until it is back on WiFi -->
-                    <v-alert
-                      v-if="!isAddingDevice && deviceOnHotspot"
-                      type="info"
-                      variant="tonal"
-                      density="compact"
-                      class="mb-3"
-                    >
-                      This frame runs its own WiFi hotspot and can't reach this
-                      server. Settings saved here reach it once it is back on a
-                      WiFi network.
-                    </v-alert>
-                    <!-- The frame refuses the server: say so up front, since
-                         nothing saved here reaches it until its password is
-                         entered (the field is in the Network tab). -->
-                    <v-alert
-                      v-if="!isAddingDevice && editingDevice.auth_required"
-                      type="warning"
-                      variant="tonal"
-                      density="compact"
-                      class="mb-3"
-                    >
-                      <div class="d-flex flex-wrap align-center ga-2">
-                        <span
-                          >This frame refuses the password the server has for
-                          it, so settings saved here reach it only with its next
-                          image fetch.</span
-                        >
-                        <v-btn
-                          size="small"
-                          variant="tonal"
-                          @click="promptForEditingDevice"
-                          >Enter password</v-btn
-                        >
-                      </div>
-                    </v-alert>
-                    <!-- Add Device: host, plus a password if the frame needs one -->
-                    <div v-if="isAddingDevice" class="mt-2">
-                      <v-text-field
-                        v-model="editingDevice.host"
-                        label="Device Host / IP"
-                        variant="outlined"
-                        hint="e.g., photoframe.local or 192.168.1.100"
-                        persistent-hint
-                        autofocus
-                      ></v-text-field>
-                      <v-checkbox
-                        v-model="deviceNeedsPassword"
-                        label="This frame requires a password"
-                        color="primary"
-                        density="compact"
-                        class="mt-2"
-                        hide-details
-                      ></v-checkbox>
-                      <v-text-field
-                        v-if="deviceNeedsPassword"
-                        v-model="deviceHttpPassword"
-                        label="Frame password"
-                        type="password"
-                        maxlength="63"
-                        variant="outlined"
-                        hint="Set on the frame's own web interface. Without it the frame cannot be read, and placeholder settings are used until you supply it."
-                        persistent-hint
-                        class="mt-2"
-                      ></v-text-field>
-                    </div>
+            </v-tabs-window-item>
+          </v-tabs-window>
+        </v-card-text>
+        <v-card-actions>
+          <v-btn
+            v-if="!isAddingDevice"
+            color="info"
+            variant="text"
+            size="small"
+            :loading="syncingFromDevice"
+            :disabled="!scheduleSourcesReady"
+            @click="syncFromDevice"
+          >
+            <v-icon start>mdi-sync</v-icon>
+            Sync from Device
+          </v-btn>
+          <v-spacer></v-spacer>
+          <v-btn
+            color="grey"
+            variant="text"
+            @click="showEditDeviceDialog = false"
+            >Cancel</v-btn
+          >
+          <v-btn
+            color="primary"
+            @click="saveDevice"
+            :loading="savingDeviceConfig"
+            :disabled="
+              framePasswordBusy ||
+              (!isAddingDevice && deviceConfigState !== 'ready')
+            "
+            >{{ isAddingDevice ? 'Add' : 'Save' }}</v-btn
+          >
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
-                    <!-- Edit Device: full tabbed UI -->
-                    <v-tabs-window
-                      v-if="!isAddingDevice"
-                      v-model="deviceDialogTab"
-                      :touch="false"
-                    >
-                      <!-- General Tab -->
-                      <v-tabs-window-item value="general">
-                        <v-row class="mt-1">
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model="editingDevice.name"
-                              label="Device Name"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                            ></v-text-field>
-                          </v-col>
-                        </v-row>
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <v-select
-                              v-model="deviceConfig.display_orientation"
-                              :items="orientationOptions"
-                              label="Display Orientation"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                            ></v-select>
-                          </v-col>
-                          <v-col cols="12" md="6">
-                            <v-select
-                              v-model="deviceConfig.display_rotation_deg"
-                              :items="[
-                                { title: '0°', value: 0 },
-                                { title: '90°', value: 90 },
-                                { title: '180°', value: 180 },
-                                { title: '270°', value: 270 },
-                              ]"
-                              label="Display Rotation (deg)"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                            ></v-select>
-                          </v-col>
-                        </v-row>
-                        <!-- Time zone (#128). The frame stores a POSIX TZ
-                             rule and applies it with tzset(), so a zone
-                             with DST works; the picker names the rule,
-                             the advanced field takes any rule verbatim. -->
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <!-- Its extras sit inside the field, as on the
-                                 frame's own settings page -->
-                            <v-autocomplete
-                              v-model="tzZone"
-                              :items="tzItems"
-                              label="Time zone"
-                              variant="outlined"
-                              density="compact"
-                              auto-select-first
-                              :hint="tzHint"
-                              persistent-hint
-                              @focusin="selectTzSearch"
-                            >
-                              <template #append-inner>
-                                <v-btn
-                                  icon
-                                  variant="text"
-                                  size="x-small"
-                                  :aria-label="browserZoneLabel"
-                                  :disabled="
-                                    browserZoneRule === null ||
-                                    deviceConfig.timezone === browserZoneRule
-                                  "
-                                  @mousedown.stop
-                                  @keydown.stop
-                                  @click.stop="useBrowserZone"
-                                >
-                                  <v-icon>mdi-web</v-icon>
-                                  <v-tooltip activator="parent" location="top">
-                                    {{ browserZoneLabel }}
-                                  </v-tooltip>
-                                </v-btn>
-                                <v-btn
-                                  icon
-                                  variant="text"
-                                  size="x-small"
-                                  aria-label="Advanced: POSIX TZ rule"
-                                  :disabled="tzChoice.kind !== 'zone'"
-                                  @mousedown.stop
-                                  @keydown.stop
-                                  @click.stop="tzRuleShown = !tzRuleShown"
-                                >
-                                  <v-icon>mdi-pencil</v-icon>
-                                  <v-tooltip activator="parent" location="top">
-                                    Edit the POSIX TZ rule
-                                  </v-tooltip>
-                                </v-btn>
-                              </template>
-                            </v-autocomplete>
-                            <div
-                              v-if="tzCaveat !== null"
-                              class="text-caption text-warning mt-1"
-                            >
-                              {{ tzCaveat }}
-                            </div>
-                            <v-text-field
-                              v-if="tzRuleShown"
-                              v-model="deviceConfig.timezone"
-                              label="POSIX TZ rule"
-                              variant="outlined"
-                              density="compact"
-                              class="mt-3"
-                              spellcheck="false"
-                              autocapitalize="off"
-                              :error-messages="tzProblem ? [tzProblem] : []"
-                              hint="Any rule the frame's tzset() takes, e.g. EST5EDT,M3.2.0,M11.1.0. Fixed offsets count hours west: UTC-8 is UTC+8."
-                              persistent-hint
-                            ></v-text-field>
-                          </v-col>
-                        </v-row>
-                        <!-- Advanced, collapsed by default. The auto update
-                             switch renders only when the firmware reports
-                             auto_update. -->
-                        <v-expansion-panels
-                          v-if="showsReleaseChannel || deviceSupportsAutoUpdate"
-                          class="mt-2"
-                          variant="accordion"
-                        >
-                          <v-expansion-panel title="Advanced" elevation="0">
-                            <v-expansion-panel-text>
-                              <ReleaseChannel
-                                v-if="editingDevice.id && showsReleaseChannel"
-                                :key="
-                                  editingDevice.id +
-                                  ':' +
-                                  editingDeviceSavedHost
-                                "
-                                :device-id="editingDevice.id"
-                                :host="editingDeviceSavedHost"
-                              />
-                              <v-switch
-                                v-if="deviceSupportsAutoUpdate"
-                                v-model="deviceConfig.auto_update"
-                                label="Update firmware automatically"
-                                color="primary"
-                                density="compact"
-                                class="mt-4"
-                                hint="Checks daily and installs available updates. Returning from Dev to Stable requires a manual install."
-                                persistent-hint
-                              ></v-switch>
-                            </v-expansion-panel-text>
-                          </v-expansion-panel>
-                        </v-expansion-panels>
-                      </v-tabs-window-item>
-
-                      <!-- Network Tab: how this server reaches the frame. The
-                           frame's own network settings (WiFi, static IP, DNS,
-                           NTP) are set on the frame: it ignores them in a
-                           server push. -->
-                      <v-tabs-window-item value="network">
-                        <v-row class="mt-1">
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model="editingDevice.host"
-                              label="Host / IP"
-                              variant="outlined"
-                              density="compact"
-                              hide-details
-                            ></v-text-field>
-                          </v-col>
-                        </v-row>
-                        <div class="text-caption text-medium-emphasis mt-2">
-                          WiFi, static IP, DNS and NTP are set on the frame
-                          itself, under Settings &gt; Network on
-                          <a
-                            v-if="editingDeviceSavedHost"
-                            :href="deviceURLFor(editingDeviceSavedHost)"
-                            target="_blank"
-                            rel="noopener"
-                            >its web page</a
-                          ><template v-else>its web page</template>, while it is
-                          awake.
-                        </div>
-                        <v-row v-if="deviceSupportsHaUrl" class="mt-2">
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model="deviceConfig.ha_url"
-                              label="Home Assistant URL"
-                              placeholder="http://homeassistant.local:8123"
-                              maxlength="255"
-                              variant="outlined"
-                              density="compact"
-                              hint="Where the frame reports to Home Assistant. On firmware v2.26.0 or older, save while the frame is awake."
-                              persistent-hint
-                            ></v-text-field>
-                          </v-col>
-                        </v-row>
-                        <!-- Frame password (#130), where the frame's own web
-                             interface keeps it. Two different things: the
-                             field records the password the frame already
-                             has; the card below changes the frame itself. -->
-                        <div class="text-subtitle-2 mt-4">Frame password</div>
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model="deviceHttpPassword"
-                              :label="
-                                editingDevice.http_password_set &&
-                                deviceHostMoved
-                                  ? 'Frame password (enter it again for the new host)'
-                                  : editingDevice.http_password_set
-                                    ? 'Frame password (set — blank keeps it)'
-                                    : 'Frame password (only if enabled on the frame)'
-                              "
-                              type="password"
-                              maxlength="63"
-                              variant="outlined"
-                              density="compact"
-                              hint="The password the frame already has, so this server can reach it. Saving it here does not change the frame."
-                              persistent-hint
-                            ></v-text-field>
-                            <v-btn
-                              v-if="editingDevice.http_password_set"
-                              size="small"
-                              variant="text"
-                              color="error"
-                              class="mt-1"
-                              :disabled="framePasswordBusy"
-                              @click="clearDeviceHttpPassword"
-                              >Forget password</v-btn
-                            >
-                          </v-col>
-                        </v-row>
-                        <!-- Changes the frame itself, unlike the field above,
-                             which only tells this server what the frame has. -->
-                        <v-row>
-                          <v-col cols="12">
-                            <v-card variant="outlined" class="pa-3">
-                              <div class="text-subtitle-2">
-                                Password on the frame
-                              </div>
-                              <div class="text-body-2 text-medium-emphasis">
-                                {{
-                                  editingDevice.http_password_set
-                                    ? 'Changes the password the frame itself requires.'
-                                    : 'Makes the frame itself require a password.'
-                                }}
-                                The server signs in to the frame with the
-                                password it has stored, sets the new one on the
-                                frame, then stores that too. If the frame does
-                                not accept it, nothing changes.
-                              </div>
-                              <div
-                                v-if="framePasswordHostUnsaved"
-                                class="text-caption text-warning mt-2"
-                              >
-                                Save the new Host / IP first: this acts on the
-                                frame at the saved address.
-                              </div>
-                              <div
-                                v-if="framePasswordTypedUnsaved"
-                                class="text-caption text-warning mt-2"
-                              >
-                                Save the password typed above first: the server
-                                signs in to the frame with the saved one.
-                              </div>
-                              <div
-                                v-if="!framePasswordFormOpen"
-                                class="d-flex flex-wrap ga-2 mt-2"
-                              >
-                                <v-btn
-                                  size="small"
-                                  variant="tonal"
-                                  :disabled="
-                                    framePasswordBusy || !framePasswordReady
-                                  "
-                                  @click="openFramePasswordForm"
-                                  >{{
-                                    editingDevice.http_password_set
-                                      ? 'Change password on the frame'
-                                      : 'Set a password on the frame'
-                                  }}</v-btn
-                                >
-                                <v-btn
-                                  v-if="editingDevice.http_password_set"
-                                  size="small"
-                                  variant="tonal"
-                                  color="error"
-                                  :loading="framePasswordBusy"
-                                  :disabled="!framePasswordReady"
-                                  @click="turnOffFramePassword"
-                                  >Turn off password on the frame</v-btn
-                                >
-                              </div>
-                              <div v-else class="mt-2">
-                                <v-row dense>
-                                  <v-col cols="12" md="6">
-                                    <v-text-field
-                                      v-model="newFramePassword"
-                                      label="New frame password"
-                                      type="password"
-                                      autocomplete="new-password"
-                                      variant="outlined"
-                                      density="compact"
-                                      hide-details="auto"
-                                    ></v-text-field>
-                                  </v-col>
-                                  <v-col cols="12" md="6">
-                                    <v-text-field
-                                      v-model="newFramePasswordRepeat"
-                                      label="Repeat new frame password"
-                                      type="password"
-                                      autocomplete="new-password"
-                                      variant="outlined"
-                                      density="compact"
-                                      hide-details="auto"
-                                      :error-messages="
-                                        framePasswordTouched
-                                          ? framePasswordProblem || []
-                                          : []
-                                      "
-                                    ></v-text-field>
-                                  </v-col>
-                                </v-row>
-                                <div class="d-flex flex-wrap ga-2 mt-2">
-                                  <v-btn
-                                    size="small"
-                                    color="primary"
-                                    :loading="framePasswordBusy"
-                                    :disabled="!framePasswordReady"
-                                    @click="applyFramePassword"
-                                    >Change on the frame</v-btn
-                                  >
-                                  <v-btn
-                                    size="small"
-                                    variant="text"
-                                    :disabled="framePasswordBusy"
-                                    @click="closeFramePasswordForm"
-                                    >Cancel</v-btn
-                                  >
-                                </div>
-                              </div>
-                              <v-alert
-                                v-if="framePasswordNote"
-                                :type="framePasswordNote.type"
-                                variant="tonal"
-                                density="compact"
-                                class="mt-3"
-                                >{{ framePasswordNote.text }}</v-alert
-                              >
-                            </v-card>
-                          </v-col>
-                        </v-row>
-                      </v-tabs-window-item>
-
-                      <!-- Auto Rotate Tab -->
-                      <v-tabs-window-item value="autoRotate">
-                        <v-switch
-                          v-model="deviceConfig.auto_rotate"
-                          label="Enable Auto-Rotate"
-                          color="primary"
-                          hide-details
-                          class="mt-2 mb-2"
-                        />
-                        <!-- Nothing here applies while it is off -->
-                        <div v-if="deviceConfig.auto_rotate" class="ml-sm-10">
-                          <v-progress-linear
-                            v-if="!scheduleSourcesReady"
-                            indeterminate
-                            color="primary"
-                            class="my-4"
-                          />
-                          <RotationSchedule
-                            v-else
-                            v-model="deviceConfig.rotate_schedules"
-                            :sleep="
-                              deviceSupportsCron ? null : sleepPreviewWindow
-                            "
-                            :supports-cron="deviceSupportsCron"
-                            :supports-sources="deviceSupportsSchedules"
-                            :server-image-url="serverImageUrl"
-                            :server-base-url="form.device_image_base_url"
-                            :server-urls="serverUrls"
-                            :binding-label="scheduleBindingLabel"
-                          >
-                            <template #binding="{ binding, scheduleId }">
-                              <ScheduleBindingEditor
-                                :binding="binding"
-                                :load-albums="
-                                  (src: string) =>
-                                    loadScheduleAlbums(scheduleId, src)
-                                "
-                                :source-items="deviceSourceItems"
-                                :source-of="scheduleSourceOf"
-                                :album-options="scheduleAlbumOptions"
-                                :ordered-sources="orderedSources"
-                                :rotation-order-items="rotationOrderItems"
-                              />
-                            </template>
-                          </RotationSchedule>
-                          <!-- Grouped like the frame's own settings page;
-                               a frame with schedules sets them per schedule,
-                               in the schedule's dialog -->
-                          <v-card
-                            v-if="
-                              !deviceSupportsSchedules && scheduleSourcesReady
-                            "
-                            variant="outlined"
-                            class="mt-4"
-                          >
-                            <v-card-title class="text-subtitle-1"
-                              >Image source</v-card-title
-                            >
-                            <v-card-text class="pt-2">
-                              <v-select
-                                v-if="!deviceSupportsSchedules"
-                                v-model="deviceConfig.rotation_mode"
-                                :items="[
-                                  { title: 'Local Storage', value: 'storage' },
-                                  { title: 'URL', value: 'url' },
-                                ]"
-                                label="Rotation Mode"
-                                variant="outlined"
-                                density="compact"
-                                class="mb-2"
-                              />
-
-                              <!-- URL source config (shown when rotation mode is URL) -->
-                              <div v-if="deviceUsesUrl">
-                                <v-checkbox
-                                  v-if="!deviceSupportsSchedules"
-                                  v-model="useThisServer"
-                                  label="Use this server as image source"
-                                  color="primary"
-                                  hide-details
-                                  class="mb-2"
-                                />
-
-                                <!-- This server: source dropdown -->
-                                <v-select
-                                  v-if="serverSource"
-                                  v-model="deviceSourceKey"
-                                  :items="deviceSourceItems"
-                                  item-title="title"
-                                  item-value="value"
-                                  label="Source on this server"
-                                  variant="outlined"
-                                  density="compact"
-                                  hide-details
-                                  class="mb-2 ml-8"
-                                  :menu-props="{ maxHeight: 420 }"
-                                >
-                                  <template #selection="{ item }">
-                                    <span class="text-truncate">{{
-                                      item.raw.title
-                                    }}</span>
-                                    <span
-                                      v-if="
-                                        item.raw.group &&
-                                        item.raw.group !== item.raw.title
-                                      "
-                                      class="text-caption text-grey ml-2"
-                                      >{{ item.raw.group }}</span
-                                    >
-                                  </template>
-                                  <template #item="{ props: itemProps, item }">
-                                    <v-list-item
-                                      v-bind="itemProps"
-                                      :title="item.raw.title"
-                                      :subtitle="item.raw.subtitle"
-                                      :prepend-icon="item.raw.icon"
-                                    >
-                                      <template
-                                        v-if="item.raw.notConnected"
-                                        #append
-                                      >
-                                        <v-chip size="x-small" variant="tonal"
-                                          >Not connected</v-chip
-                                        >
-                                      </template>
-                                    </v-list-item>
-                                  </template>
-                                </v-select>
-
-                                <!-- Per-frame album selection for the chosen source -->
-                                <div
-                                  v-if="
-                                    serverSource && selectedSource === 'gallery'
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Albums for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="deviceGalleryAlbumIds"
-                                    all-label="All gallery photos"
-                                    :albums="deviceGalleryAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No gallery albums yet. Create them under Settings → Gallery → Albums."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <div
-                                  v-if="
-                                    serverSource &&
-                                    selectedSource === 'immich' &&
-                                    hasConnections('immich')
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Albums for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="deviceImmichAlbumIds"
-                                    all-label="All synced Immich photos"
-                                    :albums="deviceImmichAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No synced Immich albums. Add some in Data Sources → Immich first."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <div
-                                  v-if="
-                                    serverSource &&
-                                    selectedSource === 'nextcloud_memories' &&
-                                    hasConnections('nextcloud_memories')
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Albums for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="deviceNextcloudAlbumIds"
-                                    all-label="All synced Nextcloud photos"
-                                    :albums="deviceNextcloudAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No synced Nextcloud albums. Add some in Data Sources → Nextcloud Memories first."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <div
-                                  v-if="
-                                    serverSource &&
-                                    selectedSource === 'synology_photos' &&
-                                    hasConnections('synology_photos')
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Albums for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="deviceSynologyAlbumIds"
-                                    all-label="All synced Synology photos"
-                                    :albums="deviceSynologyAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No synced Synology albums. Add some in Data Sources → Synology first."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <div
-                                  v-if="
-                                    serverSource &&
-                                    selectedSource === 'unsplash'
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Topics for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="deviceUnsplashAlbumIds"
-                                    all-label="All synced Unsplash photos"
-                                    :albums="deviceUnsplashAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No synced Unsplash topics. Add some in Data Sources → Unsplash first."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <div
-                                  v-if="
-                                    serverSource && selectedSource === 'pexels'
-                                  "
-                                  class="mb-2 ml-8"
-                                >
-                                  <div class="text-caption text-grey mb-1">
-                                    Topics for this frame:
-                                  </div>
-                                  <AlbumPicker
-                                    v-model="devicePexelsAlbumIds"
-                                    all-label="All synced Pexels photos"
-                                    :albums="devicePexelsAlbumOptions"
-                                    label-field="name"
-                                    :max-height="220"
-                                    empty-text="No synced Pexels topics. Add some in Data Sources → Pexels first."
-                                  ></AlbumPicker>
-                                </div>
-
-                                <v-select
-                                  v-if="
-                                    serverSource &&
-                                    orderedSources.includes(selectedSource)
-                                  "
-                                  v-model="editingDevice.rotation_order"
-                                  :items="rotationOrderItems"
-                                  label="Rotation order"
-                                  variant="outlined"
-                                  density="compact"
-                                  hide-details
-                                  class="mb-2 ml-8"
-                                ></v-select>
-
-                                <!-- Custom URL -->
-                                <v-text-field
-                                  v-if="
-                                    !deviceSupportsSchedules && !useThisServer
-                                  "
-                                  v-model="deviceConfig.image_url"
-                                  label="Image URL"
-                                  variant="outlined"
-                                  density="compact"
-                                  hide-details
-                                  class="mb-2 ml-8"
-                                />
-
-                                <v-checkbox
-                                  v-if="!deviceSupportsSchedules"
-                                  v-model="deviceConfig.save_downloaded_images"
-                                  label="Save downloaded images to Downloads album"
-                                  color="primary"
-                                  hide-details
-                                  class="mb-2"
-                                />
-                              </div>
-                            </v-card-text>
-                          </v-card>
-                        </div>
-
-                        <!-- Sleep Schedule: legacy quiet-hours, only for
-                             pre-cron firmware. Newer firmware expresses the
-                             active window in the cron rules instead. -->
-                        <template v-if="!deviceSupportsCron">
-                          <v-divider class="my-3" />
-                          <v-switch
-                            v-model="deviceConfig.sleep_schedule_enabled"
-                            label="Enable Sleep Schedule"
-                            color="primary"
-                            hide-details
-                            class="mb-2"
-                          />
-                          <div
-                            v-if="deviceConfig.sleep_schedule_enabled"
-                            class="ml-sm-10"
-                          >
-                            <v-row dense>
-                              <v-col cols="12" sm="6">
-                                <v-text-field
-                                  v-model="deviceConfig.sleep_start_time"
-                                  label="From"
-                                  type="time"
-                                  variant="outlined"
-                                  density="compact"
-                                  hide-details
-                                />
-                              </v-col>
-                              <v-col cols="12" sm="6">
-                                <v-text-field
-                                  v-model="deviceConfig.sleep_end_time"
-                                  label="To"
-                                  type="time"
-                                  variant="outlined"
-                                  density="compact"
-                                  hide-details
-                                />
-                              </v-col>
-                            </v-row>
-                          </div>
-                        </template>
-
-                        <v-divider class="my-4" />
-
-                        <!-- Display Settings section header -->
-                        <div class="text-body-1 font-weight-medium mb-4">
-                          Display Settings
-                        </div>
-                        <div class="ml-sm-10">
-                          <v-checkbox
-                            v-model="editingDevice.enable_collage"
-                            label="Enable Collage Mode"
-                            color="primary"
-                            hide-details
-                            class="mt-2 mb-1"
-                          ></v-checkbox>
-                        </div>
-
-                        <v-divider class="my-4" />
-
-                        <!-- Overlay section -->
-                        <div class="text-body-1 font-weight-medium mb-4">
-                          Overlay
-                        </div>
-                        <div class="ml-sm-10">
-                          <div class="d-flex ga-4 flex-wrap">
-                            <v-checkbox
-                              v-model="editingDevice.show_date"
-                              label="Show Date"
-                              color="primary"
-                              hide-details
-                            ></v-checkbox>
-                            <v-checkbox
-                              v-model="editingDevice.show_photo_date"
-                              label="Show Photo Date"
-                              color="primary"
-                              hide-details
-                            ></v-checkbox>
-                            <v-checkbox
-                              v-model="editingDevice.show_weather"
-                              label="Show Weather"
-                              color="primary"
-                              hide-details
-                            ></v-checkbox>
-                          </div>
-                          <!-- One format for today's date and the photo's date. -->
-                          <v-select
-                            v-if="
-                              editingDevice.show_date ||
-                              editingDevice.show_photo_date
-                            "
-                            v-model="editingDevice.date_format"
-                            :items="dateFormatOptions"
-                            item-title="label"
-                            item-value="value"
-                            label="Date Format"
-                            variant="outlined"
-                            density="compact"
-                            :hint="
-                              editingDevice.show_photo_date &&
-                              !editingDevice.date_format
-                                ? 'With the default, the photo date is shown as Jan 02, 2006.'
-                                : ''
-                            "
-                            :persistent-hint="
-                              editingDevice.show_photo_date &&
-                              !editingDevice.date_format
-                            "
-                            :hide-details="
-                              !(
-                                editingDevice.show_photo_date &&
-                                !editingDevice.date_format
-                              )
-                            "
-                            class="mt-3"
-                          ></v-select>
-                          <v-row
-                            v-if="editingDevice.show_weather"
-                            dense
-                            class="mt-3"
-                          >
-                            <v-col cols="12" sm="6">
-                              <v-text-field
-                                v-model.number="editingDevice.weather_lat"
-                                label="Latitude"
-                                variant="outlined"
-                                density="compact"
-                                hide-details
-                                type="number"
-                              ></v-text-field>
-                            </v-col>
-                            <v-col cols="12" sm="6">
-                              <v-text-field
-                                v-model.number="editingDevice.weather_lon"
-                                label="Longitude"
-                                variant="outlined"
-                                density="compact"
-                                hide-details
-                                type="number"
-                              ></v-text-field>
-                            </v-col>
-                          </v-row>
-                          <v-tooltip
-                            :disabled="calendarAccounts.length > 0"
-                            location="top"
-                            text="Add a Google account under Settings → Calendar first"
-                          >
-                            <template #activator="{ props }">
-                              <div v-bind="props" class="d-inline-flex">
-                                <v-checkbox
-                                  v-model="editingDevice.show_calendar"
-                                  label="Show Google Calendar Events"
-                                  color="primary"
-                                  hide-details
-                                  class="mt-2 mb-1"
-                                  :disabled="calendarAccounts.length === 0"
-                                ></v-checkbox>
-                              </div>
-                            </template>
-                          </v-tooltip>
-                          <template
-                            v-if="
-                              editingDevice.show_calendar &&
-                              calendarAccounts.length > 0
-                            "
-                          >
-                            <v-select
-                              v-model="editingDevice.calendar_connection_id"
-                              :items="calendarAccountOptions"
-                              item-title="title"
-                              item-value="value"
-                              label="Google account"
-                              variant="outlined"
-                              density="compact"
-                              class="mt-2"
-                              @update:model-value="
-                                editingDevice.calendar_id = ''
-                              "
-                            ></v-select>
-                            <v-select
-                              v-model="editingDevice.calendar_id"
-                              :items="deviceCalendars"
-                              item-title="summary"
-                              item-value="id"
-                              label="Select Calendar"
-                              variant="outlined"
-                              density="compact"
-                              class="mt-2"
-                              :loading="deviceCalendarsLoading"
-                              :hint="deviceCalendarsHint"
-                              :persistent-hint="!!deviceCalendarsHint"
-                            ></v-select>
-                            <v-select
-                              v-model="editingDevice.max_calendar_events"
-                              :items="calendarEventCountOptions"
-                              item-title="title"
-                              item-value="value"
-                              label="Calendar events to show"
-                              variant="outlined"
-                              density="compact"
-                              class="mt-2"
-                              hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
-                              persistent-hint
-                            ></v-select>
-                          </template>
-                        </div>
-
-                        <v-divider class="my-4" />
-
-                        <!-- Layout section -->
-                        <div class="text-body-1 font-weight-medium mb-4">
-                          Layout
-                        </div>
-                        <div class="ml-sm-10">
-                          <div class="d-flex flex-wrap ga-3 mb-3">
-                            <v-card
-                              v-for="opt in filteredLayoutOptions"
-                              :key="opt.value"
-                              :variant="
-                                editingDevice.layout === opt.value
-                                  ? 'outlined'
-                                  : 'flat'
-                              "
-                              :color="
-                                editingDevice.layout === opt.value
-                                  ? 'primary'
-                                  : undefined
-                              "
-                              class="layout-preview-card pa-2 text-center"
-                              style="width: 100px; cursor: pointer"
-                              @click="editingDevice.layout = opt.value"
-                            >
-                              <div
-                                class="layout-preview mb-1"
-                                v-html="
-                                  getLayoutPreviewSvg(
-                                    opt.value,
-                                    deviceConfig.display_orientation ||
-                                      editingDevice.orientation ||
-                                      'landscape'
-                                  )
-                                "
-                              ></div>
-                              <div
-                                class="text-caption"
-                                style="line-height: 1.2"
-                              >
-                                {{ opt.title }}
-                              </div>
-                            </v-card>
-                          </div>
-                        </div>
-                      </v-tabs-window-item>
-
-                      <!-- Power Tab -->
-                      <v-tabs-window-item value="power">
-                        <v-switch
-                          v-model="deviceConfig.deep_sleep_enabled"
-                          label="Enable Deep Sleep"
-                          color="primary"
-                          class="mt-2"
-                          hide-details
-                        />
-                        <v-expand-transition>
-                          <v-alert
-                            v-if="!deviceConfig.deep_sleep_enabled"
-                            type="warning"
-                            variant="tonal"
-                            density="compact"
-                            class="mt-4"
-                          >
-                            <strong>Power Consumption Notice</strong><br />
-                            Disabling deep sleep keeps the HTTP server
-                            accessible but significantly increases power
-                            consumption. Only disable if permanently powered via
-                            USB.
-                          </v-alert>
-                        </v-expand-transition>
-
-                        <v-divider class="my-4" />
-
-                        <v-switch
-                          v-model="deviceConfig.low_battery_indicator"
-                          label="Show a low battery badge on the picture"
-                          color="primary"
-                          hint="A small empty-battery icon in the top-right corner of the picture, drawn when the battery is at or below the threshold. Never shown on USB power or while charging."
-                          persistent-hint
-                        />
-                        <v-slider
-                          v-model="deviceConfig.low_battery_threshold"
-                          :disabled="!deviceConfig.low_battery_indicator"
-                          label="Low battery threshold"
-                          :min="5"
-                          :max="50"
-                          :step="5"
-                          thumb-label="always"
-                          color="primary"
-                          class="mt-6"
-                        >
-                          <template #thumb-label="{ modelValue }">
-                            {{ modelValue }}%
-                          </template>
-                        </v-slider>
-                      </v-tabs-window-item>
-
-                      <!-- Processing Tab (matches device webapp ProcessingControls) -->
-                      <v-tabs-window-item value="processing">
-                        <v-row class="mt-1">
-                          <v-col cols="12">
-                            <v-card variant="outlined" class="mb-2">
-                              <v-card-subtitle class="pt-3"
-                                >Processing Preset</v-card-subtitle
-                              >
-                              <v-card-text>
-                                <v-btn-toggle
-                                  v-model="processingPreset"
-                                  mandatory
-                                  color="primary"
-                                  variant="outlined"
-                                  class="wrap-toggle"
-                                  @update:model-value="applyProcessingPreset"
-                                >
-                                  <v-btn
-                                    v-for="p in processingPresetOptions"
-                                    :key="p.value"
-                                    :value="p.value"
-                                  >
-                                    {{ p.title }}
-                                  </v-btn>
-                                </v-btn-toggle>
-                              </v-card-text>
-                            </v-card>
-                          </v-col>
-                        </v-row>
-                        <!-- Layout first, matching the device web app -->
-                        <v-row>
-                          <v-col cols="12" md="4">
-                            <v-select
-                              v-model="deviceProcessing.scaleMode"
-                              :items="[
-                                {
-                                  title: 'Cover (fill, may crop)',
-                                  value: 'cover',
-                                },
-                                {
-                                  title: 'Fit (show entire photo)',
-                                  value: 'fit',
-                                },
-                              ]"
-                              label="Scale Mode"
-                              variant="outlined"
-                              density="compact"
-                            ></v-select>
-                          </v-col>
-                          <v-col
-                            v-if="deviceProcessing.scaleMode === 'fit'"
-                            cols="12"
-                            md="4"
-                          >
-                            <v-select
-                              v-model="deviceProcessing.backgroundColor"
-                              :items="[
-                                { title: 'White', value: 'white' },
-                                { title: 'Black', value: 'black' },
-                              ]"
-                              label="Background Color"
-                              variant="outlined"
-                              density="compact"
-                            ></v-select>
-                          </v-col>
-                        </v-row>
-                        <v-row v-if="!dithersOnDevice">
-                          <v-col cols="12" md="4">
-                            <v-select
-                              v-model="deviceProcessing.ditherAlgorithm"
-                              :items="ditherOptions"
-                              item-title="title"
-                              item-value="value"
-                              label="Dithering Algorithm"
-                              variant="outlined"
-                              density="compact"
-                            />
-                          </v-col>
-                          <v-col cols="12" md="4">
-                            <v-select
-                              v-model="deviceProcessing.colorMethod"
-                              :items="[
-                                { title: 'RGB', value: 'rgb' },
-                                { title: 'LAB', value: 'lab' },
-                              ]"
-                              label="Color Matching"
-                              variant="outlined"
-                              density="compact"
-                            />
-                          </v-col>
-                        </v-row>
-
-                        <v-row>
-                          <v-col cols="12" md="4">
-                            <v-slider
-                              v-model="deviceProcessing.exposure"
-                              :min="0.5"
-                              :max="2.0"
-                              :step="0.01"
-                              label="Exposure"
-                              thumb-label
-                              color="primary"
-                              class="proc-slider"
-                            >
-                              <template #append>
-                                <span class="text-body-2">{{
-                                  deviceProcessing.exposure.toFixed(2)
-                                }}</span>
-                              </template>
-                            </v-slider>
-                          </v-col>
-                          <v-col v-if="!isGrayscale" cols="12" md="4">
-                            <v-slider
-                              v-model="deviceProcessing.saturation"
-                              :min="0.5"
-                              :max="2.0"
-                              :step="0.01"
-                              label="Saturation"
-                              thumb-label
-                              color="primary"
-                              class="proc-slider"
-                            >
-                              <template #append>
-                                <span class="text-body-2">{{
-                                  deviceProcessing.saturation.toFixed(2)
-                                }}</span>
-                              </template>
-                            </v-slider>
-                          </v-col>
-                          <v-col v-if="!dithersOnDevice" cols="12" md="4">
-                            <v-checkbox
-                              v-model="deviceProcessing.compressDynamicRange"
-                              label="Compress Dynamic Range"
-                              hint="Map brightness to display's actual white point"
-                              persistent-hint
-                              color="primary"
-                              density="compact"
-                            />
-                          </v-col>
-                        </v-row>
-
-                        <v-row>
-                          <v-col cols="12" md="4">
-                            <v-select
-                              v-model="deviceProcessing.toneMode"
-                              :items="[
-                                { title: 'Contrast', value: 'contrast' },
-                                { title: 'S-Curve', value: 'scurve' },
-                              ]"
-                              label="Tone Mapping"
-                              variant="outlined"
-                              density="compact"
-                            />
-                          </v-col>
-                          <v-col
-                            v-if="deviceProcessing.toneMode !== 'scurve'"
-                            cols="12"
-                            md="4"
-                          >
-                            <v-slider
-                              v-model="deviceProcessing.contrast"
-                              :min="0.5"
-                              :max="2.0"
-                              :step="0.01"
-                              label="Contrast"
-                              thumb-label
-                              color="primary"
-                              class="proc-slider"
-                            >
-                              <template #append>
-                                <span class="text-body-2">{{
-                                  deviceProcessing.contrast.toFixed(2)
-                                }}</span>
-                              </template>
-                            </v-slider>
-                          </v-col>
-                        </v-row>
-
-                        <v-expand-transition>
-                          <v-card
-                            v-if="deviceProcessing.toneMode === 'scurve'"
-                            variant="tonal"
-                            class="mt-2"
-                          >
-                            <v-card-subtitle class="pt-3"
-                              >S-Curve Parameters</v-card-subtitle
-                            >
-                            <v-card-text>
-                              <v-row>
-                                <v-col cols="12" md="6">
-                                  <v-slider
-                                    v-model="deviceProcessing.strength"
-                                    :min="0"
-                                    :max="1"
-                                    :step="0.01"
-                                    label="Strength"
-                                    thumb-label
-                                    color="primary"
-                                  >
-                                    <template #append
-                                      ><span class="text-body-2">{{
-                                        deviceProcessing.strength.toFixed(2)
-                                      }}</span></template
-                                    >
-                                  </v-slider>
-                                </v-col>
-                                <v-col cols="12" md="6">
-                                  <v-slider
-                                    v-model="deviceProcessing.shadowBoost"
-                                    :min="-1"
-                                    :max="1"
-                                    :step="0.01"
-                                    label="Shadow Boost"
-                                    thumb-label
-                                    color="primary"
-                                  >
-                                    <template #append
-                                      ><span class="text-body-2">{{
-                                        deviceProcessing.shadowBoost.toFixed(2)
-                                      }}</span></template
-                                    >
-                                  </v-slider>
-                                </v-col>
-                                <v-col cols="12" md="6">
-                                  <v-slider
-                                    v-model="deviceProcessing.highlightCompress"
-                                    :min="0.5"
-                                    :max="5"
-                                    :step="0.01"
-                                    label="Highlight Compress"
-                                    thumb-label
-                                    color="primary"
-                                  >
-                                    <template #append
-                                      ><span class="text-body-2">{{
-                                        deviceProcessing.highlightCompress.toFixed(
-                                          2
-                                        )
-                                      }}</span></template
-                                    >
-                                  </v-slider>
-                                </v-col>
-                                <v-col cols="12" md="6">
-                                  <v-slider
-                                    v-model="deviceProcessing.midpoint"
-                                    :min="0.3"
-                                    :max="0.7"
-                                    :step="0.01"
-                                    label="Midpoint"
-                                    thumb-label
-                                    color="primary"
-                                  >
-                                    <template #append
-                                      ><span class="text-body-2">{{
-                                        deviceProcessing.midpoint.toFixed(2)
-                                      }}</span></template
-                                    >
-                                  </v-slider>
-                                </v-col>
-                              </v-row>
-                            </v-card-text>
-                          </v-card>
-                        </v-expand-transition>
-                      </v-tabs-window-item>
-
-                      <!-- AI Generation Tab -->
-                      <v-tabs-window-item value="ai">
-                        <v-alert
-                          type="info"
-                          variant="tonal"
-                          density="compact"
-                          class="mt-2 mb-4"
-                        >
-                          API keys are stored on the device for client-side AI
-                          image generation. Server-side AI provider/model/prompt
-                          are used when the image source is set to AI
-                          Generation.
-                        </v-alert>
-
-                        <v-text-field
-                          v-model="deviceConfig.openai_api_key"
-                          label="OpenAI API Key"
-                          variant="outlined"
-                          density="compact"
-                          type="password"
-                          placeholder="sk-..."
-                          hint="Get your API key at platform.openai.com"
-                          persistent-hint
-                          class="mb-4"
-                        >
-                          <template #message>
-                            Get your API key at
-                            <a
-                              href="https://platform.openai.com/api-keys"
-                              target="_blank"
-                              class="text-primary text-decoration-none"
-                              >platform.openai.com</a
-                            >
-                          </template>
-                        </v-text-field>
-                        <v-text-field
-                          v-model="deviceConfig.google_api_key"
-                          label="Google Gemini API Key"
-                          variant="outlined"
-                          density="compact"
-                          type="password"
-                          hint="Get your API key at aistudio.google.com"
-                          persistent-hint
-                          class="mb-4"
-                        >
-                          <template #message>
-                            Get your API key at
-                            <a
-                              href="https://aistudio.google.com/app/apikey"
-                              target="_blank"
-                              class="text-primary text-decoration-none"
-                              >aistudio.google.com</a
-                            >
-                          </template>
-                        </v-text-field>
-
-                        <v-divider class="my-4" />
-                        <div class="text-body-1 font-weight-medium mb-4">
-                          Server-Side AI Generation
-                        </div>
-
-                        <v-select
-                          v-model="editingDevice.ai_provider"
-                          :items="[
-                            { title: 'None', value: '' },
-                            { title: 'OpenAI', value: 'openai' },
-                            { title: 'Google Gemini', value: 'google' },
-                          ]"
-                          label="AI Provider"
-                          variant="outlined"
-                          density="compact"
-                          hide-details
-                          class="mb-3"
-                        ></v-select>
-                        <v-select
-                          v-if="editingDevice.ai_provider"
-                          v-model="editingDevice.ai_model"
-                          :items="
-                            aiModelOptionsForProvider(editingDevice.ai_provider)
-                          "
-                          label="Model"
-                          variant="outlined"
-                          density="compact"
-                          hide-details
-                          class="mb-3"
-                        ></v-select>
-                        <v-textarea
-                          v-if="editingDevice.ai_provider"
-                          v-model="editingDevice.ai_prompt"
-                          label="Prompt"
-                          variant="outlined"
-                          density="compact"
-                          rows="3"
-                          placeholder="A beautiful landscape painting..."
-                          hide-details
-                        ></v-textarea>
-                      </v-tabs-window-item>
-
-                      <!-- Palette Tab (matches device webapp PaletteCalibration) -->
-                      <v-tabs-window-item value="palette">
-                        <v-row class="mt-2">
-                          <v-col
-                            v-for="colorName in paletteColors"
-                            :key="colorName"
-                            cols="6"
-                            md="4"
-                            lg="2"
-                          >
-                            <v-card variant="outlined">
-                              <div
-                                class="color-swatch"
-                                :style="{
-                                  backgroundColor: `rgb(${devicePalette[colorName].r}, ${devicePalette[colorName].g}, ${devicePalette[colorName].b})`,
-                                }"
-                              />
-                              <v-card-text class="pa-2">
-                                <div
-                                  class="text-subtitle-2 text-capitalize mb-2"
-                                >
-                                  {{ colorName }}
-                                </div>
-                                <v-text-field
-                                  v-model.number="devicePalette[colorName].r"
-                                  label="R"
-                                  type="number"
-                                  :min="0"
-                                  :max="255"
-                                  density="compact"
-                                  variant="outlined"
-                                  class="mb-1"
-                                />
-                                <v-text-field
-                                  v-model.number="devicePalette[colorName].g"
-                                  label="G"
-                                  type="number"
-                                  :min="0"
-                                  :max="255"
-                                  density="compact"
-                                  variant="outlined"
-                                  class="mb-1"
-                                />
-                                <v-text-field
-                                  v-model.number="devicePalette[colorName].b"
-                                  label="B"
-                                  type="number"
-                                  :min="0"
-                                  :max="255"
-                                  density="compact"
-                                  variant="outlined"
-                                />
-                              </v-card-text>
-                            </v-card>
-                          </v-col>
-                        </v-row>
-                        <v-btn
-                          variant="text"
-                          color="error"
-                          size="small"
-                          class="mt-2"
-                          @click="
-                            Object.assign(devicePalette, defaultPalette())
-                          "
-                          >Reset to Defaults</v-btn
-                        >
-                      </v-tabs-window-item>
-
-                      <!-- Grayscale Calibration Tab (mirrors device webapp GrayscaleCalibration) -->
-                      <v-tabs-window-item value="grayscale">
-                        <v-alert
-                          type="info"
-                          variant="tonal"
-                          density="compact"
-                          class="mt-2 mb-4"
-                        >
-                          Calibrate the measured luminance of your grayscale
-                          panel. These two values are the relative luminance (Y,
-                          0&ndash;1) of full black and full white as displayed
-                          by your specific panel. They drive the grayscale
-                          dithering and dynamic-range compression.
-                        </v-alert>
-
-                        <p class="text-body-2 mb-4">
-                          Keeping <strong>black luminance at 0</strong> renders
-                          shadows as pure black for a punchier, higher-contrast
-                          result. Raising it toward your panel's real black
-                          makes the on-screen preview match what the panel
-                          actually shows (WYSIWYG). You can measure these by
-                          displaying a full-black image, then a full-white
-                          image, and metering the panel's luminance.
-                        </p>
-
-                        <v-row>
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model.number="grayscaleCal.black_y"
-                              label="Black luminance (Y)"
-                              type="number"
-                              :min="0"
-                              :max="1"
-                              :step="0.001"
-                              variant="outlined"
-                              density="compact"
-                              hint="Measured relative luminance of full black (0–1). 0 keeps shadows pure black."
-                              persistent-hint
-                            />
-                          </v-col>
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model.number="grayscaleCal.white_y"
-                              label="White luminance (Y)"
-                              type="number"
-                              :min="0"
-                              :max="1"
-                              :step="0.01"
-                              variant="outlined"
-                              density="compact"
-                              hint="Measured relative luminance of full white (0–1). Default 0.65."
-                              persistent-hint
-                            />
-                          </v-col>
-                          <v-col cols="12" md="6">
-                            <v-text-field
-                              v-model.number="grayscaleCal.gamma"
-                              label="Mid-tone gamma"
-                              type="number"
-                              :min="0.2"
-                              :max="4"
-                              :step="0.05"
-                              variant="outlined"
-                              density="compact"
-                              hint="Mid-level shaping; 1.0 = neutral, >1 darkens mid-tones. Default 1.42."
-                              persistent-hint
-                            />
-                          </v-col>
-                        </v-row>
-
-                        <v-btn
-                          variant="text"
-                          color="error"
-                          size="small"
-                          class="mt-2"
-                          @click="
-                            Object.assign(grayscaleCal, {
-                              black_y: 0.009,
-                              white_y: 0.65,
-                              gamma: 1.42,
-                            })
-                          "
-                          >Reset to Defaults</v-btn
-                        >
-                      </v-tabs-window-item>
-                    </v-tabs-window>
-                  </v-card-text>
-                  <v-card-actions>
-                    <v-btn
-                      v-if="!isAddingDevice"
-                      color="info"
-                      variant="text"
-                      size="small"
-                      :loading="syncingFromDevice"
-                      :disabled="!scheduleSourcesReady"
-                      @click="syncFromDevice"
-                    >
-                      <v-icon start>mdi-sync</v-icon>
-                      Sync from Device
-                    </v-btn>
-                    <v-spacer></v-spacer>
-                    <v-btn
-                      color="grey"
-                      variant="text"
-                      @click="showEditDeviceDialog = false"
-                      >Cancel</v-btn
-                    >
-                    <v-btn
-                      color="primary"
-                      @click="saveDevice"
-                      :loading="savingDeviceConfig"
-                      :disabled="
-                        framePasswordBusy ||
-                        (!isAddingDevice && deviceConfigState !== 'ready')
-                      "
-                      >{{ isAddingDevice ? 'Add' : 'Save' }}</v-btn
-                    >
-                  </v-card-actions>
-                </v-card>
-              </v-dialog>
-            </v-card-text>
-          </v-window-item>
-        </v-window>
-      </div>
-
-      <ConfirmDialog ref="confirmDialog" />
-    </v-card>
+    <ConfirmDialog ref="confirmDialog" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, nextTick, reactive, ref, computed, watch } from 'vue';
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  reactive,
+  ref,
+  watch,
+} from 'vue';
 import { useDisplay } from 'vuetify';
 import { useSettingsStore } from '../stores/settings';
 import { inUseMessage } from '../utils/inUse';
@@ -2524,6 +2246,7 @@ import {
 import { useGalleryStore } from '../stores/gallery';
 import { useAuthStore } from '../stores/auth';
 import { useSnackbar } from '../composables/useSnackbar';
+import { usePageLocation } from '../composables/usePageLocation';
 import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
 import { isFrameAuthRefusal } from '../utils/frameAuth';
 import {
@@ -2546,7 +2269,8 @@ import {
 } from '../api';
 import Gallery from './Gallery.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
-import SourcePicker from './SourcePicker.vue';
+import FramesTab from './FramesTab.vue';
+import PhotosTab from './PhotosTab.vue';
 import UrlSources from './UrlSources.vue';
 import AddConnectionDialog from './AddConnectionDialog.vue';
 import CalendarConnectionCard from './CalendarConnectionCard.vue';
@@ -2573,15 +2297,13 @@ import {
 import {
   albumOptionsForDevice,
   aiModelOptionsForProvider,
-  batteryIcon,
   calendarEventCountOptions,
   connectionIdOfKey,
-  deviceURL as deviceURLFor,
+  deviceURL,
   defaultAiModel,
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
   deviceSourceKeyFor as sourceKeyFor,
-  formatReportedAt,
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
@@ -2604,7 +2326,8 @@ import {
   zoneCaveat,
 } from '../utils/timezone';
 
-const { smAndDown } = useDisplay(); // true on phones / small tablets
+// phone: narrower than 600 px; smAndDown: small tablets too
+const { xs: phone, smAndDown } = useDisplay();
 const store = useSettingsStore();
 const connectionsStore = useConnectionsStore();
 // Whether a connection-backed source has at least one connection; drives the
@@ -2641,10 +2364,15 @@ const galleryStore = useGalleryStore();
 // Only to know whether the session is still on when a load finishes: a
 // list requested before a logout must not open the password prompt after.
 const authStore = useAuthStore();
-const activeMainTab = ref('devices');
-// The source picked at the top of the page: a built-in one ('gallery',
-// 'url', 'ai_generation') or one connection ('conn:<id>').
-const sourceKey = ref('gallery');
+// The photo source open in the Photos tab: 'gallery' or one connection
+// ('conn:<id>'); empty for none.
+const {
+  tab: activeMainTab,
+  source: sourceKey,
+  provider: pendingProvider,
+  section,
+} = usePageLocation();
+const settingsTab = ref<string>(section ?? 'general');
 const activeConnectionId = computed(() => {
   const m = /^conn:(\d+)$/.exec(sourceKey.value);
   return m ? Number(m[1]) : null;
@@ -2664,7 +2392,9 @@ const activeCardProps = computed(() =>
       }
     : {}
 );
-const sourceHasGallery = computed(() => sourceKey.value === 'gallery');
+const sourceSettings = ref<any>(null);
+const showSourceSettings = () =>
+  sourceSettings.value?.$el.scrollIntoView({ behavior: 'smooth' });
 const confirmDialog = ref();
 // Passed to the connection cards so they ask through the same dialog.
 const confirmPrompt = (message: string): Promise<boolean> =>
@@ -3816,17 +3546,18 @@ const dateFormatOptions = [
   { label: 'YYYY.MM.DD', value: '2006.01.02' },
 ];
 
-// The gallery follows the picked source. A connection that is not (or no
-// longer) known falls back to the gallery once the list has loaded.
+// The gallery follows the open source. One that is not (or no longer) known
+// leads back to them all once the connections have loaded.
 let appliedSource = '';
 const applySource = () => {
   const conn = activeConnection.value;
+  if (!sourceKey.value) appliedSource = '';
   if (activeConnectionId.value != null && !conn) {
-    if (connectionsStore.loaded) sourceKey.value = 'gallery';
+    if (connectionsStore.loaded) sourceKey.value = '';
     return;
   }
   const key = sourceKey.value;
-  if (key === appliedSource) return;
+  if (!key || key === appliedSource) return;
   appliedSource = key;
   if (conn) {
     galleryStore.setSource(
@@ -3840,17 +3571,17 @@ const applySource = () => {
   } else if (key === 'gallery') {
     galleryStore.setSource('gallery');
   }
-  // Persist the pick in the URL hash so a refresh restores it.
-  window.location.hash = 'src=' + key;
 };
 watch(
   [sourceKey, activeConnection, () => connectionsStore.loaded],
-  applySource
+  applySource,
+  { immediate: true }
 );
 
 // Devices State
 const availableDevices = ref<Device[]>([]);
-const deviceListLoading = ref(false);
+const devicesLoaded = ref(false);
+const devicesFailed = ref(false);
 
 // The device dialog: a frame showing a calendar needs an account; one
 // without a stored choice gets the first connected account, which is also
@@ -3945,8 +3676,6 @@ const openAddDeviceDialog = () => {
   deviceDialogTab.value = 'general';
   showEditDeviceDialog.value = true;
 };
-
-const deviceURL = (device: Device) => deviceURLFor(device.host);
 
 const editDevice = async (device: Device) => {
   Object.assign(editingDevice, device);
@@ -4463,9 +4192,10 @@ watch(showEditDeviceDialog, (open) => {
 });
 
 const loadDevices = async () => {
-  deviceListLoading.value = true;
+  devicesFailed.value = false;
   try {
     availableDevices.value = await listDevices();
+    devicesLoaded.value = true;
     // A frame refusing the server gets asked about as soon as the list
     // shows it -- but not over the device dialog, where the field for it
     // is, not again once put off (see useFramePasswordPrompt), and not for
@@ -4475,15 +4205,32 @@ const loadDevices = async () => {
     }
   } catch (e) {
     console.error('Failed to list devices', e);
-  } finally {
-    deviceListLoading.value = false;
+    devicesFailed.value = true;
   }
 };
 
+// The frames change their pictures by themselves: read them again when they
+// come into view, but not under the dialog editing one.
+const refreshFrames = () => {
+  if (
+    devicesLoaded.value &&
+    activeMainTab.value === 'frames' &&
+    !document.hidden &&
+    !showEditDeviceDialog.value
+  ) {
+    loadDevices();
+  }
+};
+watch(activeMainTab, refreshFrames);
+onMounted(() => document.addEventListener('visibilitychange', refreshFrames));
+onUnmounted(() =>
+  document.removeEventListener('visibilitychange', refreshFrames)
+);
+
 const removeDevice = async (id: number) => {
   const response = await confirmDialog.value.open(
-    'Remove Device',
-    'Are you sure you want to remove this device?'
+    'Remove frame',
+    'Remove this frame from the server? The frame itself is not changed.'
   );
 
   if (!response) return;
@@ -4491,29 +4238,9 @@ const removeDevice = async (id: number) => {
   try {
     await deleteDevice(id);
     await loadDevices();
-    showMessage('Device removed');
+    showMessage('Frame removed');
   } catch (e) {
-    showMessage('Failed to remove device', true);
-  }
-};
-
-// Restore the picked source from the URL hash on load: #src=<key>, or the
-// older #gtab=<provider>, which now means that provider's first connection
-// (resolved once the connections have loaded).
-let pendingProvider = '';
-const restoreSourceFromHash = () => {
-  const h = window.location.hash;
-  const src = h.match(/src=([\w:-]+)/);
-  if (src) {
-    sourceKey.value = src[1];
-    return;
-  }
-  const tab = h.match(/gtab=([\w-]+)/);
-  if (!tab) return;
-  if (['gallery', 'url', 'ai_generation'].includes(tab[1])) {
-    sourceKey.value = tab[1];
-  } else {
-    pendingProvider = tab[1];
+    showMessage('Failed to remove the frame', true);
   }
 };
 
@@ -4687,13 +4414,19 @@ const onConnectionSynced = () => {
 watch(sourceKey, () => {
   activeCard.value?.promptIfDirty?.();
 });
-// The add dialog connected a new source: show it.
-const onConnectionCreated = (conn: Connection) => {
+const openSource = (conn: Connection) => {
+  activeMainTab.value = 'photos';
   sourceKey.value = `conn:${conn.id}`;
 };
-const openSystemTab = () => {
+// The add dialog connected a new source: show it.
+const onConnectionCreated = (conn: Connection) => {
+  openSource(conn);
+};
+const openGoogleSettings = () => {
   showAddConnection.value = false;
-  activeMainTab.value = 'security';
+  showAddCalendar.value = false;
+  activeMainTab.value = 'settings';
+  settingsTab.value = 'general';
 };
 
 // Delete all photos for a given image source. Also disables that source's
@@ -4726,7 +4459,6 @@ const deleteAllPhotosForSource = async (source: 'gallery') => {
 };
 
 onMounted(async () => {
-  restoreSourceFromHash();
   await store.fetchSettings();
   Object.assign(form, {
     Orientation: store.settings.orientation || 'landscape',
@@ -4766,7 +4498,7 @@ onMounted(async () => {
       try {
         await connectionsStore.fetch();
       } catch (e) {
-        // Non-fatal: the Data Sources tab retries when opened.
+        // Non-fatal: the gallery retries when opened.
       }
     })()
   );
@@ -4778,19 +4510,19 @@ onMounted(async () => {
   const tab = params.get('tab');
   const source = params.get('source');
   const connection = Number(params.get('connection'));
-
-  if (tab && tab !== 'datasources') {
-    activeMainTab.value = tab;
+  if (tab === 'calendar') {
+    activeMainTab.value = 'settings';
+    settingsTab.value = 'calendar';
   }
+
   if (connection > 0) {
     focusConnectionId.value = connection;
     // Fresh from the OAuth callback: the connection list must not show the
     // state it cached before the redirect.
     await connectionsStore.fetch();
-    if (connectionsStore.byId(connection)?.source === CALENDAR_SOURCE) {
-      activeMainTab.value = 'calendar';
-    } else {
-      sourceKey.value = `conn:${connection}`;
+    const connected = connectionsStore.byId(connection);
+    if (connected && connected.source !== CALENDAR_SOURCE) {
+      openSource(connected);
     }
   } else {
     // A provider named by the callback (an aborted sign-in) or by an old
@@ -4798,12 +4530,16 @@ onMounted(async () => {
     const provider =
       source === 'google' ? 'google_photos' : source || pendingProvider;
     const first = provider ? connectionsStore.bySource(provider)[0] : null;
-    if (first) sourceKey.value = `conn:${first.id}`;
+    if (first) openSource(first);
   }
 
   // Clean up URL if params were present
   if (tab || source || connection) {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState(
+      {},
+      '',
+      window.location.pathname + window.location.hash
+    );
   }
 });
 

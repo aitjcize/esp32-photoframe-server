@@ -217,7 +217,7 @@ const remove = async () => {
     const inUse = inUseMessage(
       e,
       `The account "${props.connection.name}"`,
-      'Pick another account for their calendar in the device dialog first, then try again.'
+      "Pick another account for their calendar in the frame's settings first, then try again."
     );
     if (inUse) {
       if (props.inform) await props.inform(inUse, 'Account in use');

@@ -41,7 +41,7 @@ Every test gets its own backend: a fresh data directory and SQLite database
 admin account already registered (`ADMIN` in `support/server.ts`). The
 `app` fixture opens the dashboard signed in as that admin; `frame()` starts
 a fake frame whose host (`127.0.0.1:<port>`) is what you type into
-**Add Device**. Fakes record every request they get, so tests assert on what
+**Add frame**. Fakes record every request they get, so tests assert on what
 the server sent (the config pushed to a frame, the image it was given).
 
 Nothing reaches a real third-party service:
