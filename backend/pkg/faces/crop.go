@@ -1,20 +1,26 @@
 package faces
 
-import "image"
+import (
+	"image"
+	"math"
+)
 
 // Cover crops a photo around its center, unless that would cut the head of the
 // person it is of. The app has the same rule, and the same cases in its tests.
 
 const (
 	// Of a photo's shorter side: a smaller face is not what it is of
-	minFaceSize = 0.12
+	minFaceSize = 0.08
 	// Of the largest face: smaller ones are in the background
 	minFaceShare = 0.5
 	// A face ends at the forehead. Its head reaches this much further, of the
-	// face's height and width. Measured on portraits, one of them from the side.
+	// face's height, and beside it of its width.
 	hairAbove  = 0.4
 	chinBelow  = 0.1
 	headBeside = 0.3
+	// One turned away is narrower, with the back of its head beside it: up to
+	// this much of its height
+	headBehind = 0.5
 	// Left around a head that has to be moved into view, of its size
 	margin = 0.1
 )
@@ -23,8 +29,8 @@ const (
 type Area struct{ X, Y, W, H float64 }
 
 // Subject is the area of a photo of photoW × photoH to keep when it is
-// cropped to the shape boxW × boxH: the heads of its main faces, or of the
-// largest when they don't all fit. False when no face is large enough.
+// cropped to the shape boxW × boxH: the heads of its main faces, or of as many
+// as fit together. False when no face is large enough.
 func Subject(found []Face, photoW, photoH, boxW, boxH int) (Area, bool) {
 	var main []Face
 	var largest float64
@@ -43,24 +49,59 @@ func Subject(found []Face, photoW, photoH, boxW, boxH int) (Area, bool) {
 	if len(main) == 0 {
 		return Area{}, false
 	}
-	first := head(main[0])
-	x1, y1, x2, y2 := first.X, first.Y, first.X+first.W, first.Y+first.H
-	for _, f := range main[1:] {
-		h := head(f)
-		x1, y1 = min(x1, h.X), min(y1, h.Y)
-		x2, y2 = max(x2, h.X+h.W), max(y2, h.Y+h.H)
-	}
 	seenW, seenH := visible(photoW, photoH, boxW, boxH)
-	if x2-x1 > seenW || y2-y1 > seenH {
-		return first, true
+	// Cover cuts one side only. Along it, each group of heads runs from the
+	// start of one to the end of another.
+	start := func(a Area) float64 { return a.X }
+	end := func(a Area) float64 { return a.X + a.W }
+	seen := seenW
+	if seenH < 1 {
+		start = func(a Area) float64 { return a.Y }
+		end = func(a Area) float64 { return a.Y + a.H }
+		seen = seenH
 	}
-	return Area{x1, y1, x2 - x1, y2 - y1}, true
+	heads := make([]Area, len(main))
+	for i, f := range main {
+		heads[i] = head(f, photoW, photoH)
+	}
+	// The largest faces count most, by area
+	best := heads[0]
+	var most, off float64
+	for _, first := range heads {
+		for _, last := range heads {
+			from, to := start(first), end(last)
+			if to-from > seen || start(last) < from || end(first) > to {
+				continue
+			}
+			var size float64
+			group := first
+			for i, h := range heads {
+				if start(h) >= from && end(h) <= to {
+					size += main[i].W * main[i].H
+					group = group.with(h)
+				}
+			}
+			// Of equal ones, that nearest to the center
+			away := math.Abs((from+to)/2 - 0.5)
+			if size > most || size == most && away < off {
+				best, most, off = group, size, away
+			}
+		}
+	}
+	return best, true
+}
+
+func (a Area) with(b Area) Area {
+	x1, y1 := min(a.X, b.X), min(a.Y, b.Y)
+	return Area{x1, y1, max(a.X+a.W, b.X+b.W) - x1, max(a.Y+a.H, b.Y+b.H) - y1}
 }
 
 // head is where the head of a face is, as far as it is in the photo.
-func head(f Face) Area {
-	x1, y1 := max(0, f.X-headBeside*f.W), max(0, f.Y-hairAbove*f.H)
-	x2, y2 := min(1, f.X+(1+headBeside)*f.W), min(1, f.Y+(1+chinBelow)*f.H)
+func head(f Face, photoW, photoH int) Area {
+	h := f.H * float64(photoH) / float64(photoW) // On the scale of the width
+	beside := max(headBeside*f.W, min(headBehind*h, 1.8*h-2*f.W))
+	x1, y1 := max(0, f.X-beside), max(0, f.Y-hairAbove*f.H)
+	x2, y2 := min(1, f.X+f.W+beside), min(1, f.Y+(1+chinBelow)*f.H)
 	return Area{x1, y1, x2 - x1, y2 - y1}
 }
 

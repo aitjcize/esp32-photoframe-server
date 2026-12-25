@@ -21,9 +21,9 @@ import (
 var weights []byte
 
 const (
-	// Longest side of what the detector is given. Faces worth keeping are
-	// large, so a small picture is enough.
-	inputSize = 320
+	// Longest side of what the detector is given. At half of it, a face seen
+	// from the side is easily missed.
+	inputSize = 640
 	// The last level of the network sees blocks of this many pixels
 	inputStep = 32
 	minScore  = 0.7

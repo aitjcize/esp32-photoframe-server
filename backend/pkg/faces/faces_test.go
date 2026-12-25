@@ -41,6 +41,18 @@ func TestDetectFindsTheFaces(t *testing.T) {
 	}
 }
 
+// Someone at the left who looks away, for a frame that hangs upright.
+func TestCropKeepsAFaceFromTheSide(t *testing.T) {
+	side := photo(t, "side.jpg")
+	found := Detect(side)
+	require.NotEmpty(t, found)
+	assert.InDelta(t, 0.32, found[0].X+found[0].W/2, 0.04)
+	assert.InDelta(t, 0.18, found[0].Y+found[0].H/2, 0.04)
+	x, y := Crop(side, 480, 800)
+	assert.Less(t, x, 0.45)
+	assert.Equal(t, 0.5, y)
+}
+
 func TestDetectFindsNoneInAnEmptyPicture(t *testing.T) {
 	assert.Empty(t, Detect(image.NewRGBA(image.Rect(0, 0, 300, 200))))
 	assert.Empty(t, Detect(image.NewRGBA(image.Rect(0, 0, 1, 1000))))
@@ -71,27 +83,29 @@ func TestPosition(t *testing.T) {
 }
 
 func TestSubject(t *testing.T) {
-	face := func(x, y, size float64) Face { return Face{X: x, Y: y, W: size, H: size} }
-	cases := []struct {
-		name  string
-		found []Face
-		want  *Area
-	}{
-		{"none", nil, nil},
-		{"too small to be what the photo is of", []Face{face(0.4, 0.1, 0.1)}, nil},
-		{"one, with its hair", []Face{face(0.4, 0.1, 0.2)}, &Area{0.34, 0.02, 0.32, 0.3}},
-		{"at the edge of the photo", []Face{face(0, 0.05, 0.2)}, &Area{0, 0, 0.26, 0.27}},
-		{"someone in the background", []Face{face(0.4, 0.1, 0.4), face(0.1, 0.5, 0.15)}, &Area{0.28, 0, 0.64, 0.54}},
-		{"two side by side", []Face{face(0.6, 0.1, 0.2), face(0.1, 0.2, 0.2)}, &Area{0.04, 0.02, 0.82, 0.4}},
-		{"two that don't fit: the larger", []Face{face(0.6, 0, 0.3), face(0.1, 0.7, 0.25)}, &Area{0.51, 0, 0.48, 0.33}},
+	data, err := os.ReadFile("testdata/cover-position.json")
+	require.NoError(t, err)
+	var shared struct {
+		Subjects []struct {
+			Name  string
+			Photo [2]int
+			Box   [2]int
+			Faces [][4]float64
+			Area  []float64
+		}
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, ok := Subject(c.found, 1000, 1000, 800, 480)
-			assert.Equal(t, c.want != nil, ok)
-			if c.want != nil {
-				assert.InDeltaSlice(t, []float64{c.want.X, c.want.Y, c.want.W, c.want.H},
-					[]float64{got.X, got.Y, got.W, got.H}, 1e-9)
+	require.NoError(t, json.Unmarshal(data, &shared))
+	require.NotEmpty(t, shared.Subjects)
+	for _, c := range shared.Subjects {
+		t.Run(c.Name, func(t *testing.T) {
+			var found []Face
+			for _, f := range c.Faces {
+				found = append(found, Face{X: f[0], Y: f[1], W: f[2], H: f[3]})
+			}
+			got, ok := Subject(found, c.Photo[0], c.Photo[1], c.Box[0], c.Box[1])
+			assert.Equal(t, c.Area != nil, ok)
+			if c.Area != nil {
+				assert.InDeltaSlice(t, c.Area, []float64{got.X, got.Y, got.W, got.H}, 1e-9)
 			}
 		})
 	}

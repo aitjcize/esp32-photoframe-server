@@ -1,5 +1,84 @@
 {
-  "note": "Shared with esp32-photoframe-app: where a photo is cropped to keep an area in view. Change both together.",
+  "note": "Shared with esp32-photoframe-app: which heads a photo is of (subjects, null: none) and where it is cropped to keep them in view (cases). Change both together.",
+  "subjects": [
+    {
+      "name": "no face",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [],
+      "area": null
+    },
+    {
+      "name": "too small to be what the photo is of",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.1, 0.07, 0.07]],
+      "area": null
+    },
+    {
+      "name": "small, but not next to the shorter side",
+      "photo": [2000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.4, 0.045, 0.05]],
+      "area": [0.3865, 0.38, 0.072, 0.075]
+    },
+    {
+      "name": "one, with its hair",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.1, 0.2, 0.2]],
+      "area": [0.34, 0.02, 0.32, 0.3]
+    },
+    {
+      "name": "turned away, with the back of the head",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.4, 0.1, 0.2]],
+      "area": [0.3, 0.32, 0.3, 0.3]
+    },
+    {
+      "name": "at the edge of the photo",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0, 0.05, 0.2, 0.2]],
+      "area": [0, 0, 0.26, 0.27]
+    },
+    {
+      "name": "someone in the background",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.1, 0.4, 0.4], [0.1, 0.5, 0.15, 0.15]],
+      "area": [0.28, 0, 0.64, 0.54]
+    },
+    {
+      "name": "two side by side",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.6, 0.1, 0.2, 0.2], [0.1, 0.2, 0.2, 0.2]],
+      "area": [0.04, 0.02, 0.82, 0.4]
+    },
+    {
+      "name": "two that don't fit: the larger",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.6, 0, 0.3, 0.3], [0.1, 0.7, 0.25, 0.25]],
+      "area": [0.51, 0, 0.48, 0.33]
+    },
+    {
+      "name": "three, of which two fit",
+      "photo": [1600, 900],
+      "box": [480, 800],
+      "faces": [[0.7, 0.3, 0.05, 0.1], [0.2, 0.3, 0.05, 0.1], [0.1, 0.3, 0.05, 0.1]],
+      "area": [0.085, 0.26, 0.18, 0.15]
+    },
+    {
+      "name": "two small ones do not outweigh a large one",
+      "photo": [1600, 900],
+      "box": [480, 800],
+      "faces": [[0.7, 0.3, 0.1, 0.2], [0.2, 0.3, 0.05, 0.1], [0.1, 0.3, 0.05, 0.1]],
+      "area": [0.67, 0.22, 0.16, 0.3]
+    }
+  ],
   "cases": [
     {
       "name": "whole in the centered crop: not moved",
