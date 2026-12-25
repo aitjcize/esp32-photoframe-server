@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -185,6 +186,7 @@ func TestGenerateGeminiRequestAndResponse(t *testing.T) {
 		wantAspect string
 		wantSize   any
 	}{
+		{"the newest model", model.Device{Width: 800, Height: 480, AIModel: "gemini-nano-banana-3"}, "/v1beta/models/gemini-nano-banana-3:generateContent", "4:3", "1K"},
 		{"1K for a small panel", model.Device{Width: 800, Height: 480, AIModel: "gemini-nano-banana-2.1"}, "/v1beta/models/gemini-nano-banana-2.1:generateContent", "4:3", "1K"},
 		{"2K for a mid panel", model.Device{Width: 1200, Height: 1600, AIModel: "gemini-3-pro-image"}, "/v1beta/models/gemini-3-pro-image:generateContent", "3:4", "2K"},
 		{"4K for a big panel", model.Device{Width: 2560, Height: 1440, AIModel: "gemini-3.1-flash-image"}, "/v1beta/models/gemini-3.1-flash-image:generateContent", "4:3", "4K"},
@@ -203,7 +205,13 @@ func TestGenerateGeminiRequestAndResponse(t *testing.T) {
 			imgCfg := cfg["imageConfig"].(map[string]any)
 			assert.Equal(t, tc.wantAspect, imgCfg["aspectRatio"])
 			assert.Equal(t, tc.wantSize, imgCfg["imageSize"])
-			assert.Equal(t, []any{"Image"}, cfg["responseModalities"])
+			assert.Equal(t, []any{"IMAGE"}, cfg["responseModalities"])
+			// Other models answer an error to the field
+			if strings.Contains(tc.wantPath, "gemini-nano-banana-3:") {
+				assert.Equal(t, "OPAQUE", imgCfg["background"])
+			} else {
+				assert.NotContains(t, imgCfg, "background")
+			}
 		})
 	}
 }

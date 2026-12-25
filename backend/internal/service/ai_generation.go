@@ -112,11 +112,12 @@ const maxAIReply = 2 * imageops.MaxImageBytes
 // The image models offered, and the defaults (the webapp's lists match).
 const (
 	DefaultOpenAIModel = "gpt-image-2.6-flare"
-	DefaultGeminiModel = "gemini-nano-banana-2.1"
+	DefaultGeminiModel = "gemini-nano-banana-3"
 )
 
 // Gemini models that take imageConfig.imageSize (1K/2K/4K)
 var geminiImageSizeModels = map[string]bool{
+	"gemini-nano-banana-3":   true,
 	"gemini-nano-banana-2.1": true,
 	"gemini-3.1-flash-image": true,
 	"gemini-3-pro-image":     true,
@@ -276,6 +277,12 @@ func (s *AIGenerationService) generateGemini(ctx context.Context, prompt, modelN
 		}
 	}
 
+	// It may choose a transparent background by itself. The other models refuse
+	// the field.
+	if modelName == "gemini-nano-banana-3" {
+		imageConfig["background"] = "OPAQUE"
+	}
+
 	body := map[string]interface{}{
 		"contents": []map[string]interface{}{
 			{
@@ -285,7 +292,7 @@ func (s *AIGenerationService) generateGemini(ctx context.Context, prompt, modelN
 			},
 		},
 		"generationConfig": map[string]interface{}{
-			"responseModalities": []string{"Image"},
+			"responseModalities": []string{"IMAGE"},
 			"imageConfig":        imageConfig,
 		},
 	}

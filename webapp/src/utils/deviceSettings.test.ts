@@ -156,7 +156,7 @@ describe('layouts', () => {
 describe('AI models', () => {
   it.each([
     ['openai', 'gpt-image-2.6-flare', 3],
-    ['google', 'gemini-nano-banana-2.1', 3],
+    ['google', 'gemini-nano-banana-3', 4],
     ['', '', 0],
     [undefined, '', 0],
   ])('%s defaults to %j among %i models', (provider, model, n) => {

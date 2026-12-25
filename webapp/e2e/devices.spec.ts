@@ -556,7 +556,7 @@ test('AI generation settings of a frame are stored on the server', async ({
   await choose(app, d.getByLabel('AI Provider'), 'Google Gemini');
   await expect(d.getByLabel('Model')).toBeVisible();
   await expect(
-    d.locator('.v-select').filter({ hasText: 'Nano Banana 2.1' })
+    d.locator('.v-select').filter({ hasText: 'Nano Banana 3' })
   ).toBeVisible();
   await choose(app, d.getByLabel('AI Provider'), 'OpenAI');
   await expect(

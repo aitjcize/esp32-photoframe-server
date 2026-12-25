@@ -146,9 +146,10 @@ export const aiModelOptionsForProvider = (provider: string | undefined) => {
     ];
   } else if (provider === 'google') {
     return [
+      { title: 'Nano Banana 3', value: 'gemini-nano-banana-3' },
       { title: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1' },
       {
-        title: 'Gemini 3.1 Flash Lite Image (budget)',
+        title: 'Gemini 3.1 Flash Lite Image',
         value: 'gemini-3.1-flash-lite-image',
       },
       { title: 'Gemini 3 Pro Image', value: 'gemini-3-pro-image' },
@@ -160,7 +161,7 @@ export const aiModelOptionsForProvider = (provider: string | undefined) => {
 // The model a provider starts on when the user switches to it.
 export const defaultAiModel = (provider: string | undefined) => {
   if (provider === 'openai') return 'gpt-image-2.6-flare';
-  if (provider === 'google') return 'gemini-nano-banana-2.1';
+  if (provider === 'google') return 'gemini-nano-banana-3';
   return '';
 };
 

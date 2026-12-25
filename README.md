@@ -17,7 +17,7 @@ Mix and match photo sources per device:
 | [Synology Photos](https://www.synology.com/en-us/dsm/feature/photos) | Your Synology NAS (DSM 7) — sync albums (including ones other users shared with your account), folders, or the whole Personal Space. Shared Space (FotoTeam) folders are not supported yet ([#55](https://github.com/aitjcize/esp32-photoframe-server/issues/55)); Shared Space photos do sync when they are in an album. | Official |
 | [Unsplash](https://unsplash.com/) · [Pexels](https://www.pexels.com/) | Free stock-photo search — add topics (e.g. `black and white`, `landscape`) and each becomes a synced album. | Official |
 | URL Proxy | Display images from any image URL. | Official |
-| AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image, DALL·E) or [Google Gemini](https://ai.google.dev/). | Official |
+| AI Generation | Generate images with [OpenAI](https://platform.openai.com/) (GPT Image) or [Google Gemini](https://ai.google.dev/) (Nano Banana). | Official |
 | Fractal | Generated Mandelbrot zooms. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
 | DLA | Generated diffusion-limited aggregation patterns. Contributed by [@cnrowley](https://github.com/cnrowley) ([#31](https://github.com/aitjcize/esp32-photoframe-server/pull/31)). | Community |
 
@@ -242,15 +242,15 @@ Generate unique AI artwork for your photo frame using OpenAI or Google Gemini.
    - Go to **Settings** → **General** → **AI generation**
    - Enter your API key(s) and click **Save API Keys**
 
-3. **Configure Per-Device**:
+3. **Configure Per-Frame**:
    - In the **Frames** tab, click the frame you want to configure
-   - Under **AI Image Generation**, select a provider (OpenAI or Google Gemini)
+   - In its **AI Generation** tab, select a provider (OpenAI or Google Gemini) under **Server-Side AI Generation**
    - Choose a model and enter a prompt describing the images you want
    - Click **Save**
 
 4. **Available Models**:
-   - **OpenAI**: GPT Image 1, DALL-E 3, DALL-E 2
-   - **Google Gemini**: Gemini 2.5 Flash Image, Gemini 3 Pro Image
+   - **OpenAI**: GPT Image 2.6 Flare, GPT Image 2.6 Sunburst, GPT Image 2.5 Flare
+   - **Google Gemini**: Nano Banana 3, Nano Banana 2.1, Gemini 3.1 Flash Lite Image, Gemini 3 Pro Image
 
 ### Stock Photo Search (Unsplash & Pexels)
 

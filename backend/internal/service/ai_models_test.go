@@ -16,5 +16,6 @@ func TestCurrentAIModel(t *testing.T) {
 	assert.Equal(t, DefaultGeminiModel, CurrentAIModel("google", ""))
 	// Current models are kept as chosen
 	assert.Equal(t, "gpt-image-2.6-sunburst", CurrentAIModel("openai", "gpt-image-2.6-sunburst"))
+	assert.Equal(t, "gemini-nano-banana-2.1", CurrentAIModel("google", "gemini-nano-banana-2.1"))
 	assert.Equal(t, "gemini-3-pro-image", CurrentAIModel("google", "gemini-3-pro-image"))
 }
