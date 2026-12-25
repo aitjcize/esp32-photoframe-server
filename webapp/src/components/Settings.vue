@@ -1150,6 +1150,7 @@
                   :server-base-url="form.device_image_base_url"
                   :server-urls="serverUrls"
                   :binding-label="scheduleBindingLabel"
+                  :binding-ready="scheduleBindingReady"
                 >
                   <template #binding="{ binding, scheduleId }">
                     <ScheduleBindingEditor
@@ -1162,6 +1163,8 @@
                       :album-options="scheduleAlbumOptions"
                       :ordered-sources="orderedSources"
                       :rotation-order-items="rotationOrderItems"
+                      :frame-ai="frameAi"
+                      :ai-services="aiServices"
                     />
                   </template>
                 </RotationSchedule>
@@ -2002,39 +2005,11 @@
                 Server-Side AI Generation
               </div>
 
-              <v-select
-                v-model="editingDevice.ai_provider"
-                :items="[
-                  { title: 'None', value: '' },
-                  { title: 'OpenAI', value: 'openai' },
-                  { title: 'Google Gemini', value: 'google' },
-                ]"
-                label="AI Provider"
-                variant="outlined"
-                density="compact"
-                hide-details
-                class="mb-3"
-              ></v-select>
-              <v-select
-                v-if="editingDevice.ai_provider"
-                v-model="editingDevice.ai_model"
-                :items="aiModelOptionsForProvider(editingDevice.ai_provider)"
-                label="Model"
-                variant="outlined"
-                density="compact"
-                hide-details
-                class="mb-3"
-              ></v-select>
-              <v-textarea
-                v-if="editingDevice.ai_provider"
-                v-model="editingDevice.ai_prompt"
-                label="Prompt"
-                variant="outlined"
-                density="compact"
-                rows="3"
-                placeholder="A beautiful landscape painting..."
-                hide-details
-              ></v-textarea>
+              <AiFields
+                :model-value="frameAi"
+                :providers="[{ title: 'None', value: '' }, ...AI_PROVIDERS]"
+                @update:model-value="setFrameAi"
+              />
             </v-tabs-window-item>
 
             <!-- Palette Tab (matches device webapp PaletteCalibration) -->
@@ -2260,6 +2235,7 @@ import {
   refreshDevice,
   checkHomeAssistant,
   wakeDevice,
+  type AiSettings,
   type Device,
   getDeviceConfig,
   updateDeviceConfig,
@@ -2282,6 +2258,7 @@ import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
 import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
+import AiFields from './AiFields.vue';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {
   fetchesFromServer,
@@ -2296,11 +2273,10 @@ import {
 } from '../utils/schedules';
 import {
   albumOptionsForDevice,
-  aiModelOptionsForProvider,
+  AI_PROVIDERS,
   calendarEventCountOptions,
   connectionIdOfKey,
   deviceURL,
-  defaultAiModel,
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
   deviceSourceKeyFor as sourceKeyFor,
@@ -2720,6 +2696,26 @@ const scheduleBindingLabel = (b: ScheduleBindingDraft) => {
     ? `${item.group} · ${item.title}`
     : item.title;
 };
+// What the frame has AI Generation make, which its schedules can replace
+const frameAi = computed<AiSettings>(() => ({
+  provider: editingDevice.ai_provider || '',
+  model: editingDevice.ai_model || '',
+  prompt: editingDevice.ai_prompt || '',
+}));
+const setFrameAi = ({ provider, model, prompt }: AiSettings) => {
+  editingDevice.ai_provider = provider;
+  editingDevice.ai_model = model;
+  editingDevice.ai_prompt = prompt;
+};
+const aiServices = computed(() =>
+  AI_PROVIDERS.map((p) => p.value).filter((p) => hasSecret(`${p}_api_key`))
+);
+// AI Generation has nothing to make without a description
+const scheduleBindingReady = (b: ScheduleBindingDraft) => {
+  if (scheduleSourceOf(b.key) !== 'ai_generation') return true;
+  const ai = b.ai || frameAi.value;
+  return !!ai.provider && !!ai.prompt.trim();
+};
 const scheduleFromServer = (s: ScheduleItem) =>
   deviceSupportsSchedules.value && fetchesFromServer(s, isServerUrl);
 
@@ -2754,6 +2750,13 @@ const loadScheduleBindings = async (
         albums: orderedSources.includes(b.source)
           ? { [b.source]: albumIds }
           : {},
+        ai: b.ai_prompt
+          ? {
+              provider: b.ai_provider || '',
+              model: b.ai_model || '',
+              prompt: b.ai_prompt,
+            }
+          : null,
       };
     })
   );
@@ -2806,6 +2809,7 @@ const prefillUnboundSchedules = () => {
       rotation_order: editingDevice.rotation_order || 'random',
       album_ids: ids,
       albums: ordered ? { [source]: ids && [...ids] } : {},
+      ai: null,
     };
   }
 };
@@ -2862,7 +2866,10 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
         s.id,
         source,
         connectionIdOfKey(b.key),
-        b.rotation_order
+        b.rotation_order,
+        source === 'ai_generation'
+          ? b.ai || { provider: '', model: '', prompt: '' }
+          : undefined
       );
       loadedScheduleBindings.add(s.id);
       if (orderedSources.includes(source) && b.album_ids !== null) {
@@ -3602,17 +3609,6 @@ watch(
       return; // the watcher runs again with the account set
     }
     loadDeviceCalendars(account as number | null | undefined);
-  }
-);
-
-// Reset AI model when provider changes
-watch(
-  () => editingDevice.ai_provider,
-  (newProvider, oldProvider) => {
-    if (newProvider !== oldProvider && oldProvider !== undefined) {
-      // Set default model for the new provider
-      editingDevice.ai_model = defaultAiModel(newProvider);
-    }
   }
 );
 

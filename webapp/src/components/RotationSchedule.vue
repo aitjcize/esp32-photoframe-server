@@ -47,6 +47,8 @@ const props = withDefaults(
     serverUrls?: string[];
     // Names a schedule's own photo source for the list
     bindingLabel?: (b: ScheduleBindingDraft) => string;
+    // Whether a schedule's own photo source is set up far enough to use
+    bindingReady?: (b: ScheduleBindingDraft) => boolean;
   }>(),
   {
     sleep: null,
@@ -57,6 +59,7 @@ const props = withDefaults(
     serverBaseUrl: '',
     serverUrls: () => [],
     bindingLabel: () => '',
+    bindingReady: () => true,
   }
 );
 const emit = defineEmits<{ 'update:modelValue': [ScheduleItem[]] }>();
@@ -210,6 +213,9 @@ const draftTotal = computed(
 const draftFromServer = computed(
   () => !!draft.value && fromServer(draft.value)
 );
+const draftBindingReady = computed(
+  () => !draftFromServer.value || props.bindingReady(draft.value!.binding)
+);
 const draftUrlValid = computed(
   () =>
     !draft.value ||
@@ -260,6 +266,7 @@ function saveDraft() {
     !d ||
     !draftRulesValid.value ||
     !draftUrlValid.value ||
+    !draftBindingReady.value ||
     draftTotal.value > MAX_SCHEDULE_RULES
   ) {
     return;
@@ -543,6 +550,7 @@ function removeSchedule(index: number) {
             :disabled="
               !draftRulesValid ||
               !draftUrlValid ||
+              !draftBindingReady ||
               draftTotal > MAX_SCHEDULE_RULES
             "
             @click="saveDraft"

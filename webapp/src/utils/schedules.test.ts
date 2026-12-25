@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import serverUrlCases from '../../../testdata/server_image_urls.json';
 import { compileCard, rawRules } from './cron';
 import {
+  copyBinding,
   cardFromSchedule,
   emptyBinding,
   fetchesFromServer,
@@ -136,7 +137,12 @@ describe('schedules', () => {
       rotation_order: 'newest_first',
       album_ids: [7],
       albums: { gallery: [7], immich: null },
+      ai: { provider: 'openai', model: 'm', prompt: 'A fox' },
     };
+    const copy = copyBinding(from.binding);
+    expect(copy).toEqual(from.binding);
+    copy.ai!.prompt = 'A hen';
+    expect(from.binding.ai!.prompt).toBe('A fox');
     const added = newSchedule(true, from);
     expect(added).toMatchObject({ source: 'url', access_token: 't', raw: {} });
     expect(added.id).not.toBe(from.id);
@@ -147,6 +153,7 @@ describe('schedules', () => {
       rotation_order: 'random',
       album_ids: [],
       albums: {},
+      ai: null,
     });
     expect(newSchedule(false)).toMatchObject(SCHEDULE_DEFAULTS);
     expect(newSchedule(false).binding.key).toBe('gallery');

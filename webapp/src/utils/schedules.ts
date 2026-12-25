@@ -2,6 +2,7 @@
 // builder with a stable id, its own source settings and, on this server, its
 // own photo source binding.
 
+import type { AiSettings } from '../api';
 import {
   cardFromCron,
   compileCard,
@@ -30,6 +31,8 @@ export interface ScheduleBindingDraft {
   rotation_order: string;
   album_ids: number[] | null;
   albums: Record<string, number[] | null>;
+  // What AI Generation makes for it; null for what the frame is set to
+  ai: AiSettings | null;
 }
 
 // Where a schedule's pictures come from, as the frame keeps them.
@@ -101,6 +104,7 @@ export const emptyBinding = (): ScheduleBindingDraft => ({
   rotation_order: 'random',
   album_ids: [],
   albums: {},
+  ai: null,
 });
 
 export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({
@@ -109,6 +113,7 @@ export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({
   albums: Object.fromEntries(
     Object.entries(b.albums || {}).map(([k, v]) => [k, v && [...v]])
   ),
+  ai: b.ai && { ...b.ai },
 });
 
 // A fresh id, so a binding can be saved before the frame has seen the schedule.

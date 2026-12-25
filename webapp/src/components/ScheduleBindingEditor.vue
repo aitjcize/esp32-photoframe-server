@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // A schedule's own photo source on this server.
 import { computed } from 'vue';
+import AiFields from './AiFields.vue';
 import AlbumPicker from './AlbumPicker.vue';
+import type { AiSettings } from '../api';
+import { AI_PROVIDERS } from '../utils/deviceSettings';
 import type { DeviceSourceItem } from '../utils/deviceSettings';
 import type { ScheduleBindingDraft } from '../utils/schedules';
 
@@ -18,6 +21,10 @@ const props = defineProps<{
   rotationOrderItems: { value: string; title: string }[];
   // A source's saved selection for this schedule: null when it can't be read
   loadAlbums?: (source: string) => Promise<number[] | null>;
+  // What the frame has AI Generation make
+  frameAi: AiSettings;
+  // The AI services this server has a key for
+  aiServices: string[];
 }>();
 
 const source = computed(() =>
@@ -25,6 +32,16 @@ const source = computed(() =>
 );
 const albums = computed(() =>
   props.albumOptions(props.binding.key, props.binding.album_ids || [])
+);
+
+// The schedule's own, or else the frame's
+const ai = computed(() => props.binding.ai || props.frameAi);
+// The one it is set to is offered with or without a key
+const aiProviders = computed(() =>
+  AI_PROVIDERS.filter(
+    ({ value }) =>
+      props.aiServices.includes(value) || value === ai.value.provider
+  )
 );
 
 async function setKey(key: string) {
@@ -101,6 +118,46 @@ async function setKey(key: string) {
         density="compact"
         hide-details
       />
+    </template>
+    <template v-if="source === 'ai_generation'">
+      <v-alert
+        v-if="!aiServices.length"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+      >
+        This server has no key for an AI service. Add one in
+        <b>Settings</b> → <b>General</b> → <b>AI generation</b>.
+      </v-alert>
+      <template v-if="aiProviders.length">
+        <AiFields
+          class="mt-3"
+          :model-value="ai"
+          :providers="aiProviders"
+          :prompt-error="
+            ai.prompt.trim() ? '' : 'Describe the pictures to make'
+          "
+          @update:model-value="(own) => (binding.ai = own)"
+        />
+        <div class="text-caption text-grey mt-1 mb-2">
+          <template v-if="!binding.ai">
+            As in the frame's AI Generation tab. A change here is for this
+            schedule only.
+          </template>
+          <template v-else>
+            For this schedule only.
+            <v-btn
+              v-if="frameAi.provider && frameAi.prompt.trim()"
+              variant="text"
+              size="x-small"
+              color="primary"
+              @click="binding.ai = null"
+              >Use the frame's</v-btn
+            >
+          </template>
+        </div>
+      </template>
     </template>
   </div>
 </template>

@@ -301,21 +301,34 @@ export const pushToDevice = async (deviceID: number, imageID: number) => {
   return response.data;
 };
 
+// What AI Generation makes, and with what
+export interface AiSettings {
+  provider: string;
+  model: string;
+  prompt: string;
+}
+
 // One schedule's own photo source (the frame's rotate_schedules id).
 export interface ScheduleBinding {
   schedule_id: string;
   source: string;
   image_connection_id: number | null;
   rotation_order: string;
+  // What AI Generation makes for it; all '' when that is the frame's
+  ai_provider?: string;
+  ai_model?: string;
+  ai_prompt?: string;
 }
 
 // Binds a schedule to a source, or back to the frame's settings with ''.
+// Without ai it keeps what it has of its own; an empty prompt clears that.
 export const setScheduleBinding = async (
   deviceId: number,
   scheduleId: string,
   source: string,
   imageConnectionId: number | null = null,
-  rotationOrder = 'random'
+  rotationOrder = 'random',
+  ai?: AiSettings
 ) => {
   const response = await api.put(
     `/devices/${deviceId}/schedules/${scheduleId}`,
@@ -323,6 +336,11 @@ export const setScheduleBinding = async (
       source,
       image_connection_id: imageConnectionId,
       rotation_order: rotationOrder,
+      ...(ai && {
+        ai_provider: ai.provider,
+        ai_model: ai.model,
+        ai_prompt: ai.prompt,
+      }),
     }
   );
   return response.data;

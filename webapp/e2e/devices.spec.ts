@@ -172,6 +172,40 @@ test('a schedule fetches from this server with a photo source of its own', async
     schedule.getByLabel('Use this server as image source')
   ).toBeChecked();
   await expect(schedule.getByLabel('Access token')).toHaveCount(0);
+
+  // AI Generation makes what the schedule describes, not what the frame does
+  await schedule.getByRole('button', { name: 'Cancel' }).click();
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  await server.api('POST', 'settings', {
+    settings: { google_api_key: 'AIza-x' },
+    clear: [],
+  });
+  await app.reload();
+  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
+  await d.getByRole('tab', { name: 'Auto Rotate' }).click();
+  await d.getByTitle('Edit schedule 1').click();
+  await choose(
+    app,
+    schedule.getByLabel('Photos from this server'),
+    'AI Generation'
+  );
+  const done = schedule.getByRole('button', { name: 'Done' });
+  await expect(done).toBeDisabled();
+  await choose(app, schedule.getByLabel('AI Provider'), 'Google Gemini');
+  await schedule.getByLabel('Prompt').fill('A lighthouse at dusk');
+  await done.click();
+  await save(app);
+  await expect(snackbar(app)).toContainText('Device saved');
+  const [saved] = await server.api('GET', 'devices');
+  expect(saved.schedule_bindings).toEqual([
+    expect.objectContaining({
+      source: 'ai_generation',
+      ai_provider: 'google',
+      ai_model: 'gemini-nano-banana-3',
+      ai_prompt: 'A lighthouse at dusk',
+    }),
+  ]);
+  expect(saved.ai_prompt).toBeFalsy();
 });
 
 test('the frame dialog stays compact across tabs and fits shorter windows', async ({

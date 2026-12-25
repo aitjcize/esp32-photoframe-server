@@ -158,6 +158,11 @@ export const aiModelOptionsForProvider = (provider: string | undefined) => {
   return [];
 };
 
+export const AI_PROVIDERS = [
+  { title: 'OpenAI', value: 'openai' },
+  { title: 'Google Gemini', value: 'google' },
+];
+
 // The model a provider starts on when the user switches to it.
 export const defaultAiModel = (provider: string | undefined) => {
   if (provider === 'openai') return 'gpt-image-2.6-flare';

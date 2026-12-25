@@ -5,6 +5,7 @@ import { newSchedule } from '../utils/schedules';
 import { useSnackbar } from '../composables/useSnackbar';
 import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
 import {
+  bodyText,
   click,
   fakeBackend,
   type SeenRequest,
@@ -838,16 +839,41 @@ describe('Settings device dialog', () => {
     await mountSettings();
     await click(editButton(0));
     await click(tab('AI Generation')!);
-    const vm = wrapper.vm as any;
-    vm.$.setupState.editingDevice.ai_provider = 'google';
+    const provider = wrapper
+      .findComponent({ name: 'AiFields' })
+      .findComponent({ name: 'VSelect' });
+    provider.vm.$emit('update:modelValue', 'google');
     await flushPromises();
-    vm.$.setupState.editingDevice.ai_provider = 'openai';
+    provider.vm.$emit('update:modelValue', 'openai');
     await flushPromises();
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
       ai_provider: 'openai',
       ai_model: 'gpt-image-2.6-flare',
     });
+  });
+
+  it("keeps a frame's AI model when another service's frame was open before", async () => {
+    const ai = (ai_provider: string, ai_model: string) => ({
+      ai_provider,
+      ai_model,
+      ai_prompt: 'A fox',
+    });
+    await mountSettings({
+      'GET devices': {
+        data: [
+          { ...colorFrame, ...ai('openai', 'gpt-image-2.6-sunburst') },
+          { ...grayFrame, ...ai('google', 'gemini-3-pro-image') },
+        ],
+      },
+    });
+    await click(editButton(0));
+    await click(findButton('Cancel', '.v-dialog'));
+    await click(editButton(1));
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/2')[0].body).toMatchObject(
+      ai('google', 'gemini-3-pro-image')
+    );
   });
 
   it('removes a frame after confirming', async () => {
@@ -1061,6 +1087,7 @@ describe('Settings frame schedules', () => {
       rotation_order: 'newest_first',
       album_ids: [7],
       albums: { gallery: [7] },
+      ai: null,
     });
     await click(tab('Auto Rotate')!);
     expect(document.body.textContent).toContain(
@@ -1082,6 +1109,110 @@ describe('Settings frame schedules', () => {
     // The storage schedule: nothing to bind or clear.
     expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toEqual([]);
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
+  });
+
+  describe('AI Generation of its own', () => {
+    const frameAi = {
+      ai_provider: 'openai',
+      ai_model: 'gpt-image-2.6-flare',
+      ai_prompt: 'A fox',
+    };
+    const own = {
+      ai_provider: 'google',
+      ai_model: 'gemini-3-pro-image',
+      ai_prompt: 'A lighthouse',
+    };
+    const open = async (
+      bound: Record<string, any>,
+      frame: Record<string, any> = frameAi,
+      settings: Record<string, any> = { has_openai_api_key: true }
+    ) => {
+      const binding = {
+        ...boundFrame.schedule_bindings[0],
+        source: 'ai_generation',
+        ...bound,
+      };
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET settings': { data: settings },
+        'GET devices': {
+          data: [{ ...boundFrame, ...frame, schedule_bindings: [binding] }],
+        },
+      });
+      await click(editButton(0));
+      await click(tab('Auto Rotate')!);
+      await click(document.querySelector('button[title="Edit schedule 1"]')!);
+    };
+    const services = () =>
+      (
+        wrapper
+          .findComponent({ name: 'ScheduleBindingEditor' })
+          .findComponent({ name: 'AiFields' })
+          .props() as any
+      ).providers.map((p: any) => p.value);
+    const prompt = () => inputByLabel('Prompt');
+    const doneButton = () =>
+      findButton('Done', '.v-dialog') as HTMLButtonElement;
+    const save = async () => {
+      await click(doneButton());
+      await click(findButton('Save', '.v-dialog'));
+      return backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body;
+    };
+
+    it("starts from the frame's, and a change is the schedule's", async () => {
+      await open({});
+      expect(prompt().value).toBe('A fox');
+      expect(bodyText()).toContain("As in the frame's AI Generation tab");
+      expect(services()).toEqual(['openai']);
+      await typeInto(prompt(), 'A hen');
+      expect(await save()).toMatchObject({
+        source: 'ai_generation',
+        ...frameAi,
+        ai_prompt: 'A hen',
+      });
+      expect(backend.calls('PUT devices/1')[0].body).toMatchObject(frameAi);
+    });
+
+    it("follows the frame's as long as it is not changed", async () => {
+      await open({});
+      expect(await save()).toMatchObject({ ai_prompt: '' });
+    });
+
+    it("loads its own, and goes back to the frame's on request", async () => {
+      await open(own);
+      expect(prompt().value).toBe('A lighthouse');
+      // Its service stays on offer, though the server has no key for it
+      expect(services()).toEqual(['openai', 'google']);
+      await click(findButton("Use the frame's"));
+      expect(prompt().value).toBe('A fox');
+      expect(await save()).toMatchObject({
+        ai_provider: '',
+        ai_model: '',
+        ai_prompt: '',
+      });
+    });
+
+    it('saves its own unchanged', async () => {
+      await open(own);
+      expect(await save()).toMatchObject(own);
+    });
+
+    it('needs a description', async () => {
+      await open(own);
+      expect(doneButton().disabled).toBe(false);
+      await typeInto(prompt(), '  ');
+      expect(doneButton().disabled).toBe(true);
+      expect(bodyText()).toContain('Describe the pictures to make');
+      await typeInto(prompt(), 'A pier');
+      expect(doneButton().disabled).toBe(false);
+    });
+
+    it('says where to add a key when there is none', async () => {
+      await open({}, {}, {});
+      expect(bodyText()).toContain('This server has no key for an AI service');
+      expect(doneButton().disabled).toBe(true);
+      expect(() => prompt()).toThrow();
+    });
   });
 
   it("keeps the dialog open when a schedule's photo source fails to save", async () => {

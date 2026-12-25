@@ -247,6 +247,7 @@ Generate unique AI artwork for your photo frame using OpenAI or Google Gemini.
    - In its **AI Generation** tab, select a provider (OpenAI or Google Gemini) under **Server-Side AI Generation**
    - Choose a model and enter a prompt describing the images you want
    - Click **Save**
+   - A schedule that shows **AI Generation** can have a prompt, provider and model of its own: change them in its dialog (**Auto Rotate** tab)
 
 4. **Available Models**:
    - **OpenAI**: GPT Image 2.6 Flare, GPT Image 2.6 Sunburst, GPT Image 2.5 Flare
