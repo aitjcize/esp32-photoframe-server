@@ -2,6 +2,23 @@
 export const matchesAlbum = (name: string, q: string) =>
   !q || (name || '').toLowerCase().includes(q.toLowerCase());
 
+// Albums by their latest photo, the newest first; those without a date last,
+// by name.
+export const newestAlbumsFirst = <
+  T extends { name?: string; newest_photo_at?: string | null },
+>(
+  albums: T[]
+): T[] => {
+  const at = (a: T) => Date.parse(a.newest_photo_at || '') || 0;
+  return [...albums].sort(
+    (a, b) =>
+      at(b) - at(a) ||
+      (a.name || '').localeCompare(b.name || '', undefined, {
+        sensitivity: 'base',
+      })
+  );
+};
+
 // Sort checked albums to the top, then alphabetically — so selected albums are
 // grouped and easy to find/uncheck.
 export const sortCheckedFirst =

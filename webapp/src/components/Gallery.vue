@@ -482,6 +482,7 @@ import { api, listDevices, pushToDevice, type Device } from '../api';
 import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
 import { isFrameAuthRefusal } from '../utils/frameAuth';
 import { getApiError } from '../utils/errors';
+import { newestAlbumsFirst } from '../utils/albums';
 
 const authStore = useAuthStore();
 const galleryStore = useGalleryStore();
@@ -537,10 +538,11 @@ const fetchAlbumChips = async () => {
     // Only show albums that currently have photos — hide ones emptied
     // upstream. A gallery album is shown empty: it is a folder to fill.
     const albums = res.data || [];
-    albumChips.value =
+    albumChips.value = newestAlbumsFirst(
       galleryStore.source === 'gallery'
         ? albums
-        : albums.filter((a: any) => (a.asset_count ?? 0) > 0);
+        : albums.filter((a: any) => (a.asset_count ?? 0) > 0)
+    );
   } catch (e) {
     console.error('Failed to fetch album chips', e);
     albumChips.value = [];

@@ -77,6 +77,25 @@ describe('Gallery', () => {
     });
   });
 
+  it('has the album with the latest photo first', async () => {
+    await mountGallery(
+      galleryRoutes({
+        'GET albums': {
+          data: [
+            { id: 1, name: 'Art', newest_photo_at: '2024-01-01T00:00:00Z' },
+            { id: 2, name: 'Empty', newest_photo_at: null },
+            { id: 3, name: 'Trips', newest_photo_at: '2026-01-01T00:00:00Z' },
+          ],
+        },
+      })
+    );
+    expect(
+      Array.from(document.querySelectorAll('.v-chip')).map((c) =>
+        c.textContent?.trim()
+      )
+    ).toEqual(['All', 'Trips', 'Art', 'Empty']);
+  });
+
   it('hides emptied albums of a synced source and shows its last sync error', async () => {
     await mountGallery(
       galleryRoutes({
