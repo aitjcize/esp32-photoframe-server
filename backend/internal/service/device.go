@@ -553,24 +553,31 @@ func (s *DeviceService) PicturePath(id uint) string {
 
 // --- Push Logic ---
 
+// PhotoTaken is when a photo was taken, for a frame that shows it.
+type PhotoTaken struct {
+	At *time.Time
+	// Local: At is a local wall-clock time (model.Image.PhotoDateLocal)
+	Local bool
+}
+
 // PushToDevice resolves a device ID to a host and pushes the image
-func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePath string) error {
+func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePath string, taken PhotoTaken) error {
 	var device model.Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		return errors.New("device not found")
 	}
 
-	if err := s.PushToHost(ctx, &device, imagePath, nil); err != nil {
-		return err
-	}
-
-	return nil
+	return s.push(ctx, &device, imagePath, taken, nil)
 }
 
 // PushToHost processes an image file and pushes it to a target host
 // This encapsulates the logic previously in Telegram bot
 // Now includes fetching device parameters if configured
 func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error {
+	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts)
+}
+
+func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
@@ -711,22 +718,24 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 
 		var renderErr error
 		finalImg, renderErr = s.renderer.Render(RenderOptions{
-			Layout:        layout,
-			DisplayMode:   displayMode,
-			Width:         logicalW,
-			Height:        logicalH,
-			NativeWidth:   nativeW,
-			NativeHeight:  nativeH,
-			Photo:         srcImg,
-			ShowDate:      device.ShowDate,
-			ShowPhotoDate: device.ShowPhotoDate,
-			ShowWeather:   device.ShowWeather,
-			Weather:       weatherData,
-			ShowCalendar:  device.ShowCalendar,
-			Events:        events,
-			MaxEvents:     device.MaxCalendarEvents,
-			Timezone:      deviceTimezone,
-			DateFormat:    device.DateFormat,
+			Layout:         layout,
+			DisplayMode:    displayMode,
+			Width:          logicalW,
+			Height:         logicalH,
+			NativeWidth:    nativeW,
+			NativeHeight:   nativeH,
+			Photo:          srcImg,
+			ShowDate:       device.ShowDate,
+			ShowPhotoDate:  device.ShowPhotoDate,
+			PhotoDate:      taken.At,
+			PhotoDateLocal: taken.Local,
+			ShowWeather:    device.ShowWeather,
+			Weather:        weatherData,
+			ShowCalendar:   device.ShowCalendar,
+			Events:         events,
+			MaxEvents:      device.MaxCalendarEvents,
+			Timezone:       deviceTimezone,
+			DateFormat:     device.DateFormat,
 		})
 		if renderErr != nil {
 			return fmt.Errorf("render failed: %w", renderErr)

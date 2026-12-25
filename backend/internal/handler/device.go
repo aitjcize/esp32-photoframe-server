@@ -704,7 +704,8 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	}
 
 	// Push
-	if err := h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), imagePath); err != nil {
+	taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
+	if err := h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), imagePath, taken); err != nil {
 		if done, rerr := respondFrameAuthError(c, err, "push the image"); done {
 			return rerr
 		}
