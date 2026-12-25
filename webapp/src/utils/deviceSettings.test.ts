@@ -1,3 +1,4 @@
+import { immichIcon } from './brandIcons';
 import { describe, it, expect } from 'vitest';
 import type { Connection } from '../stores/connections';
 import {
@@ -347,7 +348,7 @@ describe('deviceSourceItems', () => {
     expect(first).toMatchObject({
       subtitle: 'http://a',
       group: 'Immich',
-      icon: 'mdi-server',
+      icon: immichIcon,
       notConnected: false,
     });
     expect(items.find((i) => i.value === 'conn:2')!.notConnected).toBe(true);

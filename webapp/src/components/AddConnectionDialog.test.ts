@@ -60,6 +60,15 @@ const chooseProvider = async (label: string) => {
 };
 
 describe('AddConnectionDialog', () => {
+  it('draws the logos of Immich and Nextcloud', async () => {
+    mountDialog({});
+    await flushPromises();
+    const drawn = [...document.querySelectorAll('.v-list-item')]
+      .filter((i) => i.querySelector('.v-icon svg path[d]'))
+      .map((i) => i.querySelector('.v-list-item-title')!.textContent!.trim());
+    expect(drawn).toEqual(['Immich', 'Nextcloud Memories']);
+  });
+
   it('lists the photo providers and names a second connection with a number', async () => {
     mountDialog({}, {}, [row(1, 'immich', 'Immich')]);
     await flushPromises();

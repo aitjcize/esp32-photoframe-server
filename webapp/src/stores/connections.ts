@@ -1,3 +1,4 @@
+import { immichIcon, nextcloudIcon } from '../utils/brandIcons';
 import { defineStore } from 'pinia';
 import { api } from '../api';
 
@@ -72,8 +73,9 @@ export const SOURCE_LABELS: Record<string, string> = {
 };
 
 export const SOURCE_ICONS: Record<string, string> = {
-  immich: 'mdi-server',
-  nextcloud_memories: 'mdi-cloud',
+  immich: immichIcon,
+  nextcloud_memories: nextcloudIcon,
+  // Its logo is the name, too small to read here
   synology_photos: 'mdi-nas',
   google_photos: 'mdi-google',
   google_calendar: 'mdi-calendar-account',
