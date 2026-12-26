@@ -30,6 +30,7 @@ func TestDetectFindsTheFaces(t *testing.T) {
 	assert.InDelta(t, 0.48, face.X+face.W/2, 0.05)
 	assert.InDelta(t, 0.24, face.Y+face.H/2, 0.06)
 	assert.InDelta(t, 0.17, face.W, 0.05)
+	assert.InDelta(t, 0, face.Turn, minTurn, "to the camera")
 
 	crew := Detect(photo(t, "crew.jpg"))
 	assert.Len(t, crew, 5)
@@ -48,8 +49,9 @@ func TestCropKeepsAFaceFromTheSide(t *testing.T) {
 	require.NotEmpty(t, found)
 	assert.InDelta(t, 0.32, found[0].X+found[0].W/2, 0.04)
 	assert.InDelta(t, 0.18, found[0].Y+found[0].H/2, 0.04)
+	assert.InDelta(t, -0.19, found[0].Turn, 0.04, "to the left")
 	x, y := Crop(side, 480, 800)
-	assert.Less(t, x, 0.45)
+	assert.InDelta(t, 0.463, x, 0.01)
 	assert.Equal(t, 0.5, y)
 }
 
@@ -90,7 +92,7 @@ func TestSubject(t *testing.T) {
 			Name  string
 			Photo [2]int
 			Box   [2]int
-			Faces [][4]float64
+			Faces [][]float64
 			Area  []float64
 		}
 	}
@@ -100,7 +102,11 @@ func TestSubject(t *testing.T) {
 		t.Run(c.Name, func(t *testing.T) {
 			var found []Face
 			for _, f := range c.Faces {
-				found = append(found, Face{X: f[0], Y: f[1], W: f[2], H: f[3]})
+				face := Face{X: f[0], Y: f[1], W: f[2], H: f[3]}
+				if len(f) > 4 {
+					face.Turn = f[4]
+				}
+				found = append(found, face)
 			}
 			got, ok := Subject(found, c.Photo[0], c.Photo[1], c.Box[0], c.Box[1])
 			assert.Equal(t, c.Area != nil, ok)

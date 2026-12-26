@@ -18,9 +18,12 @@ const (
 	hairAbove  = 0.4
 	chinBelow  = 0.1
 	headBeside = 0.3
-	// One turned away is narrower, with the back of its head beside it: up to
+	// One turned away is narrower, with the back of its head behind it: up to
 	// this much of its height
 	headBehind = 0.5
+	// The Turn from which a face is turned away. Others can be as narrow, for
+	// example with hair over them.
+	minTurn = 0.1
 	// Left around a head that has to be moved into view, of its size
 	margin = 0.1
 )
@@ -99,9 +102,15 @@ func (a Area) with(b Area) Area {
 // head is where the head of a face is, as far as it is in the photo.
 func head(f Face, photoW, photoH int) Area {
 	h := f.H * float64(photoH) / float64(photoW) // On the scale of the width
-	beside := max(headBeside*f.W, min(headBehind*h, 1.8*h-2*f.W))
-	x1, y1 := max(0, f.X-beside), max(0, f.Y-hairAbove*f.H)
-	x2, y2 := min(1, f.X+f.W+beside), min(1, f.Y+(1+chinBelow)*f.H)
+	left, right := headBeside*f.W, headBeside*f.W
+	behind := max(left, min(headBehind*h, 1.8*h-2*f.W))
+	if f.Turn >= minTurn {
+		left = behind
+	} else if f.Turn <= -minTurn {
+		right = behind
+	}
+	x1, y1 := max(0, f.X-left), max(0, f.Y-hairAbove*f.H)
+	x2, y2 := min(1, f.X+f.W+right), min(1, f.Y+(1+chinBelow)*f.H)
 	return Area{x1, y1, x2 - x1, y2 - y1}
 }
 

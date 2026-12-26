@@ -1,5 +1,5 @@
 {
-  "note": "Shared with esp32-photoframe-app: which heads a photo is of (subjects, null: none) and where it is cropped to keep them in view (cases). Change both together.",
+  "note": "Shared with esp32-photoframe-app: which heads a photo is of (subjects, null: none) and where it is cropped to keep them in view (cases). A fifth number of a face is how far it is turned. Change both together.",
   "subjects": [
     {
       "name": "no face",
@@ -30,11 +30,25 @@
       "area": [0.34, 0.02, 0.32, 0.3]
     },
     {
-      "name": "turned away, with the back of the head",
+      "name": "turned to the right, with the back of the head",
       "photo": [1000, 1000],
       "box": [800, 480],
-      "faces": [[0.4, 0.4, 0.1, 0.2]],
-      "area": [0.3, 0.32, 0.3, 0.3]
+      "faces": [[0.4, 0.4, 0.1, 0.2, 0.2]],
+      "area": [0.3, 0.32, 0.23, 0.3]
+    },
+    {
+      "name": "turned to the left, with the back of the head",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.4, 0.1, 0.2, -0.2]],
+      "area": [0.37, 0.32, 0.23, 0.3]
+    },
+    {
+      "name": "narrow, but not turned away",
+      "photo": [1000, 1000],
+      "box": [800, 480],
+      "faces": [[0.4, 0.4, 0.1, 0.2, 0.06]],
+      "area": [0.37, 0.32, 0.16, 0.3]
     },
     {
       "name": "at the edge of the photo",

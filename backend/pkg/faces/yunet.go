@@ -38,6 +38,9 @@ type Face struct {
 	W     float64 `json:"w"`
 	H     float64 `json:"h"`
 	Score float64 `json:"score"`
+	// How far the nose is to the right of between the eyes, of the face's
+	// width: a face turned that way in the photo. Negative to the left.
+	Turn float64 `json:"turn"`
 }
 
 // plane is channels × height × width numbers.
@@ -62,13 +65,14 @@ type network struct {
 	stem     conv
 	backbone [11]block // The stem's own second half first
 	neck     [3]block  // For strides 32, 16 and 8
-	heads    [3][3]block
+	heads    [4][3]block
 }
 
 const (
 	cls = iota
 	box
 	obj
+	marks // The eyes, then the nose
 )
 
 var load = sync.OnceValue(func() *network {
@@ -95,7 +99,7 @@ var load = sync.OnceValue(func() *network {
 	for i := range n.neck {
 		n.neck[i] = pair(64, 64)
 	}
-	for kind, out := range [...]int{cls: 1, box: 4, obj: 1} {
+	for kind, out := range [...]int{cls: 1, box: 4, obj: 1, marks: 6} {
 		for level := range 3 {
 			n.heads[kind][level] = pair(64, out)
 		}
@@ -169,6 +173,7 @@ func (n *network) run(in plane) []Face {
 	for level, x := range levels {
 		stride := float64(int(8) << level)
 		sure, where, there := n.heads[cls][level].run(x), n.heads[box][level].run(x), n.heads[obj][level].run(x)
+		points := n.heads[marks][level].run(x)
 		size := x.h * x.w
 		for i := range size {
 			score := math.Sqrt(sigmoid(sure.v[i]) * sigmoid(there.v[i]))
@@ -177,12 +182,14 @@ func (n *network) run(in plane) []Face {
 			}
 			at := func(k int) float64 { return float64(where.v[k*size+i]) }
 			w, h := math.Exp(at(2))*stride, math.Exp(at(3))*stride
+			mark := func(k int) float64 { return float64(points.v[2*k*size+i]) * stride }
 			found = append(found, Face{
 				X:     (float64(i%x.w)+at(0))*stride - w/2,
 				Y:     (float64(i/x.w)+at(1))*stride - h/2,
 				W:     w,
 				H:     h,
 				Score: score,
+				Turn:  (mark(2) - (mark(0)+mark(1))/2) / w,
 			})
 		}
 	}
