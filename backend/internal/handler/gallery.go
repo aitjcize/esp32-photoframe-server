@@ -96,28 +96,30 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 		ThumbnailURL string    `json:"thumbnail_url"`
 		CreatedAt    time.Time `json:"created_at"`
 		// Listed by this, or by created_at where it is null
-		PhotoTakenAt *time.Time `json:"photo_taken_at"`
-		Caption      string     `json:"caption"`
-		Width        int        `json:"width"`
-		Height       int        `json:"height"`
-		Orientation  string     `json:"orientation"`
-		Source       string     `json:"source"`
-		ConnectionID *uint      `json:"connection_id"`
+		PhotoTakenAt   *time.Time `json:"photo_taken_at"`
+		PhotoDateLocal bool       `json:"photo_date_local"`
+		Caption        string     `json:"caption"`
+		Width          int        `json:"width"`
+		Height         int        `json:"height"`
+		Orientation    string     `json:"orientation"`
+		Source         string     `json:"source"`
+		ConnectionID   *uint      `json:"connection_id"`
 	}
 
 	var photos []PhotoResponse
 	for _, item := range items {
 		photos = append(photos, PhotoResponse{
-			ID:           item.ID,
-			ThumbnailURL: fmt.Sprintf("api/gallery/thumbnail/%d", item.ID),
-			CreatedAt:    item.CreatedAt,
-			PhotoTakenAt: item.PhotoTakenAt,
-			Caption:      item.Caption,
-			Width:        item.Width,
-			Height:       item.Height,
-			Orientation:  item.Orientation,
-			Source:       item.Source,
-			ConnectionID: item.ConnectionID,
+			ID:             item.ID,
+			ThumbnailURL:   fmt.Sprintf("api/gallery/thumbnail/%d", item.ID),
+			CreatedAt:      item.CreatedAt,
+			PhotoTakenAt:   item.PhotoTakenAt,
+			PhotoDateLocal: item.PhotoDateLocal,
+			Caption:        item.Caption,
+			Width:          item.Width,
+			Height:         item.Height,
+			Orientation:    item.Orientation,
+			Source:         item.Source,
+			ConnectionID:   item.ConnectionID,
 		})
 	}
 
@@ -131,11 +133,31 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 
 // UploadPhoto accepts a multipart upload and stores it in the gallery.
 // Form fields: file (required), caption (optional), album_id (optional: a
-// gallery album to file the photo under).
+// gallery album to file the photo under). Optional photo_taken_at accepts an
+// RFC3339 capture timestamp; photo_date_local preserves camera wall-clock time.
+// Omission reads DateTimeOriginal from the original upload; an empty date
+// explicitly leaves it unknown. Upload time is never used as a capture date.
 func (h *GalleryHandler) UploadPhoto(c echo.Context) error {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, "file is required")
+	}
+	// An explicitly empty date suppresses EXIF fallback; omission reads EXIF.
+	_, dateProvided := c.Request().MultipartForm.Value["photo_taken_at"]
+	var photoTakenAt *time.Time
+	photoDateLocal := false
+	if dateProvided {
+		photoTakenAt, err = imageops.ParsePhotoDate(c.FormValue("photo_taken_at"))
+		if err != nil {
+			return respondError(c, http.StatusBadRequest, err.Error())
+		}
+		if value := c.FormValue("photo_date_local"); value != "" {
+			photoDateLocal, err = strconv.ParseBool(value)
+			if err != nil {
+				return respondError(c, http.StatusBadRequest, "photo_date_local must be a boolean")
+			}
+		}
+		photoDateLocal = photoTakenAt != nil && photoDateLocal
 	}
 	var albumID *uint
 	if v := strings.TrimSpace(c.FormValue("album_id")); v != "" {
@@ -175,6 +197,10 @@ func (h *GalleryHandler) UploadPhoto(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to save file")
 	}
 	dst.Close()
+	if !dateProvided {
+		photoTakenAt = imageops.ReadPhotoDate(destPath)
+		photoDateLocal = photoTakenAt != nil
+	}
 
 	// Bake EXIF orientation into the pixels so iPhone portrait shots
 	// (Orientation=6 with landscape pixels) display the right way up.
@@ -190,15 +216,17 @@ func (h *GalleryHandler) UploadPhoto(c echo.Context) error {
 	}
 
 	img := model.Image{
-		FilePath:    destPath,
-		Source:      model.SourceGallery,
-		UserID:      1,
-		Status:      "pending",
-		CreatedAt:   time.Now(),
-		Caption:     c.FormValue("caption"),
-		Width:       width,
-		Height:      height,
-		Orientation: orientation,
+		FilePath:       destPath,
+		Source:         model.SourceGallery,
+		UserID:         1,
+		Status:         "pending",
+		CreatedAt:      time.Now(),
+		PhotoTakenAt:   photoTakenAt,
+		PhotoDateLocal: photoDateLocal,
+		Caption:        c.FormValue("caption"),
+		Width:          width,
+		Height:         height,
+		Orientation:    orientation,
 	}
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		if e := tx.Create(&img).Error; e != nil {
@@ -215,15 +243,17 @@ func (h *GalleryHandler) UploadPhoto(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, map[string]interface{}{
-		"id":            img.ID,
-		"caption":       img.Caption,
-		"width":         img.Width,
-		"height":        img.Height,
-		"orientation":   img.Orientation,
-		"source":        img.Source,
-		"album_id":      albumID,
-		"created_at":    img.CreatedAt,
-		"thumbnail_url": fmt.Sprintf("api/gallery/thumbnail/%d", img.ID),
+		"id":               img.ID,
+		"caption":          img.Caption,
+		"width":            img.Width,
+		"height":           img.Height,
+		"orientation":      img.Orientation,
+		"source":           img.Source,
+		"album_id":         albumID,
+		"created_at":       img.CreatedAt,
+		"photo_taken_at":   img.PhotoTakenAt,
+		"photo_date_local": img.PhotoDateLocal,
+		"thumbnail_url":    fmt.Sprintf("api/gallery/thumbnail/%d", img.ID),
 	})
 }
 
