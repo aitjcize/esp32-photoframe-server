@@ -298,26 +298,7 @@ func (h *DeviceHandler) ChangeFramePassword(c echo.Context) error {
 
 	verified, err := h.deviceService.ChangeFramePassword(uint(id), *req.Password, req.Host)
 	if err != nil {
-		var fpe *service.FramePasswordError
-		var fse *service.FramePasswordStoreError
-		switch {
-		case errors.Is(err, service.ErrDeviceNotFound):
-			return respondError(c, http.StatusNotFound, "device not found")
-		case errors.Is(err, service.ErrFrameHostChanged):
-			return respondError(c, http.StatusConflict,
-				"This device's host was changed elsewhere since the dialog was opened. Nothing was changed; reopen the device and try again.")
-		case errors.As(err, &fpe):
-			status, msg := framePasswordErrorResponse(fpe)
-			if fpe.Kind == service.FrameLockedOut && fpe.RetryAfter != "" {
-				c.Response().Header().Set("Retry-After", fpe.RetryAfter)
-			}
-			return respondError(c, status, msg)
-		case errors.As(err, &fse):
-			return respondError(c, http.StatusInternalServerError,
-				"The frame now uses the new password, but the server could not save it ("+fse.Err.Error()+"). "+
-					"Enter the new password under \"Frame password\" and save, or the server cannot reach the frame.")
-		}
-		return respondError(c, http.StatusInternalServerError, err.Error())
+		return respondFramePasswordError(c, err)
 	}
 
 	// The store cleared the refusal flag along with the old password (see
@@ -338,6 +319,30 @@ func (h *DeviceHandler) ChangeFramePassword(c echo.Context) error {
 			"The server now uses the new password; check the frame from its own web page."
 	}
 	return c.JSON(http.StatusOK, resp)
+}
+
+// respondFramePasswordError answers for a failed ChangeFramePassword.
+func respondFramePasswordError(c echo.Context, err error) error {
+	var fpe *service.FramePasswordError
+	var fse *service.FramePasswordStoreError
+	switch {
+	case errors.Is(err, service.ErrDeviceNotFound):
+		return respondError(c, http.StatusNotFound, "device not found")
+	case errors.Is(err, service.ErrFrameHostChanged):
+		return respondError(c, http.StatusConflict,
+			"This device's host was changed elsewhere since the dialog was opened. Nothing was changed; reopen the device and try again.")
+	case errors.As(err, &fpe):
+		status, msg := framePasswordErrorResponse(fpe)
+		if fpe.Kind == service.FrameLockedOut && fpe.RetryAfter != "" {
+			c.Response().Header().Set("Retry-After", fpe.RetryAfter)
+		}
+		return respondError(c, status, msg)
+	case errors.As(err, &fse):
+		return respondError(c, http.StatusInternalServerError,
+			"The frame now uses the new password, but the server could not save it ("+fse.Err.Error()+"). "+
+				"Enter the new password under \"Frame password\" and save, or the server cannot reach the frame.")
+	}
+	return respondError(c, http.StatusInternalServerError, err.Error())
 }
 
 // framePasswordErrorResponse turns a refused frame password change into a

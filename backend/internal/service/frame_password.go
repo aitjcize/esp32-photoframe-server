@@ -69,13 +69,24 @@ func holdFrameCreds(id uint) (release func()) {
 // flag (see recordFrameAuth), so a frame that starts refusing the stored
 // password is noticed by whichever request hits it first.
 func FrameClient(db *gorm.DB, id uint) (client *photoframe.Client, release func(), err error) {
+	return frameClient(db, id, photoframe.NewClientWithPassword)
+}
+
+// FrameForwarder is FrameClient for passing a caller's request on to the frame.
+func FrameForwarder(db *gorm.DB, id uint) (client *photoframe.Client, release func(), err error) {
+	return frameClient(db, id, photoframe.NewForwarder)
+}
+
+func frameClient(
+	db *gorm.DB, id uint, dial func(host, password string) *photoframe.Client,
+) (client *photoframe.Client, release func(), err error) {
 	release = holdFrameCreds(id)
 	var device model.Device
 	if err := db.Select("id", "host", "http_password").First(&device, id).Error; err != nil {
 		release()
 		return nil, nil, err
 	}
-	client = photoframe.NewClientWithPassword(device.Host, device.HTTPPassword).
+	client = dial(device.Host, device.HTTPPassword).
 		WithStatusObserver(frameAuthObserver(db, id))
 	return client, release, nil
 }

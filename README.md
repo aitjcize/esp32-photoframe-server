@@ -357,6 +357,12 @@ One wake can run at a time. The frame's `mode` selects the action.
 An unknown mode disables Wake. If release fails, check the module before
 retrying because the wake input may still be asserted.
 
+### Frames away from home
+
+When the companion app can reach this server but not the frame itself, for example over a VPN such as Tailscale that only the server is on, it reaches the frame through the server. On the frame's own network the app talks to the frame directly. Nothing needs setting up: sign in to the server in the app, and add the frame here with an address the server can reach and, if it has one, its password.
+
+The app calls `/api/devices/:id/frame/api/...` with a login session. The server passes the request on to the frame's own `/api/...` with the password stored for it, and its answer back. A frame's access token can't be used for this.
+
 ### Time Zone
 
 The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving time stays right all year, and the rotation schedule runs in that zone. In the frame's settings → **General**, pick the zone by name from the **Time zone** list (IANA names such as `Europe/Berlin`; the POSIX rule the frame will get is shown beneath), or click **Use this browser's time zone**. For a rule the list can't name, tick **Advanced: POSIX TZ rule** and type any rule the frame's `tzset()` accepts, e.g. `EST5EDT,M3.2.0,M11.1.0` (fixed offsets count hours west: `UTC-8` is UTC+8).
