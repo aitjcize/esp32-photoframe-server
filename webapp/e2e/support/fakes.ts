@@ -75,9 +75,12 @@ export function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-function jpeg(res: ServerResponse) {
+// The photo an album's asset stands for; PHOTO_JPEG for all by default
+type PhotoOf = (id: string) => Buffer;
+
+function jpeg(res: ServerResponse, photo: Buffer = PHOTO_JPEG) {
   res.writeHead(200, { 'Content-Type': 'image/jpeg' });
-  res.end(PHOTO_JPEG);
+  res.end(photo);
 }
 
 const parseJSON = (b: Buffer) => (b.length ? JSON.parse(b.toString()) : {});
@@ -246,7 +249,7 @@ export interface ImmichAlbum {
 }
 
 export async function startFakeImmich(
-  opts: { apiKey?: string; albums?: ImmichAlbum[] } = {}
+  opts: { apiKey?: string; albums?: ImmichAlbum[]; photo?: PhotoOf } = {}
 ) {
   const apiKey = opts.apiKey ?? 'immich-key';
   const albums = opts.albums ?? [
@@ -289,9 +292,10 @@ export async function startFakeImmich(
         assets: a.assets.map(asset),
       });
     }
-    if (/^\/api\/assets\/[^/]+\/(thumbnail|original)$/.test(req.path)) {
-      return jpeg(res);
-    }
+    const file = /^\/api\/assets\/([^/]+)\/(thumbnail|original)$/.exec(
+      req.path
+    );
+    if (file) return jpeg(res, opts.photo?.(file[1]));
   });
 }
 
@@ -300,7 +304,7 @@ export async function startFakeImmich(
 // granted once the browser opens the login page, then one album of two
 // photos.
 
-export async function startFakeNextcloud() {
+export async function startFakeNextcloud(opts: { photo?: PhotoOf } = {}) {
   let granted = false;
   const valid = new Set<string>();
   const revoked: string[] = [];
@@ -367,13 +371,11 @@ export async function startFakeNextcloud() {
         }))
       );
     }
-    if (
-      /^\/index\.php\/apps\/memories\/api\/image\/(preview|decodable)\/\d+$/.test(
+    const file =
+      /^\/index\.php\/apps\/memories\/api\/image\/(?:preview|decodable)\/(\d+)$/.exec(
         req.path
-      )
-    ) {
-      return jpeg(res);
-    }
+      );
+    if (file) return jpeg(res, opts.photo?.(file[1]));
   });
   return { ...fake, revoked };
 }
@@ -384,7 +386,12 @@ export async function startFakeNextcloud() {
 // /Family (one photo) holding /Family/2025 (one photo).
 
 export async function startFakeSynology(
-  opts: { account?: string; password?: string; otp?: string } = {}
+  opts: {
+    account?: string;
+    password?: string;
+    otp?: string;
+    photo?: PhotoOf;
+  } = {}
 ) {
   const account = opts.account ?? 'me';
   const password = opts.password ?? 'nas-pass';
@@ -471,7 +478,9 @@ export async function startFakeSynology(
               ];
         return json(res, 200, { success: true, data: { list } });
       }
-      if (api === '"SYNO.Foto.Thumbnail"') return jpeg(res);
+      if (api === '"SYNO.Foto.Thumbnail"') {
+        return jpeg(res, opts.photo?.(req.query.get('id') ?? ''));
+      }
     }
   });
 }
