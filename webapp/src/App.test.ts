@@ -44,6 +44,16 @@ describe('App', () => {
     expect(bodyText()).toContain('ESP32 PhotoFrame Server v1.20.0');
   });
 
+  it('links to the project next to the version', async () => {
+    await mountApp(true);
+    const link = [...document.querySelectorAll('a')].find(
+      (a) => a.textContent === 'Star on GitHub'
+    );
+    expect(link?.href).toBe('https://github.com/aitjcize/esp32-photoframe');
+    // In a tab of its own: the dashboard stays open
+    expect(link?.target).toBe('_blank');
+  });
+
   it('asks to log in once the server has an admin', async () => {
     await mountApp(true);
     expect(bodyText()).toContain('Login');

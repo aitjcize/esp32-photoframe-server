@@ -50,7 +50,14 @@
       class="text-center d-flex justify-center"
     >
       <span class="text-body-2 text-grey">
-        ESP32 PhotoFrame Server {{ serverVersion }}
+        ESP32 PhotoFrame Server {{ serverVersion }} ·
+        <a
+          href="https://github.com/aitjcize/esp32-photoframe"
+          target="_blank"
+          rel="noopener"
+          class="text-primary text-decoration-none"
+          >Star on GitHub</a
+        >
       </span>
     </v-footer>
 
