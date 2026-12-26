@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 )
 
 const testToken = "123:fake"
@@ -122,6 +123,7 @@ func (f *fakeBotAPI) last(t *testing.T) sentMsg {
 
 type fakePusher struct {
 	fail   map[string]bool
+	errs   map[string]error
 	pushed []string
 	paths  []string
 }
@@ -129,6 +131,9 @@ type fakePusher struct {
 func (p *fakePusher) PushToHost(_ context.Context, d *model.Device, path string, _ map[string]string) error {
 	if p.fail[d.Name] {
 		return errors.New("offline")
+	}
+	if err := p.errs[d.Name]; err != nil {
+		return err
 	}
 	p.pushed = append(p.pushed, d.Name)
 	p.paths = append(p.paths, path)
@@ -318,6 +323,20 @@ func TestHandlePhotoPushesToTargetDevicesAndSummarizes(t *testing.T) {
 	assert.Equal(t, "Connecting to devices...", msgs[0].text)
 	assert.Equal(t, "editMessageText", msgs[1].method)
 	assert.Equal(t, "Photo added to gallery!\n✅ Kitchen\n❌ Hall (Offline/Failed)\n❌ ID \"1 OR 1=1\" (Offline/Failed)\n❌ ID 404 (Offline/Failed)\n", msgs[1].text)
+}
+
+func TestHandlePhotoSaysWhyAFrameRefused(t *testing.T) {
+	r := newRig(t, map[string]string{AllowedChatsKey: "111", "telegram_push_enabled": "true"})
+	d := model.Device{Name: "Hall"}
+	require.NoError(t, r.db.Create(&d).Error)
+	r.settings.m["telegram_target_device_id"] = fmt.Sprint(d.ID)
+	r.pusher.errs = map[string]error{"Hall": fmt.Errorf("failed to push to device: %w",
+		&photoframe.StatusError{StatusCode: 503, Message: "Installing a firmware update, try again in a minute"})}
+
+	require.NoError(t, r.sendPhoto(t, 111, ""))
+	msgs := r.api.sent()
+	require.Len(t, msgs, 2)
+	assert.Equal(t, "Photo added to gallery!\n❌ Hall (Installing a firmware update, try again in a minute)\n", msgs[1].text)
 }
 
 func TestHandlePhotoFallsBackToNewMessageWhenEditFails(t *testing.T) {

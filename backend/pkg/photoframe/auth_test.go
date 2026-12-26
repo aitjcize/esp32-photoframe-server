@@ -116,6 +116,32 @@ func TestStatusErrorCarriesRetryAfterAndMessage(t *testing.T) {
 	}
 }
 
+func TestStatusErrorReadsAPlainTextReason(t *testing.T) {
+	for body, want := range map[string]string{
+		"Failed to create file":         "Failed to create file",
+		" Failed to create file \n":     "Failed to create file",
+		"":                              "",
+		"<html><h1>Bad Gateway</h1>":    "",
+		`{"status":"error","mess`:       "",
+		"first line\nsecond line":       "",
+		"\xff\xfe":                      "",
+		strings.Repeat("too long ", 50): "",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// As esp_http_server labels its errors
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(http.StatusInternalServerError)
+			w.Write([]byte(body))
+		}))
+		err := NewClient(strings.TrimPrefix(srv.URL, "http://")).PushImage([]byte("x"), nil)
+		srv.Close()
+		var se *StatusError
+		if !errors.As(err, &se) || se.StatusCode != 500 || se.Message != want {
+			t.Errorf("body %q: error = %#v, want message %q", body, err, want)
+		}
+	}
+}
+
 func TestResolveHostKeepsPort(t *testing.T) {
 	for host, want := range map[string]string{
 		"127.0.0.1":      "127.0.0.1",

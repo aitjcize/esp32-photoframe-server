@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // MinEPDGZVersion is the minimum firmware version that supports epdgz format.
@@ -738,7 +739,7 @@ type StatusError struct {
 	RetryAfter string
 	// Message is the frame's own explanation, when its body carried one
 	// ({"message": ...} from a rejected config, {"error": ...} from the
-	// password gate).
+	// password gate, plain text from most of the picture endpoints).
 	Message string
 }
 
@@ -752,13 +753,27 @@ func newStatusError(resp *http.Response) *StatusError {
 		Message string `json:"message"`
 		Error   string `json:"error"`
 	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) == nil {
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if json.NewDecoder(bytes.NewReader(data)).Decode(&body) == nil {
 		e.Message = body.Message
 		if e.Message == "" {
 			e.Message = body.Error
 		}
+	} else {
+		e.Message = plainMessage(data)
 	}
 	return e
+}
+
+// plainMessage is an error body that is a line of text, or "" for anything
+// else. The firmware labels its text as HTML, so the content type is no help.
+func plainMessage(data []byte) string {
+	text := strings.TrimSpace(string(data))
+	if len(text) > 200 || !utf8.ValidString(text) || strings.ContainsAny(text, "\r\n") ||
+		strings.HasPrefix(text, "<") || strings.HasPrefix(text, "{") {
+		return ""
+	}
+	return text
 }
 
 // PatchConfig sends a partial config update: fields left out keep their

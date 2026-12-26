@@ -16,6 +16,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	tele "gopkg.in/telebot.v3"
 	"gorm.io/gorm"
 )
@@ -196,8 +197,11 @@ func (bot *Bot) handlePhoto(c tele.Context) error {
 				log.Printf("Failed to push to device %s: %v", device.Name, err)
 				reason := "Offline/Failed"
 				var asleep *btwake.AsleepError
+				var refused *photoframe.StatusError
 				if errors.As(err, &asleep) {
 					reason = asleep.Error()
+				} else if errors.As(err, &refused) && refused.Message != "" {
+					reason = refused.Message
 				}
 				failDevices = append(failDevices, fmt.Sprintf("%s (%s)", device.Name, reason))
 			} else {

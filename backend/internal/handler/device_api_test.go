@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -29,6 +30,9 @@ type fakeFrame struct {
 	thumbs   [][]byte
 	sysInfo  string
 	password string
+	// Answers every picture with this status and body, when set
+	refuseStatus int
+	refuseBody   string
 }
 
 func newFakeFrame(t *testing.T, sysInfo string) *fakeFrame {
@@ -60,6 +64,12 @@ func newFakeFrame(t *testing.T, sysInfo string) *fakeFrame {
 				defer file.Close()
 				data, _ := io.ReadAll(file)
 				return data
+			}
+			if f.refuseStatus != 0 {
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(f.refuseStatus)
+				w.Write([]byte(f.refuseBody))
+				return
 			}
 			f.mu.Lock()
 			f.pushes = append(f.pushes, read("image"))
@@ -454,6 +464,37 @@ func TestPushToUnreachableDeviceIs503(t *testing.T) {
 	rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "Device is not reachable")
+}
+
+func TestPushSaysWhyTheFrameRefused(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	frame := newFakeFrame(t, `{"device_name":"F","width":64,"height":40,"version":"2.20.0"}`)
+	d, _ := a.device(model.Device{Host: hostOf(frame.srv), Width: 64, Height: 40})
+	photo := a.uploadPhoto(64, 40)
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		want       int
+		msg        string
+	}{
+		{"installing an update", `{"status":"busy","message":"Installing a firmware update, try again in a minute"}`,
+			http.StatusServiceUnavailable, http.StatusServiceUnavailable,
+			"The frame couldn't show the photo: Installing a firmware update, try again in a minute"},
+		{"plain text", "Not enough storage for the file", http.StatusInternalServerError, http.StatusInternalServerError,
+			"The frame couldn't show the photo: Not enough storage for the file"},
+		{"no reason", "", http.StatusInternalServerError, http.StatusInternalServerError,
+			"push failed: failed to push to device: device returned status: 500"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			frame.refuseStatus, frame.refuseBody = tc.status, tc.body
+			rec := a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo})
+			assert.Equal(t, tc.want, rec.Code)
+			var got struct{ Error string }
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			assert.Equal(t, tc.msg, got.Error)
+		})
+	}
 }
 
 func TestDeviceAlbumBindings(t *testing.T) {

@@ -733,6 +733,15 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 				"Device is not reachable. Please ensure the device is online and accessible.")
 
 		}
+		// Such as a frame installing an update: its own words say what to do
+		var refused *photoframe.StatusError
+		if errors.As(err, &refused) && refused.Message != "" {
+			status := http.StatusInternalServerError
+			if refused.StatusCode == http.StatusServiceUnavailable {
+				status = http.StatusServiceUnavailable
+			}
+			return respondError(c, status, "The frame couldn't show the photo: "+refused.Message)
+		}
 		return respondError(c, http.StatusInternalServerError, fmt.Sprintf("push failed: %v", err))
 	}
 
