@@ -1162,11 +1162,8 @@
                   <v-card-text class="pt-2">
                     <v-select
                       v-if="!deviceSupportsSchedules"
-                      v-model="deviceConfig.rotation_mode"
-                      :items="[
-                        { title: 'Frame storage', value: 'storage' },
-                        { title: 'URL', value: 'url' },
-                      ]"
+                      v-model="deviceRotationSource"
+                      :items="rotationSourceItems(true)"
                       label="Source"
                       variant="outlined"
                       density="compact"
@@ -1175,15 +1172,6 @@
 
                     <!-- URL source config (shown when rotation mode is URL) -->
                     <div v-if="deviceUsesUrl">
-                      <v-checkbox
-                        v-if="!deviceSupportsSchedules"
-                        v-model="useThisServer"
-                        label="Use this server as image source"
-                        color="primary"
-                        hide-details
-                        class="mb-2"
-                      />
-
                       <!-- This server: source dropdown -->
                       <v-select
                         v-if="serverSource"
@@ -2276,10 +2264,12 @@ import {
   fetchesFromServer,
   isServerImageUrl,
   flattenCron,
+  rotationSourceItems,
   scheduleValid,
   schedulesForFrame,
   schedulesFromConfig,
   schedulesFromCron,
+  type RotationSource,
   type ScheduleBindingDraft,
   type ScheduleItem,
 } from '../utils/schedules';
@@ -2664,6 +2654,15 @@ const deviceUsesUrl = computed(() =>
       )
     : deviceConfig.rotation_mode === 'url'
 );
+// The source of a frame without schedules of its own settings
+const deviceRotationSource = computed<RotationSource>({
+  get: () =>
+    !deviceUsesUrl.value ? 'storage' : useThisServer.value ? 'server' : 'url',
+  set(source) {
+    deviceConfig.rotation_mode = source === 'storage' ? 'storage' : 'url';
+    if (source !== 'storage') useThisServer.value = source === 'server';
+  },
+});
 // The image URL this server gives frames
 const serverImageUrl = computed(() => getImageUrl());
 // URLs the server knows the frame fetches from it at, whatever the host
@@ -3939,7 +3938,7 @@ const saveDevice = async () => {
         .map(Number);
       const [endH, endM] = deviceConfig.sleep_end_time.split(':').map(Number);
 
-      // Compute image URL: use server URL if "use this server" is checked.
+      // Compute image URL: this server's if it is the source.
       // getImageUrl() targets the direct add-on port, so the URL works when
       // the ESP32 reaches the server straight (ingress port 8123 cannot serve
       // /image/*).

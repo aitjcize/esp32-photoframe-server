@@ -229,7 +229,7 @@ A Telegram bot is an optional way to add photos to the **Gallery** source — se
 Shows pictures from anywhere on the web, such as a camera's snapshot or a weather map.
 
 1. Edit a frame in the **Frames** tab and open **Auto rotate**, then one of its schedules.
-2. With **Use this server as image source** on, choose **Web addresses** under **Source on this server**.
+2. Under **Source**, choose **This server**, then **Web addresses** under **Source on this server**.
 3. Enter the address of the picture. With several, one on each line, one of them is picked at random each time.
 
 ### AI generation setup
@@ -271,7 +271,7 @@ Turn any topic into a rotating album of free stock photography — great for a t
 Frames are configured from the dashboard — the server issues the access token and pushes settings to the device automatically:
 
 1. Open the **Frames** tab and click your frame.
-2. In the **Auto rotate** tab, enable **"Use this server"** and pick a **Source** (and, for album/topic sources, which albums or topics to rotate through).
+2. In the **Auto rotate** tab, turn on **Auto rotate** and edit a schedule. Under **Source**, choose **This server**, then pick a **Source on this server** (and, for album/topic sources, which albums or topics to rotate through).
 3. Save. The server generates the device's token and pushes the image URL and settings to the frame — no manual token or URL copying required.
 
 ### Firmware Release Channel

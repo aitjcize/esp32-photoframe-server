@@ -59,6 +59,10 @@ const state = () => (wrapper.vm as any).$.setupState;
 const edit = (n: number) =>
   click(document.querySelector(`button[title="Edit schedule ${n}"]`)!);
 const done = () => click(findButton('Done', '.v-dialog'));
+const from = async (source: 'storage' | 'url' | 'server') => {
+  state().draftSource = source;
+  await flushPromises();
+};
 
 describe('RotationSchedule', () => {
   it('lists the schedules without emitting a normalized copy', async () => {
@@ -288,15 +292,10 @@ describe('RotationSchedule', () => {
       await edit(1);
       const slot = () => document.querySelector('.v-dialog .binding-slot');
       expect(slot()).toBeNull();
-      state().draft.source = 'url';
-      await flushPromises();
+      await from('url');
       expect(slot()).toBeNull();
       // This server: its URL, managed by it, no token to type
-      const useServer = () =>
-        document.querySelector(
-          '.v-dialog input[type="checkbox"]'
-        ) as HTMLInputElement;
-      await click(useServer());
+      await from('server');
       expect(slot()).not.toBeNull();
       expect(state().draft.url).toBe('http://photos.lan:9607/image');
       expect(() => inputByLabel('Access token')).toThrow();
@@ -357,12 +356,8 @@ describe('RotationSchedule', () => {
           access_token: 'device-token',
           manage_config: true,
         });
-      const useServer = () =>
-        document.querySelector(
-          '.v-dialog input[type="checkbox"]'
-        ) as HTMLInputElement;
 
-      // Unticking "Use this server"
+      // Another source chosen
       mountSchedule({
         modelValue: [ours()],
         supportsSources: true,
@@ -370,7 +365,7 @@ describe('RotationSchedule', () => {
         serverBaseUrl: 'http://photos.lan:9607',
       });
       await edit(1);
-      await click(useServer());
+      await from('url');
       expect(inputByLabel('Access token').value).toBe('');
       await typeInto(inputByLabel('Image URL'), 'https://other.example/image');
       await done();
@@ -410,9 +405,159 @@ describe('RotationSchedule', () => {
         serverBaseUrl: 'http://photos.lan:9607',
       });
       await edit(1);
-      await click(useServer());
-      await click(useServer());
+      await from('server');
+      await from('url');
       expect(inputByLabel('Access token').value).toBe('mine');
+      expect(inputByLabel('Image URL').value).toBe('https://x/pic');
+    });
+
+    it('returns from storage to what it showed from this server', async () => {
+      const ip = 'http://192.168.1.5:9607/image';
+      const s = schedule('0a1b2c3d', ['0 */12 *'], 'url', ip, {
+        access_token: 'device-token',
+        manage_config: true,
+      });
+      s.binding.key = 'conn:3';
+      s.binding.album_ids = [7];
+      mountSchedule({
+        modelValue: [s],
+        supportsSources: true,
+        serverImageUrl: 'http://photos.lan:9607/image',
+        serverBaseUrl: 'http://photos.lan:9607',
+        serverUrls: [ip],
+      });
+      await edit(1);
+      expect(state().draftSource).toBe('server');
+      await from('storage');
+      expect(inputByLabel('Order')).toBeTruthy();
+      await done();
+      expect(last()[0]).toMatchObject({
+        source: 'storage',
+        url: '',
+        access_token: '',
+        manage_config: false,
+      });
+
+      await edit(1);
+      expect(state().draftSource).toBe('storage');
+      // A URL of its own is not this server's
+      await from('url');
+      expect(inputByLabel('Image URL').value).toBe('');
+      await from('storage');
+      await from('server');
+      await done();
+      expect(last()[0]).toMatchObject({
+        source: 'url',
+        manage_config: true,
+        binding: { key: 'conn:3', album_ids: [7] },
+      });
+    });
+
+    it('keeps the address and token of this server through a change of mind', async () => {
+      const ip = 'http://192.168.1.5:9607/image';
+      mountSchedule({
+        modelValue: [
+          schedule('0a1b2c3d', ['0 */12 *'], 'url', ip, {
+            access_token: 'device-token',
+            manage_config: true,
+          }),
+        ],
+        supportsSources: true,
+        serverImageUrl: 'http://photos.lan:9607/image',
+        serverBaseUrl: 'http://photos.lan:9607',
+        serverUrls: [ip],
+      });
+      await edit(1);
+      await from('storage');
+      await from('url');
+      await from('server');
+      await done();
+      expect(last()[0]).toMatchObject({
+        url: ip,
+        access_token: 'device-token',
+        manage_config: true,
+      });
+    });
+
+    it('takes nothing of this server along from storage to a URL', async () => {
+      const server = 'http://photos.lan:9607/image';
+      const props = {
+        supportsSources: true,
+        serverImageUrl: server,
+        serverBaseUrl: 'http://photos.lan:9607',
+      };
+      const elsewhere = async () => {
+        await from('url');
+        expect(inputByLabel('Image URL').value).toBe('');
+        expect(inputByLabel('Access token').value).toBe('');
+        await typeInto(inputByLabel('Image URL'), 'https://other.example/a');
+        await done();
+        expect(last()[last().length - 1]).toMatchObject({
+          url: 'https://other.example/a',
+          access_token: '',
+          manage_config: false,
+        });
+      };
+      const ours = (id: string, source: 'storage' | 'url') =>
+        schedule(id, ['0 8 *'], source, server, {
+          access_token: 'device-token',
+          manage_config: true,
+        });
+
+      // While another schedule stays on this server
+      mountSchedule({
+        ...props,
+        modelValue: [ours('00000001', 'url'), ours('00000002', 'url')],
+      });
+      await edit(2);
+      await from('storage');
+      await done();
+      expect(last().map((s) => s.manage_config)).toEqual([true, false]);
+      await edit(2);
+      await elsewhere();
+      wrapper.unmount();
+
+      // Set to storage on the frame, which keeps the rest
+      mountSchedule({ ...props, modelValue: [ours('00000001', 'storage')] });
+      await edit(1);
+      await elsewhere();
+    });
+
+    it("sends this server its own token, not another URL's", async () => {
+      const ip = 'http://192.168.1.5:9607/image';
+      mountSchedule({
+        modelValue: [
+          schedule('00000001', ['0 8 *'], 'url', ip, {
+            access_token: 'device-token',
+            manage_config: true,
+          }),
+          schedule('00000002', ['0 9 *'], 'url', 'https://x/pic', {
+            access_token: 'mine',
+          }),
+        ],
+        supportsSources: true,
+        serverImageUrl: 'http://photos.lan:9607/image',
+        serverBaseUrl: 'http://photos.lan:9607',
+        serverUrls: [ip],
+      });
+      await edit(2);
+      await typeInto(inputByLabel('Image URL'), ip);
+      expect(state().draftSource).toBe('server');
+      await done();
+      expect(last()[1]).toMatchObject({
+        url: ip,
+        access_token: 'device-token',
+      });
+    });
+
+    it('offers this server only if it has an address for frames', async () => {
+      const titles = () => state().sourceItems.map((i: any) => i.title);
+      const props = { modelValue: [schedule('0a1b2c3d', ['0 */12 *'])] };
+      mountSchedule({ ...props, supportsSources: true });
+      await edit(1);
+      expect(titles()).toEqual(['Frame storage', 'URL']);
+      await wrapper.setProps({ serverImageUrl: 'http://photos.lan/image' });
+      expect(titles()).toEqual(['Frame storage', 'URL', 'This server']);
     });
 
     it('one manage switch per server, on while any schedule uses this one', async () => {

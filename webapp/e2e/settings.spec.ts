@@ -154,12 +154,7 @@ test('the device-facing server URL is saved and put in the frame image URL', asy
   const d = dialog(app);
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await d.getByLabel('Auto rotate').check();
-  await choose(app, d.getByLabel('Source'), 'URL');
-  // A frame with no image URL yet does not point at this server.
-  await expect(
-    d.getByLabel('Use this server as image source')
-  ).not.toBeChecked();
-  await d.getByLabel('Use this server as image source').check();
+  await choose(app, d.getByLabel('Source'), 'This server');
   await choose(
     app,
     d.getByLabel('Source on this server'),

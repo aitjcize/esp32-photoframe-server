@@ -645,6 +645,35 @@ describe('Settings device dialog', () => {
     });
   });
 
+  it('has older firmware fetch from this server, a URL or neither', async () => {
+    await mountSettings({
+      'GET devices/1/config': {
+        data: deviceConfig({
+          auto_rotate: true,
+          rotation_mode: 'url',
+          image_url: 'https://x/pic.png',
+        }),
+      },
+    });
+    await click(editButton(0));
+    await click(tab('Auto rotate')!);
+    const vm = (wrapper.vm as any).$.setupState;
+    expect(vm.deviceRotationSource).toBe('url');
+    expect(inputByLabel('Image URL').value).toBe('https://x/pic.png');
+    vm.deviceRotationSource = 'storage';
+    await flushPromises();
+    expect(() => inputByLabel('Image URL')).toThrow();
+    vm.deviceRotationSource = 'server';
+    await flushPromises();
+    expect(() => inputByLabel('Image URL')).toThrow();
+    expect(inputByLabel('Source on this server')).toBeTruthy();
+    await click(findButton('Save', '.v-dialog'));
+    expect(backend.calls('PUT devices/1/config')[0].body.config).toMatchObject({
+      rotation_mode: 'url',
+      image_url: expect.stringMatching(/\/image$/),
+    });
+  });
+
   it('has no rotation order for a generated source', async () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, source: 'fractal' }] },
@@ -1080,7 +1109,6 @@ describe('Settings frame schedules', () => {
     await click(editButton(0));
     await click(tab('Auto rotate')!);
     expect(() => inputByLabel('Source')).toThrow();
-    expect(() => inputByLabel('Use this server as image source')).toThrow();
     // Each schedule picks its own; there is no frame-wide one to pick
     expect(() => inputByLabel('Source on this server')).toThrow();
 
@@ -1669,9 +1697,8 @@ describe('Settings frame schedules', () => {
     await click(document.querySelector('button[title="Edit schedule 2"]')!);
     expect(() => inputByLabel('Source on this server')).toThrow();
     const dialog = wrapper.findComponent({ name: 'RotationSchedule' });
-    (dialog.vm as any).$.setupState.draft.source = 'url';
+    (dialog.vm as any).$.setupState.draftSource = 'server';
     await flushPromises();
-    await click(inputByLabel('Use this server as image source'));
     expect(inputByLabel('Source on this server')).toBeTruthy();
     const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
     const binding = (editor.props() as any).binding;

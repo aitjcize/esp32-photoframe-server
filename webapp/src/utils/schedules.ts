@@ -22,6 +22,17 @@ export const MAX_SCHEDULE_RULES = 7;
 export type ScheduleSource = 'storage' | 'url';
 export type ScheduleOrder = 'random' | 'sequential';
 
+// Where pictures come from, as the owner picks it: this server has a choice
+// of its own, though the frame knows it as a URL.
+export type RotationSource = ScheduleSource | 'server';
+export const rotationSourceItems = (
+  withServer: boolean
+): { value: RotationSource; title: string }[] => [
+  { value: 'storage', title: 'Frame storage' },
+  { value: 'url', title: 'URL' },
+  ...(withServer ? [{ value: 'server' as const, title: 'This server' }] : []),
+];
+
 // A schedule's photo source on this server: key is a device source key
 // (deviceSettings.ts). album_ids, the
 // selection of key's source, is null until loaded, so a save leaves it alone;

@@ -23,7 +23,9 @@ import {
   isServerImageUrl,
   newSchedule,
   nextScheduleRuns,
+  rotationSourceItems,
   scheduleConflict,
+  type RotationSource,
   type ScheduleBindingDraft,
   type ScheduleItem,
   type ScheduleSettings,
@@ -96,10 +98,6 @@ const totalRules = computed(() =>
 );
 const overBudget = computed(() => totalRules.value > MAX_SCHEDULE_RULES);
 
-const sourceItems = [
-  { value: 'storage', title: 'Frame storage' },
-  { value: 'url', title: 'URL' },
-];
 const orderItems = [
   { value: 'random', title: 'Random' },
   { value: 'sequential', title: 'In order' },
@@ -223,28 +221,66 @@ const draftUrlValid = computed(
     /^https?:\/\/\S+$/.test(draft.value.url.trim())
 );
 
-// "Use this server" points the schedule at it, managed by it
-function setUseServer(on: boolean | null) {
-  const d = draft.value;
-  if (!d) return;
-  d.url = on ? props.serverImageUrl : '';
-  if (on) d.manage_config = true;
-}
+const sourceItems = computed(() =>
+  rotationSourceItems(!!props.serverImageUrl || draftFromServer.value)
+);
 
-// The server's token and management never go to another URL: leaving this
-// server brings back the token the schedule had for its own URL, if any.
-let ownToken = '';
-watch([draft, draftFromServer], ([d, server], [before, wasServer]) => {
-  if (!d) return;
-  if (d !== before) {
-    ownToken = server ? '' : d.access_token;
-  } else if (server && !wasServer) {
-    ownToken = d.access_token;
-  } else if (!server && wasServer) {
-    d.access_token = ownToken;
-    d.manage_config = false;
-  }
+// The URL and token the schedule has of its own, and those of this server.
+// Neither token goes to the other's URL, nor does this server's management.
+type Endpoint = { url: string; token: string };
+let own: Endpoint = { url: '', token: '' };
+let ours: Endpoint = { url: '', token: '' };
+let switching = false;
+
+// To the frame this server is a URL too: one managed by it
+const draftSource = computed<RotationSource>({
+  get: () =>
+    draftFromServer.value ? 'server' : (draft.value?.source ?? 'storage'),
+  set(source) {
+    const d = draft.value;
+    if (!d || source === draftSource.value) return;
+    switching = true;
+    const had = { url: d.url, token: d.access_token };
+    // On storage it may still have the one it fetched from here at
+    const hadOurs = isServerUrl(d.url);
+    if (hadOurs) ours = had;
+    else own = had;
+    const next =
+      source !== 'server'
+        ? own
+        : ours.url
+          ? ours
+          : { url: props.serverImageUrl, token: '' };
+    d.source = source === 'storage' ? 'storage' : 'url';
+    d.url = next.url;
+    d.access_token = next.token;
+    if (source === 'server') d.manage_config = true;
+    else if (hadOurs) d.manage_config = false;
+    switching = false;
+  },
 });
+
+// The same for a URL typed over the other's
+watch(
+  [draft, draftFromServer],
+  ([d, server], [before, wasServer]) => {
+    if (!d || switching) return;
+    if (d !== before) {
+      own = { url: '', token: '' };
+      ours = { url: '', token: '' };
+    } else if (server && !wasServer) {
+      own = { url: '', token: d.access_token };
+      const url = d.url.trim();
+      d.access_token =
+        items.value.find((s) => s.url.trim() === url && fromServer(s))
+          ?.access_token ?? '';
+    } else if (!server && wasServer) {
+      d.access_token = own.token;
+      d.manage_config = false;
+    }
+  },
+  { flush: 'sync' }
+);
 
 // Other schedules on the draft's server share its manage switch, which stays
 // on while any of them fetches from this server
@@ -414,7 +450,7 @@ function removeSchedule(index: number) {
           <template v-if="supportsSources">
             <v-divider class="my-4" />
             <v-select
-              v-model="draft.source"
+              v-model="draftSource"
               :items="sourceItems"
               item-title="title"
               item-value="value"
@@ -437,17 +473,6 @@ function removeSchedule(index: number) {
               class="mb-3"
             />
             <template v-if="draft.source === 'url'">
-              <v-checkbox
-                v-if="serverImageUrl"
-                :model-value="draftFromServer"
-                label="Use this server as image source"
-                color="primary"
-                density="compact"
-                hide-details
-                class="mb-2"
-                @update:model-value="setUseServer"
-              />
-              <!-- The box fills in this server's URL -->
               <v-text-field
                 v-if="!draftFromServer"
                 v-model="draft.url"

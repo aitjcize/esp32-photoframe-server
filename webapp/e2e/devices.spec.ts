@@ -112,8 +112,7 @@ test('a schedule fetches from this server with a photo source of its own', async
 
   const schedule = app.locator('.schedule-dialog');
   await d.getByTitle('Edit schedule 1').click();
-  await choose(app, schedule.getByLabel('Source'), 'URL');
-  await schedule.getByLabel('Use this server as image source').check();
+  await choose(app, schedule.getByLabel('Source'), 'This server');
   await choose(
     app,
     schedule.getByLabel('Source on this server'),
@@ -129,8 +128,8 @@ test('a schedule fetches from this server with a photo source of its own', async
   // gallery rather than its photo source
   await d.getByRole('button', { name: 'Add schedule' }).click();
   await expect(
-    schedule.getByLabel('Use this server as image source')
-  ).toBeChecked();
+    schedule.locator('.v-select', { hasText: /This server/ })
+  ).toBeVisible();
   await expect(
     schedule.locator('.v-select', { hasText: 'Source on this server' })
   ).toContainText('Gallery');
@@ -166,8 +165,8 @@ test('a schedule fetches from this server with a photo source of its own', async
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await d.getByTitle('Edit schedule 1').click();
   await expect(
-    schedule.getByLabel('Use this server as image source')
-  ).toBeChecked();
+    schedule.locator('.v-select', { hasText: /This server/ })
+  ).toBeVisible();
   await expect(schedule.getByLabel('Access token')).toHaveCount(0);
 
   // AI Generation makes what the schedule describes, not what the frame does
