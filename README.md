@@ -122,6 +122,6 @@ If you find this project useful, consider buying me a coffee! ☕
 
 ## License
 
-MIT License.
+MIT. See [LICENSE](https://github.com/aitjcize/esp32-photoframe-server/blob/main/LICENSE).
 
 The names and logos of Immich, Nextcloud and the other services belong to their owners. This project is not affiliated with or endorsed by them.
