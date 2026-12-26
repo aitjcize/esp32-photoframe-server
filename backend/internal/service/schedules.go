@@ -202,9 +202,11 @@ func clearScheduleBindings(db *gorm.DB, deviceID uint, scheduleIDs []string) err
 	})
 }
 
-// PruneScheduleBindings drops the bindings of the schedules that no longer
-// fetch from this server under configRaw: gone, set to storage, or on
-// another URL than the one they were bound with. A config without
+// PruneScheduleBindings drops the bindings of the schedules that are gone
+// under configRaw, or on another URL than the one they were bound with. One
+// set to storage keeps its binding, for when it returns to this server, at
+// whatever address; a removal of what it refers to drops it
+// (releaseRetained). A config without
 // rotate_schedules (older firmware, or a partial one) prunes nothing. What
 // alsoKeep would serve, such as the frame's config until an edit reaches it,
 // keeps its binding too.
@@ -221,26 +223,48 @@ func PruneScheduleBindings(db *gorm.DB, deviceID uint, configRaw string, alsoKee
 	if err := db.Where("device_id = ?", deviceID).Find(&bindings).Error; err != nil {
 		return err
 	}
-	var gone []string
+	var gone, stored []string
 	for _, b := range bindings {
-		kept := false
+		bound, storage, url := false, false, b.URL
 		for _, cfg := range configs {
-			if s, ok := cfg[b.ScheduleID]; ok && boundURL(b, s) {
-				kept = true
+			if s, ok := cfg[b.ScheduleID]; ok {
+				if boundURL(b, s) {
+					bound = true
+					if url == "" {
+						url = strings.TrimSpace(s.URL)
+					}
+				}
+				storage = storage || s.Source != "url"
 			}
 		}
-		if !kept {
+		if bound && url != b.URL {
+			// Back from storage: it is of this address now
+			if err := db.Model(&model.DeviceScheduleBinding{}).
+				Where("device_id = ? AND schedule_id = ?", deviceID, b.ScheduleID).
+				Update("url", url).Error; err != nil {
+				return err
+			}
+		}
+		if !bound && storage {
+			stored = append(stored, b.ScheduleID)
+		} else if !bound {
 			gone = append(gone, b.ScheduleID)
+		}
+	}
+	if len(stored) > 0 {
+		if err := db.Model(&model.DeviceScheduleBinding{}).
+			Where("device_id = ? AND schedule_id IN ?", deviceID, stored).Update("url", "").Error; err != nil {
+			return err
 		}
 	}
 	return clearScheduleBindings(db, deviceID, gone)
 }
 
 // boundURL reports whether a schedule at url still fetches what b was bound
-// for: the URL it had then (any image endpoint for a binding without one).
+// for: the URL it had then (any that may be ours for a binding without one).
 func boundURL(b model.DeviceScheduleBinding, s scheduleSource) bool {
 	if b.URL == "" {
-		return s.atImagePath()
+		return s.mayFetchHere()
 	}
 	return s.Source == "url" && strings.TrimSpace(s.URL) == b.URL
 }

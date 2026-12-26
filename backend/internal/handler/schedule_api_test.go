@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,6 +110,30 @@ func TestScheduleAlbumsAPI(t *testing.T) {
 	assert.Empty(t, decodeJSON[map[string]any](t, rec)["album_ids"])
 }
 
+// Each source a schedule had keeps its albums, for when it returns to it.
+func TestScheduleKeepsTheAlbumsOfEachSource(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall"})
+	path := schedulePath(d, morningID)
+	picked := map[string]uint{}
+	for _, source := range []string{model.SourceImmich, model.SourceSynologyPhotos} {
+		conn := model.Connection{Source: source, Name: source}
+		require.NoError(t, a.db.Create(&conn).Error)
+		album := model.Album{Source: source, ExternalID: "x", Name: "Trips", Kind: model.AlbumKindReal,
+			SyncEnabled: true, ConnectionID: &conn.ID}
+		require.NoError(t, a.db.Create(&album).Error)
+		picked[source] = album.ID
+		require.Equal(t, http.StatusOK, a.admin(http.MethodPut, path, map[string]any{"source": source}).Code)
+		require.Equal(t, http.StatusOK, a.admin(http.MethodPut, path+"/albums",
+			map[string]any{"source": source, "album_ids": []uint{album.ID}}).Code)
+	}
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, path, map[string]any{"source": model.SourceImmich}).Code)
+	for source, id := range picked {
+		rec := a.admin(http.MethodGet, path+"/albums?source="+source, nil)
+		assert.Equal(t, []any{float64(id)}, decodeJSON[map[string]any](t, rec)["album_ids"], source)
+	}
+}
+
 // The frame names the schedule in force; a bound one is served its own source.
 func TestServeImageFollowsTheScheduleBinding(t *testing.T) {
 	a := newTestApp(t)
@@ -176,6 +201,54 @@ func TestScheduleBindingsFollowTheFrameSchedules(t *testing.T) {
 	assert.Zero(t, n)
 }
 
+// A schedule set to the frame's storage gets its photos back when it returns
+// to this server, and holds up no removal until then.
+func TestScheduleOnStorageKeepsItsBinding(t *testing.T) {
+	a := newTestApp(t)
+	config := func(source, url string) map[string]any {
+		return map[string]any{"rotate_schedules": []map[string]any{
+			{"id": morningID, "cron": []string{"0 8 *"}, "source": source, "url": url, "access_token": "ours"}}}
+	}
+	ours := config("url", "http://example.com:9607/image")
+	d, tok := a.device(model.Device{Name: "Hall"})
+	sync := func(config map[string]any) {
+		require.Equal(t, http.StatusOK, a.request(http.MethodPost, "/api/device-config/sync",
+			map[string]any{"config": config}, tok).Code)
+	}
+	albums := func() any {
+		rec := a.admin(http.MethodGet, schedulePath(d, morningID)+"/albums", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return decodeJSON[map[string]any](t, rec)["album_ids"]
+	}
+	trips, err := service.CreateGalleryAlbum(a.db, "Trips")
+	require.NoError(t, err)
+	sync(ours)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, morningID),
+		map[string]any{"source": model.SourceGallery, "rotation_order": model.RotationNewestFirst}).Code)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, morningID)+"/albums",
+		map[string]any{"source": model.SourceGallery, "album_ids": []uint{trips.ID}}).Code)
+
+	sync(config("storage", ""))
+	require.Len(t, a.bindings(d), 1)
+	// At another address of this server, too
+	for _, back := range []map[string]any{config("url", "http://192.168.1.5:9607/image"), ours} {
+		sync(back)
+		require.Len(t, a.bindings(d), 1)
+		assert.Equal(t, model.RotationNewestFirst, a.bindings(d)[0].RotationOrder)
+		assert.Equal(t, []any{float64(trips.ID)}, albums())
+		users, err := service.FramesUsingAlbums(a.db, []uint{trips.ID})
+		require.NoError(t, err)
+		assert.Len(t, users, 1, "in use again")
+		assert.NotEmpty(t, a.bindings(d)[0].URL, "of its address again")
+		sync(config("storage", ""))
+	}
+
+	users, err := service.FramesUsingAlbums(a.db, []uint{trips.ID})
+	require.NoError(t, err)
+	assert.Empty(t, users)
+	assert.Empty(t, a.bindings(d), "never widened to the whole gallery")
+}
+
 // A binding is of the URL its schedule had when bound: the schedule moved
 // to another server, even at an /image path, loses it.
 func TestScheduleBindingFollowsItsURL(t *testing.T) {
@@ -192,9 +265,14 @@ func TestScheduleBindingFollowsItsURL(t *testing.T) {
 	require.NoError(t, service.PruneScheduleBindings(a.db, d.ID, moved))
 	assert.Empty(t, a.bindings(d))
 
-	// One bound without a URL keeps to any image endpoint
+	// One bound without a URL keeps to an image endpoint that gets a token,
+	// without which this server knows no frame
 	require.NoError(t, a.db.Create(&model.DeviceScheduleBinding{DeviceID: d.ID, ScheduleID: "aaaaaaaa",
 		Source: model.SourceFractal}).Error)
-	require.NoError(t, service.PruneScheduleBindings(a.db, d.ID, moved))
+	require.NoError(t, service.PruneScheduleBindings(a.db, d.ID,
+		strings.Replace(moved, `"source"`, `"access_token":"t","source"`, 1)))
 	assert.Len(t, a.bindings(d), 1)
+	require.NoError(t, a.db.Model(&model.DeviceScheduleBinding{}).Where("device_id = ?", d.ID).Update("url", "").Error)
+	require.NoError(t, service.PruneScheduleBindings(a.db, d.ID, moved))
+	assert.Empty(t, a.bindings(d))
 }

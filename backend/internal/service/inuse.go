@@ -13,10 +13,11 @@ package service
 // a deletion, and the deletion clears them (the mappings cascade with the
 // albums).
 //
-// What a frame keeps only until an edit reaches it -- the binding of a
-// schedule its stored config no longer fetches from here, its own source
-// when no stored schedule uses it -- never holds up a removal either: a
-// removal of what it draws from releases it first (releaseRetained).
+// What a frame only keeps -- the binding of a schedule its stored config no
+// longer fetches from here (until the edit reaches the frame, or for when a
+// storage schedule returns), its own source when no stored schedule uses it
+// -- never holds up a removal either: a removal of what it draws from
+// releases it first (releaseRetained).
 
 import (
 	"errors"
@@ -165,8 +166,8 @@ type retainedRefs struct {
 	device  func(model.Device) bool
 }
 
-// releaseRetained drops the schedule bindings and frame sources that only
-// serve a frame until its stored edit reaches it, and that refer to what is
+// releaseRetained drops the schedule bindings and frame sources that no
+// schedule of the stored config uses, and that refer to what is
 // being removed: by refs, or by selecting one of albums (a subquery of ids).
 func releaseRetained(db *gorm.DB, refs retainedRefs, albums *gorm.DB) error {
 	var devices []model.Device

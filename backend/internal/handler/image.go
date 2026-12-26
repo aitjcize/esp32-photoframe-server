@@ -1801,8 +1801,7 @@ func storedTokens(configRaw string) []string {
 	return out
 }
 
-// pruneScheduleBindings drops the bindings of schedules the stored config no
-// longer has; a failure only leaves them inert.
+// pruneScheduleBindings drops the bindings the stored config has no use for; a failure only leaves them inert.
 func pruneScheduleBindings(db *gorm.DB, deviceID uint, configRaw string, alsoKeep ...string) {
 	if err := service.PruneScheduleBindings(db, deviceID, configRaw, alsoKeep...); err != nil {
 		log.Printf("device %d: pruning schedule bindings: %v", deviceID, err)

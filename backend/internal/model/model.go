@@ -362,7 +362,8 @@ type DeviceScheduleBinding struct {
 	Source            string `json:"source"`
 	ImageConnectionID *uint  `json:"image_connection_id"`
 	RotationOrder     string `json:"rotation_order" gorm:"default:'random'"`
-	// The schedule's URL when bound: kept while the schedule still has it
+	// The schedule's URL when bound: kept while the schedule still has it.
+	// Empty while the schedule is on storage: any that may be this server's
 	URL string `json:"url" gorm:"default:''"`
 	// What AI Generation makes for it; without a prompt, the frame's
 	AIProvider string `gorm:"column:ai_provider;default:''" json:"ai_provider"`

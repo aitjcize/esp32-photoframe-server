@@ -659,7 +659,7 @@ func TestRetainedBindingsDontBlockARemoval(t *testing.T) {
 	a := newTestApp(t)
 	// The stored edit moved aaaaaaaa to storage and dropped bbbbbbbb
 	edited := `{"rotate_schedules":[{"id":"aaaaaaaa","cron":["0 8 *"],"source":"storage"},` +
-		`{"id":"cccccccc","cron":["0 9 *"],"source":"url","url":"http://example.com:9607/image"}]}`
+		`{"id":"cccccccc","cron":["0 9 *"],"source":"url","url":"http://example.com:9607/image","access_token":"t"}]}`
 	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery, DeviceConfig: frameSchedules})
 	for _, sid := range []string{"aaaaaaaa", "bbbbbbbb", "cccccccc"} {
 		require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, sid),
@@ -750,7 +750,7 @@ func TestServingStateGoesOnlyOnDelivery(t *testing.T) {
 
 	rec := a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d/config", d.ID), map[string]any{
 		"config": map[string]any{"rotate_schedules": []any{
-			map[string]any{"id": "aaaaaaaa", "cron": []any{"0 8 *"}, "source": "storage"}}}})
+			map[string]any{"id": "aaaaaaaa", "cron": []any{"0 8 *"}, "source": "url", "url": "http://other.example/a.jpg"}}}})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Len(t, a.bindings(d), 1)
 	assert.Equal(t, model.SourceFractal, a.reload(d).Source)
