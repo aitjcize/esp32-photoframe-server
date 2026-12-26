@@ -299,4 +299,4 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ secrets.DOCKERHUB_USERNAME }}/esp32-photoframe-server
-          short-description: "Image server for ESP32 PhotoFrame: Google Photos, Synology, Telegram & AI generation."
+          short-description: "Photo server for ESP32 PhotoFrame e-paper frames: Google Photos, Immich, Synology, Nextcloud, AI."
