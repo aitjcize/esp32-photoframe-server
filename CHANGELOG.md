@@ -1,5 +1,31 @@
 # Changelog
 
+## v2.1.0
+
+### Added
+
+- **Reach your frames from the app when you are away from home.** If the
+  phone gets to this server but not to a frame, for example over a VPN, the
+  server passes the app's requests on to the frame. This needs v2.1.0 of the
+  ESP Frame app.
+- **"This server" is now a source of its own** for a frame's schedule, next to
+  "Frame storage" and "URL", instead of a checkbox below the URL. Going back
+  to "URL" brings back the address the schedule had.
+
+### Changed
+
+- Sync intervals say "Every hour" and "Every day".
+- The project on GitHub is linked next to the version.
+
+### Fixed
+
+- **A schedule switched to frame storage forgot its photo source and albums
+  here.** They are now kept for when it is switched back.
+- When a frame refuses a photo, the page, the app and the Telegram bot say
+  why, for example that it is installing an update.
+- Cover could move the crop for a face half behind hair, although the whole
+  head was in view already.
+
 ## v2.0.0
 
 The dashboard is reorganized, and "URL Proxy" works differently. Your
