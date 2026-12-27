@@ -507,6 +507,25 @@ func TestUpdateDeviceKeepsStoredPassword(t *testing.T) {
 	assert.Equal(t, "keep-me", storedPassword(t, db, id))
 }
 
+// An image request may store settings for the frame during the save.
+func TestUpdateDeviceKeepsTheStoredSettings(t *testing.T) {
+	svc, db, id := setupFramePasswordTest(t, &fakeFrame{}, "")
+	var before model.Device
+	require.NoError(t, db.First(&before, id).Error)
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:meanwhile", func(tx *gorm.DB) {
+		_, err := tx.Statement.ConnPool.ExecContext(tx.Statement.Context,
+			`UPDATE devices SET device_config = '{"status_url":"new"}', config_last_updated = 9 WHERE id = ?`, id)
+		require.NoError(t, err)
+	}))
+	_, err := svc.UpdateDevice(id, "Renamed", before.Host, "landscape", false, false, false, false, 0, 0, "", "", "", "", "", false, "", "")
+	require.NoError(t, err)
+	var after model.Device
+	require.NoError(t, db.First(&after, id).Error)
+	assert.Equal(t, "Renamed", after.Name)
+	assert.Equal(t, `{"status_url":"new"}`, after.DeviceConfig)
+	assert.EqualValues(t, 9, after.ConfigLastUpdated)
+}
+
 // The password was entered for the frame at the old address: it is never
 // sent to another one, so a new host clears it until it is entered again.
 func TestUpdateDeviceHostChangeClearsStoredPassword(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/middleware"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/labstack/echo/v4"
+	echoMiddleware "github.com/labstack/echo/v4/middleware"
 )
 
 // Routes holds the handlers the server's API routes dispatch to.
@@ -54,6 +55,10 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 
 	// Device Config Sync (Protected - device token or session auth)
 	e.POST("/api/device-config/sync", r.Images.SyncDeviceConfig, deviceMiddleware)
+
+	// A frame tells that it is up or goes to sleep: open, as one that shows no
+	// pictures from here has no token, and nothing else depends on it
+	e.POST(service.FrameStatusRoute, r.Images.ReportStatus, echoMiddleware.BodyLimit("4K"), middleware.OptionalToken(auth))
 
 	// Protected API Routes
 	// 1. Protected API Group

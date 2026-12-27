@@ -12,9 +12,11 @@ import {
   deviceSourceItems,
   deviceSourceKeyFor,
   deviceURL,
+  formatAgo,
   formatReportedAt,
   getLayoutPreviewSvg,
   hhmmToMinutes,
+  statusUrlRule,
   imageUrlFor,
   isGrayscaleDisplay,
   isUpsideDown,
@@ -81,6 +83,39 @@ describe('formatReportedAt', () => {
     const iso = '2026-03-04T05:06:07Z';
     expect(formatReportedAt(iso)).toBe(new Date(iso).toLocaleString());
   });
+});
+
+describe('formatAgo', () => {
+  const now = Date.parse('2026-03-04T12:00:00Z');
+  it.each([
+    ['2026-03-04T12:00:05Z', 'just now'],
+    ['2026-03-04T11:59:01Z', 'just now'],
+    ['2026-03-04T11:58:59Z', '1 minute ago'],
+    ['2026-03-04T11:00:01Z', '59 minutes ago'],
+    ['2026-03-04T10:00:00Z', '2 hours ago'],
+    ['2026-03-03T11:00:00Z', 'yesterday'],
+    ['2026-02-27T12:00:00Z', '5 days ago'],
+    ['not a date', 'unknown'],
+  ])('%s is %s', (iso, words) => {
+    expect(formatAgo(iso, now)).toBe(words);
+  });
+});
+
+describe('statusUrlRule', () => {
+  it.each([
+    '',
+    null,
+    ' http://nas:9607/api/frame-status ',
+    'HTTPS://nas/x?k=1',
+  ])('takes %s', (v) => expect(statusUrlRule(v)).toBe(true));
+  it.each([
+    'nas/x',
+    'ftp://nas/x',
+    'http://',
+    'http:///x',
+    'http://nas/a b',
+    'http://é/x',
+  ])('refuses %s', (v) => expect(statusUrlRule(v)).toMatch(/^Must start/));
 });
 
 describe('deviceURL', () => {

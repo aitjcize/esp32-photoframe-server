@@ -23,6 +23,28 @@
 
     <div class="d-flex flex-grow-1 align-start pr-2">
       <div class="about text-body-2 text-medium-emphasis">
+        <div
+          v-if="device.online || device.seen_at"
+          class="d-flex align-center"
+          :title="
+            device.seen_at
+              ? `Last heard from ${formatReportedAt(device.seen_at)}`
+              : undefined
+          "
+        >
+          <template v-if="device.online">
+            <v-icon
+              icon="mdi-circle"
+              color="success"
+              size="10"
+              class="mr-1"
+            ></v-icon>
+            Online
+          </template>
+          <template v-else>
+            Last seen {{ formatAgo(device.seen_at!) }}
+          </template>
+        </div>
         <div class="d-flex flex-wrap align-center ga-2">
           <span>{{
             device.board_name || `${device.width}x${device.height}`
@@ -127,6 +149,7 @@ import { useAuthStore } from '../stores/auth';
 import {
   batteryIcon,
   deviceURL,
+  formatAgo,
   formatReportedAt,
   isGrayscaleDisplay,
 } from '../utils/deviceSettings';

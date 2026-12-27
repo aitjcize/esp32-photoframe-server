@@ -227,6 +227,55 @@ describe('The page', () => {
 });
 
 describe('Settings device list', () => {
+  it('shows which frames are up, and keeps up with them', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let online = true;
+      const seen_at = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+      await mountSettings({
+        'GET devices': () => ({
+          data: [
+            { ...colorFrame, online, seen_at },
+            { ...grayFrame, seen_at },
+            { ...grayFrame, id: 3 },
+          ],
+        }),
+      });
+      const tiles = () =>
+        Array.from(document.querySelectorAll('.frame-tile')).map(
+          (t) => t.textContent || ''
+        );
+      expect(tiles()[0]).toContain('Online');
+      expect(tiles()[1]).toContain('Last seen 2 hours ago');
+      expect(tiles()[2]).not.toContain('Last seen');
+      online = false;
+      vi.advanceTimersByTime(10000);
+      await flushPromises();
+      expect(tiles()[0]).toContain('Last seen 2 hours ago');
+      // Nor while one is asked about, or an answer is still to come
+      const asked = () => backend.calls('GET devices').length;
+      const before = asked();
+      const vm = (wrapper.vm as any).$.setupState;
+      void vm.removeDevice(1);
+      await flushPromises();
+      vi.advanceTimersByTime(10000);
+      await flushPromises();
+      expect(asked()).toBe(before);
+      await click(findButton('Cancel', '.v-dialog'));
+      vi.advanceTimersByTime(20000);
+      await flushPromises();
+      expect(asked()).toBe(before + 1);
+      // Not while a frame is edited
+      await click(editButton(0));
+      const calls = backend.calls('GET devices').length;
+      vi.advanceTimersByTime(10000);
+      await flushPromises();
+      expect(backend.calls('GET devices')).toHaveLength(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lists the frames with model, version, battery and a grayscale badge', async () => {
     await mountSettings();
     const rows = Array.from(document.querySelectorAll('.frame-tile')).map((r) =>
@@ -719,6 +768,44 @@ describe('Settings device dialog', () => {
     expect(
       backend.calls('PUT devices/1/config')[0].body.config
     ).not.toHaveProperty('ha_url');
+  });
+
+  it('edits the status update URL of a frame that has one', async () => {
+    let config: Record<string, unknown> = { status_url: 'http://old/x' };
+    await mountSettings({
+      'GET devices/1/config': () => ({ data: deviceConfig(config) }),
+    });
+    const saved = async () => {
+      await click(findButton('Save', '.v-dialog'));
+      return backend.calls('PUT devices/1/config').at(-1)!.body.config;
+    };
+    await click(editButton(0));
+    await click(tab('Network')!);
+    expect(inputByLabel('Status update URL').value).toBe('http://old/x');
+    await typeInto(inputByLabel('Status update URL'), ' http://nas/x ');
+    expect(await saved()).toHaveProperty('status_url', 'http://nas/x');
+
+    // Refused before anything is saved
+    await click(editButton(0));
+    await click(tab('Network')!);
+    await typeInto(inputByLabel('Status update URL'), 'nas/x');
+    const puts = () =>
+      backend.calls('PUT devices/1').length +
+      backend.calls('PUT devices/1/config').length;
+    const before = puts();
+    await click(findButton('Save', '.v-dialog'));
+    expect(puts()).toBe(before);
+    expect(document.body.textContent).toContain('Must start with http://');
+    await typeInto(inputByLabel('Status update URL'), 'http://old/x');
+
+    // Unchanged, it is left out: the server may have filled it in since
+    expect(await saved()).not.toHaveProperty('status_url');
+
+    config = {};
+    await click(editButton(0));
+    await click(tab('Network')!);
+    expect(() => inputByLabel('Status update URL')).toThrow();
+    expect(await saved()).not.toHaveProperty('status_url');
   });
 
   it('switches Bluetooth wake of a frame that has it', async () => {
@@ -1335,7 +1422,7 @@ describe('Settings frame schedules', () => {
 
   it('a retry after a failed photo source save still sends a setting set back to its default', async () => {
     await mountSettings({
-      ...scheduleRoutes(),
+      ...scheduleRoutes({ status_url: 'http://x/y' }),
       'PUT devices/1/schedules/0a1b2c3d': {
         status: 500,
         data: { error: 'disk full' },
@@ -1346,16 +1433,20 @@ describe('Settings frame schedules', () => {
     const added = newSchedule(true, schedules()[1]);
     Object.assign(added, { source: 'url', url: 'https://x/pic' });
     schedules().push(added);
+    const config = (wrapper.vm as any).$.setupState.deviceConfig;
+    config.status_url = '';
     await click(findButton('Save', '.v-dialog'));
     expect((wrapper.vm as any).$.setupState.showEditDeviceDialog).toBe(true);
 
     schedules()[2].source = 'storage';
+    config.status_url = 'http://x/y';
     await click(findButton('Save', '.v-dialog'));
     const retried = backend.calls('PUT devices/1/config')[1].body.config;
     expect(retried.rotate_schedules[2]).toMatchObject({
       id: added.id,
       source: 'storage',
     });
+    expect(retried.status_url).toBe('http://x/y');
   });
 
   it('leaves the albums alone when they could not be loaded', async () => {

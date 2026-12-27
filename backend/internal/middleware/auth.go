@@ -21,6 +21,20 @@ func DeviceMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
 	return authMiddleware(authService, true)
 }
 
+// OptionalToken notes whose token a request carries, and admits it without one.
+func OptionalToken(authService *service.AuthService) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if token := extractToken(c); token != "" {
+				if claims, err := authService.ValidateToken(token); err == nil && claims.DeviceID > 0 {
+					c.Set("device_id", claims.DeviceID)
+				}
+			}
+			return next(c)
+		}
+	}
+}
+
 func authMiddleware(authService *service.AuthService, allowDevice bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {

@@ -274,6 +274,8 @@ type scheduleSource struct {
 	URL         string `json:"url"`
 	AccessToken string `json:"access_token"`
 	HeaderValue string `json:"http_header_value"`
+
+	ManageConfig bool `json:"manage_config"`
 }
 
 // mayFetchHere reports whether the schedule may fetch from this server: a URL

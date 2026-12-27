@@ -60,6 +60,14 @@ type Image struct {
 	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
 }
 
+const (
+	FrameOnline  = "online"
+	FrameOffline = "offline"
+	// FrameSilentAfter is when a frame that said it is up counts as gone: it
+	// repeats that every 5 minutes, and two reports may get lost.
+	FrameSilentAfter = 11 * time.Minute
+)
+
 type Device struct {
 	ID          uint   `gorm:"primaryKey" json:"id"`
 	Name        string `json:"name"`
@@ -98,6 +106,16 @@ type Device struct {
 	// Last firmware version the frame reported (X-Firmware-Version header
 	// on image fetches); empty = never reported
 	FirmwareVersion string `json:"firmware_version" gorm:"default:''"`
+	// ReportedState is FrameOnline or FrameOffline as the frame last said
+	// (POST /api/frame-status); empty when it doesn't.
+	ReportedState string `json:"-" gorm:"default:''"`
+	// StatusURLFilled: the frame's status_url was given this server's address,
+	// and stays as its owner leaves it
+	StatusURLFilled bool `json:"-" gorm:"default:false"`
+	// When the frame last sent a request; nil = never
+	SeenAt *time.Time `json:"seen_at"`
+	// Whether the frame is up, left out when it doesn't report that
+	Online *bool `json:"online,omitempty" gorm:"-"`
 	// Per-device image source (e.g. "immich"), resolved by the unified /image
 	// endpoint. Empty means the device hasn't picked a server-side source.
 	Source string `json:"source"`
@@ -180,11 +198,16 @@ type Device struct {
 	CreatedAt          time.Time `json:"created_at"`
 }
 
-// AfterFind reports whether a device HTTP password is stored without ever
-// serializing the value. Done as a hook so every load path gets it right.
+// AfterFind fills the fields worked out from others, such as whether a device
+// HTTP password is stored, without ever serializing the value. Done as a hook
+// so every load path gets it right.
 func (d *Device) AfterFind(tx *gorm.DB) error {
 	d.HTTPPasswordSet = d.HTTPPassword != ""
 	d.FrameID = d.OTADeviceID
+	if d.ReportedState != "" {
+		up := d.ReportedState == FrameOnline && d.SeenAt != nil && time.Since(*d.SeenAt) < FrameSilentAfter
+		d.Online = &up
+	}
 	d.BTWakeReady = btwake.ValidTarget(d.BTWakeMAC, d.BTWakeMode)
 	return nil
 }

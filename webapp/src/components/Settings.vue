@@ -938,8 +938,11 @@
                   >its web page</a
                 ><template v-else>its web page</template>, while it is awake.
               </div>
-              <v-row v-if="deviceSupportsHaUrl" class="mt-2">
-                <v-col cols="12" md="6">
+              <v-row
+                v-if="deviceSupportsHaUrl || deviceConfig.status_url !== null"
+                class="mt-2"
+              >
+                <v-col v-if="deviceSupportsHaUrl" cols="12" md="6">
                   <v-text-field
                     v-model="deviceConfig.ha_url"
                     label="Home Assistant URL"
@@ -948,6 +951,19 @@
                     variant="outlined"
                     density="compact"
                     hint="Where the frame reports to Home Assistant. On firmware v2.26.0 or older, save while the frame is awake."
+                    persistent-hint
+                  ></v-text-field>
+                </v-col>
+                <v-col v-if="deviceConfig.status_url !== null" cols="12" md="6">
+                  <v-text-field
+                    v-model="deviceConfig.status_url"
+                    label="Status update URL"
+                    placeholder="http://server.local:9607/api/frame-status"
+                    maxlength="255"
+                    :rules="[statusUrlRule]"
+                    variant="outlined"
+                    density="compact"
+                    hint="Where the frame tells that it is online or goes to sleep. This server fills in its own when a schedule starts to use it."
                     persistent-hint
                   ></v-text-field>
                 </v-col>
@@ -2285,6 +2301,7 @@ import {
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
+  statusUrlRule,
   isGrayscaleDisplay,
   isUpsideDown,
   usualRotation,
@@ -2397,7 +2414,11 @@ watch(deviceNeedsPassword, (needs) => {
 // The prompt for the frame's password, shared with the device list and the
 // gallery. promptIfNeeded asks on its own when the list loads with a
 // refusing frame; promptFramePassword asks for one device on request.
-const { promptFramePassword, promptIfNeeded } = useFramePasswordPrompt();
+const {
+  state: framePasswordPrompt,
+  promptFramePassword,
+  promptIfNeeded,
+} = useFramePasswordPrompt();
 
 // mirrorFramePasswordState copies what the server reports after a password
 // was stored or forgotten onto both copies of the device: the list item
@@ -3034,6 +3055,8 @@ const deviceConfig = reactive<Record<string, any>>({
   display_rotation_deg: undefined as number | undefined,
   auto_update: false,
   ha_url: '',
+  // null: not on this frame's firmware
+  status_url: null as string | null,
   // The POSIX TZ rule the frame stores, kept verbatim (#128). It is never
   // reduced to an offset: a DST rule used to load as 0 and save as "UTC0".
   timezone: DEFAULT_TZ_RULE,
@@ -3044,6 +3067,8 @@ const deviceConfig = reactive<Record<string, any>>({
   openai_api_key: '',
   google_api_key: '',
 });
+
+let statusUrlRead = '';
 
 // Time zone picker (#128). deviceConfig.timezone is the truth; the picker
 // only names it. Picking a zone writes that zone's rule; a rule no zone
@@ -3425,6 +3450,7 @@ const loadDeviceConfig = async (
       display_rotation_deg: cfg.display_rotation_deg,
       auto_update: cfg.auto_update === true,
       ha_url: cfg.ha_url ?? '',
+      status_url: cfg.status_url ?? null,
       deep_sleep_enabled: cfg.deep_sleep_enabled ?? true,
       bt_wake_enabled: cfg.bt_wake_enabled === true,
       low_battery_indicator: cfg.low_battery_indicator ?? true,
@@ -3432,6 +3458,7 @@ const loadDeviceConfig = async (
       openai_api_key: cfg.openai_api_key ?? '',
       google_api_key: cfg.google_api_key ?? '',
     });
+    statusUrlRead = cfg.status_url ?? '';
     deviceSupportsAutoUpdate.value = 'auto_update' in cfg;
     deviceSupportsHaUrl.value = 'ha_url' in cfg;
     deviceSupportsBtWake.value = 'bt_wake_enabled' in cfg;
@@ -3733,7 +3760,9 @@ const openAddDeviceDialog = () => {
     low_battery_indicator: true,
     low_battery_threshold: 10,
     ha_url: '',
+    status_url: null,
   });
+  statusUrlRead = '';
   // Until this frame's own is read: an empty one would clear it
   deviceSupportsHaUrl.value = false;
   deviceSupportsBtWake.value = false;
@@ -3854,6 +3883,11 @@ const saveDevice = async () => {
   }
   if (!editingDevice.host) {
     showMessage('Host is required', true);
+    return;
+  }
+  const urlProblem = statusUrlRule(deviceConfig.status_url);
+  if (urlProblem !== true) {
+    showMessage(`Status update URL: ${urlProblem}`, true);
     return;
   }
   // The frame would truncate or misapply the rule without a word (#128).
@@ -4098,6 +4132,10 @@ const saveDevice = async () => {
           ...(deviceSupportsHaUrl.value
             ? { ha_url: (deviceConfig.ha_url || '').trim().replace(/\/+$/, '') }
             : {}),
+          // Only a change: the server may have filled it in since it was read
+          ...((deviceConfig.status_url ?? '').trim() !== statusUrlRead
+            ? { status_url: (deviceConfig.status_url ?? '').trim() }
+            : {}),
           timezone: deviceConfig.timezone,
           deep_sleep_enabled: deviceConfig.deep_sleep_enabled,
           ...(deviceSupportsBtWake.value
@@ -4129,6 +4167,7 @@ const saveDevice = async () => {
       if (deviceSupportsSchedules.value) {
         schedules.forEach((s, i) => (s.raw = { ...framed[i] }));
       }
+      statusUrlRead = (deviceConfig.status_url ?? '').trim();
 
       // After the config, which drops the bindings of deleted schedules
       const bindingsSaved = await saveScheduleBindings(editingDevice.id);
@@ -4272,47 +4311,68 @@ watch(showEditDeviceDialog, (open) => {
   }
 });
 
+let devicesLoading = 0;
 const loadDevices = async () => {
-  devicesFailed.value = false;
+  devicesLoading++;
   try {
     availableDevices.value = await listDevices();
     devicesLoaded.value = true;
+    devicesFailed.value = false;
     // A frame refusing the server gets asked about as soon as the list
     // shows it -- but not over the device dialog, where the field for it
     // is, not again once put off (see useFramePasswordPrompt), and not for
     // a session that ended while the list was loading.
-    if (authStore.isLoggedIn && !showEditDeviceDialog.value) {
+    if (
+      authStore.isLoggedIn &&
+      !showEditDeviceDialog.value &&
+      !confirmingRemoval
+    ) {
       promptIfNeeded(availableDevices.value);
     }
   } catch (e) {
     console.error('Failed to list devices', e);
     devicesFailed.value = true;
+  } finally {
+    devicesLoading--;
   }
 };
 
-// The frames change their pictures by themselves: read them again when they
-// come into view, but not under the dialog editing one.
+// The frames change their pictures and go to sleep by themselves: read them
+// again when they come into view and while they are, but not under a dialog
+// about one.
+const FRAMES_REFRESH_MS = 10000;
 const refreshFrames = () => {
   if (
     devicesLoaded.value &&
     activeMainTab.value === 'frames' &&
     !document.hidden &&
-    !showEditDeviceDialog.value
+    !devicesLoading &&
+    !showEditDeviceDialog.value &&
+    !framePasswordPrompt.show &&
+    !confirmingRemoval
   ) {
     loadDevices();
   }
 };
 watch(activeMainTab, refreshFrames);
-onMounted(() => document.addEventListener('visibilitychange', refreshFrames));
-onUnmounted(() =>
-  document.removeEventListener('visibilitychange', refreshFrames)
-);
+let framesTimer: number | undefined;
+onMounted(() => {
+  document.addEventListener('visibilitychange', refreshFrames);
+  framesTimer = window.setInterval(refreshFrames, FRAMES_REFRESH_MS);
+});
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', refreshFrames);
+  window.clearInterval(framesTimer);
+});
 
+let confirmingRemoval = false;
 const removeDevice = async (id: number) => {
+  confirmingRemoval = true;
   const response = await confirmDialog.value.open(
     'Remove frame',
     'Remove this frame from the server? The frame itself is not changed.'
   );
+  confirmingRemoval = false;
 
   if (!response) return;
 

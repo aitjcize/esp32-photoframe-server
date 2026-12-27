@@ -105,6 +105,10 @@ export interface Device {
   // When the picture at devices/:id/picture was sent; absent without one
   picture_at?: string;
   firmware_version?: string;
+  // Whether the frame is up; absent when its firmware doesn't report it
+  online?: boolean;
+  // When the server last heard from it
+  seen_at?: string | null;
   show_calendar?: boolean;
   calendar_id?: string;
   // The Google Calendar connection calendar_id belongs to; null means the

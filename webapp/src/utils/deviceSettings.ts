@@ -57,6 +57,26 @@ export const formatReportedAt = (iso?: string) => {
   return isNaN(d.getTime()) ? 'unknown' : d.toLocaleString();
 };
 
+// How long ago, in words: "2 hours ago", "yesterday"
+export const formatAgo = (iso: string, now = Date.now()) => {
+  const seconds = (new Date(iso).getTime() - now) / 1000;
+  if (isNaN(seconds)) return 'unknown';
+  if (seconds > -60) return 'just now';
+  const format = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+  for (const [unit, size] of [
+    ['day', 86400],
+    ['hour', 3600],
+  ] as const) {
+    if (seconds <= -size) return format.format(Math.ceil(seconds / size), unit);
+  }
+  return format.format(Math.ceil(seconds / 60), 'minute');
+};
+
+// As the frame takes a status update URL: empty, or an http(s) address
+export const statusUrlRule = (v: string | null) =>
+  /^\s*(https?:\/\/[!-"$-.0->@-~][!-~]*)?\s*$/i.test(v || '') ||
+  'Must start with http:// or https://';
+
 // The frame's own web page: the host as given when it carries a scheme.
 export const deviceURL = (host: string) =>
   /^https?:\/\//.test(host) ? host : `http://${host}`;

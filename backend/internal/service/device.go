@@ -273,6 +273,7 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 		DateFormat:               dateFormat,
 		DeviceConfig:             deviceConfig,
 		FrameConfig:              deviceConfig,
+		StatusURLFilled:          StatusURLFilled(deviceConfig),
 		DeviceProcessingSettings: deviceProc,
 		DeviceColorPalette:       devicePalette,
 	}
@@ -284,6 +285,23 @@ func (s *DeviceService) AddDevice(host, httpPassword string, enableCollage, show
 	device.FrameID = device.OTADeviceID
 	return device, nil
 }
+
+// RememberFrameID stores the ID of a frame that could not be asked for it when
+// it was added: its status reports name it.
+func RememberFrameID(db *gorm.DB, id uint, host string, info *photoframe.SystemInfo) {
+	if info == nil {
+		return
+	}
+	if frameID, _ := info.DeviceID.(string); frameID != "" {
+		db.Model(&model.Device{}).Where("id = ? AND host = ? AND ota_device_id = ''", id, host).
+			UpdateColumn("ota_device_id", frameID)
+	}
+}
+
+// reportedColumns are written as the frame reports them: saving a copy loaded
+// earlier could undo a report made meanwhile.
+var reportedColumns = []string{"reported_state", "seen_at", "battery_level", "battery_reported_at",
+	"firmware_version", "status_url_filled"}
 
 // UpdateDevice writes only fields the server owns or shares with the device
 // (Name, Host, Orientation, and the render/overlay settings). It never
@@ -373,7 +391,7 @@ func (s *DeviceService) UpdateDevice(id uint, name, host, orientation string, en
 	// is never sent to another address -- it is cleared, to be entered again
 	// (the webapp sends it right after this save, or asks once the frame
 	// refuses) -- and the refusal flag was the old frame's too.
-	omit := []string{}
+	omit := append([]string{"device_config", "config_last_updated"}, reportedColumns...)
 	if hostChanged {
 		device.OTAChannel, device.PendingOTAChannel, device.OTADeviceID = "", "", ""
 		device.FrameID = ""
@@ -476,8 +494,13 @@ func (s *DeviceService) RefreshDeviceFromHardware(id uint) (*model.Device, error
 	// for the flag, what the frame's answers to these very fetches recorded.
 	// Pruned with it, so a save stored in between isn't pruned against it
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "host", "auth_required", "auth_failed_at").Save(&device).Error; err != nil {
+		if err := tx.Omit(append([]string{"ota_channel", "pending_ota_channel", "ota_device_id", "http_password", "host", "auth_required", "auth_failed_at"}, reportedColumns...)...).Save(&device).Error; err != nil {
 			return err
+		}
+		if StatusURLFilled(device.DeviceConfig) {
+			if err := tx.Model(&model.Device{}).Where("id = ?", device.ID).UpdateColumn("status_url_filled", true).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&model.Device{}).Where("id = ? AND host = ? AND ota_device_id = ''", device.ID, device.Host).
 			UpdateColumn("ota_device_id", frameID).Error; err != nil {
@@ -597,7 +620,11 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	var sysInfo *photoframe.SystemInfo
 	if sysInfoErr == nil {
 		// Its wake target is stored while it is awake, to be known once asleep
-		if sysInfo, sysInfoErr = pfClient.FetchSystemInfo(); sysInfoErr == nil && UpdateWakeTarget(device, sysInfo) {
+		sysInfo, sysInfoErr = pfClient.FetchSystemInfo()
+		if sysInfoErr == nil {
+			RememberFrameID(s.db, device.ID, device.Host, sysInfo)
+		}
+		if sysInfoErr == nil && UpdateWakeTarget(device, sysInfo) {
 			if err := StoreWakeTarget(s.db, device); err != nil {
 				log.Printf("Failed to store the Bluetooth wake target of device %d: %v", device.ID, err)
 			}

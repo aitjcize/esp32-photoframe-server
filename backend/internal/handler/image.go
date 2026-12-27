@@ -147,13 +147,18 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// even while the frame sleeps.
 	if deviceFound {
 		updates := map[string]interface{}{}
-		if batt, err := strconv.Atoi(c.Request().Header.Get("X-Battery-Percentage")); err == nil &&
-			batt >= 0 && batt <= 100 {
-			updates["battery_level"] = batt
-			updates["battery_reported_at"] = time.Now()
+		battery, err := strconv.Atoi(c.Request().Header.Get("X-Battery-Percentage"))
+		if err != nil {
+			battery = -1
 		}
-		if fw := c.Request().Header.Get("X-Firmware-Version"); fw != "" && len(fw) <= 32 {
-			updates["firmware_version"] = fw
+		heardFrom(updates, battery, c.Request().Header.Get("X-Firmware-Version"))
+		// It reports only its sleep after a scheduled wake; without its reports
+		// it would count as up long after. Not known is taken for reporting.
+		if device.ReportedState != "" {
+			updates["reported_state"] = ""
+			if u, known := service.StatusURLOf(device.DeviceConfig); !known || service.IsFrameStatusURL(u) {
+				updates["reported_state"] = model.FrameOnline
+			}
 		}
 		// The display type is otherwise only read when the device is added or
 		// refreshed from hardware, and stays unknown if it was unreachable then
@@ -161,10 +166,8 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 			updates["display_type"] = dt
 			device.DisplayType = dt
 		}
-		if len(updates) > 0 {
-			if uerr := h.db.Model(&model.Device{}).Where("id = ?", device.ID).Updates(updates).Error; uerr != nil {
-				log.Printf("Failed to store reported state for device %d: %v", device.ID, uerr)
-			}
+		if uerr := h.db.Model(&model.Device{}).Where("id = ?", device.ID).Updates(updates).Error; uerr != nil {
+			log.Printf("Failed to store reported state for device %d: %v", device.ID, uerr)
 		}
 	}
 
@@ -608,6 +611,9 @@ func (h *ImageHandler) SyncDeviceConfig(c echo.Context) error {
 		updates["frame_config"] = string(req.Config)
 		updates["frame_config_version"] = req.ConfigLastUpdated
 		updates["schedule_edit_pending"] = false
+		if service.StatusURLFilled(string(req.Config)) {
+			updates["status_url_filled"] = true
+		}
 	}
 	if len(req.ProcessingSettings) > 0 {
 		updates["device_processing_settings"] = string(req.ProcessingSettings)
@@ -672,6 +678,9 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		if _, ok := value.(bool); key == service.WakeEnabledKey && !ok {
 			return respondError(c, http.StatusBadRequest, "bt_wake_enabled must be true or false")
 		}
+		if key == service.StatusURLKey && !service.ValidStatusURL(value) {
+			return respondError(c, http.StatusBadRequest, "the status update URL must start with http:// or https:// and have at most 255 characters")
+		}
 		if service.IsChannelKey(key) {
 			return respondError(c, http.StatusBadRequest, "use PUT /api/devices/:id/ota/channel to change the firmware channel")
 		}
@@ -698,7 +707,8 @@ func (h *ImageHandler) UpdateDeviceConfig(c echo.Context) error {
 		if turned {
 			delete(configMap, "display_rotation_deg")
 		}
-		if h.addDeviceToken(c, device, configMap) || turned || configMap["rotate_schedules"] != nil {
+		tokens := h.addDeviceToken(c, device, configMap)
+		if h.updateStatusURL(c, device, configMap) || tokens || turned || configMap["rotate_schedules"] != nil {
 			req.Config, _ = json.Marshal(configMap)
 		}
 	}
@@ -1230,6 +1240,8 @@ func (h *ImageHandler) applyConfigSync(c echo.Context, loaded *model.Device, dev
 		}
 	}
 
+	h.offerStatusURL(c, device, deviceConfigTS)
+
 	serverNewer := device.ConfigLastUpdated > 0 && device.ConfigLastUpdated > deviceConfigTS
 
 	// Firmware with rotate_schedules while the stored config has none: the
@@ -1562,6 +1574,7 @@ func (h *ImageHandler) pullOnce(device model.Device, deviceTS int64, keepEdit bo
 	if serr != nil {
 		sysInfo = nil
 	}
+	service.RememberFrameID(h.db, device.ID, device.Host, sysInfo)
 	if service.UpdateWakeTarget(&device, sysInfo) {
 		if err := service.StoreWakeTarget(h.db, &device); err != nil {
 			return false, err
@@ -1597,6 +1610,9 @@ func (h *ImageHandler) pullOnce(device model.Device, deviceTS int64, keepEdit bo
 		"device_processing_settings": got.processing,
 		"device_color_palette":       got.palette,
 		"config_undelivered":         false,
+	}
+	if service.StatusURLFilled(got.config) {
+		updates["status_url_filled"] = true
 	}
 	var parsed struct {
 		DisplayOrientation string `json:"display_orientation"`
