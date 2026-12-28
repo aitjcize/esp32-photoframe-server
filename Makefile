@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live test-deploy-dev check-tla
+.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live test-deploy-dev test-demo check-tla
 
 format:
 	@echo "Formatting Go code..."
@@ -48,6 +48,11 @@ test-lxc-live:
 test-deploy-dev:
 	shellcheck -x -P SCRIPTDIR scripts/deploy-dev/*.sh
 	sh scripts/deploy-dev/test.sh
+
+# The demo for the app stores' reviewers (demo/): fills one and checks it.
+test-demo:
+	shellcheck -s sh demo/*.sh
+	sh demo/test.sh
 
 # Backend tests with a coverage report: per-function totals in the terminal,
 # backend/coverage.html to browse.

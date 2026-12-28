@@ -282,10 +282,22 @@ func (c *Client) Host() string {
 	return c.host
 }
 
+// Only, when set, has the address of every frame there is, by its host, and no
+// other is connected to: the demo server's visitors can name any (internal/demo).
+var Only map[string]string
+
 func (c *Client) resolveHost(host string) (string, error) {
 	// Return cached result
 	if c.resolvedIP != "" {
 		return c.resolvedIP, nil
+	}
+	if Only != nil {
+		addr, ok := Only[host]
+		if !ok {
+			return "", fmt.Errorf("no answer from %s", host)
+		}
+		c.resolvedIP = addr
+		return addr, nil
 	}
 
 	// A host with an explicit port ("192.168.1.10:8080") resolves its name

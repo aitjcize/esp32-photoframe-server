@@ -71,6 +71,9 @@ jobs:
         cd backend
         go test -v ./... -coverprofile=coverage.out | tee test.log
 
+    - name: Test the demo server
+      run: make test-demo
+
     - name: Coverage report
       shell: bash
       run: |

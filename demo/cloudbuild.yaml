@@ -1,0 +1,12 @@
+# Builds the server from this checkout, and the demo on top of it.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    env: [DOCKER_BUILDKIT=1]
+    args: [build, -t, photoframe-server, .]
+  - name: gcr.io/cloud-builders/docker
+    env: [DOCKER_BUILDKIT=1]
+    args: [build, --build-arg, SERVER_IMAGE=photoframe-server, -t, "$_IMAGE", demo]
+images: ["$_IMAGE"]
+timeout: 3600s
+options:
+  machineType: E2_HIGHCPU_8

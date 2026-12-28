@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/demo"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
@@ -238,4 +239,19 @@ func TestNewAppRegistersEveryImageSource(t *testing.T) {
 		assert.False(t, rec.Code == http.StatusNotFound && strings.Contains(body["error"], "invalid source"),
 			"source %s is registered (got %d %s)", src, rec.Code, rec.Body.String())
 	}
+}
+
+// A route renamed in the API would otherwise be refused by the demo unnoticed.
+func TestTheDemoAllowsRoutesThatExist(t *testing.T) {
+	t.Setenv("JWT_SECRET", "env-secret")
+	e := newApp(migrated(t), t.TempDir(), staticDir(t))
+	routes := map[string]bool{}
+	for _, r := range e.Routes() {
+		routes[r.Method+" "+r.Path] = true
+	}
+	for _, r := range demo.Changes() {
+		assert.True(t, routes[r], r)
+	}
+	assert.True(t, routes["GET /api/devices/:id/frame/*"])
+	assert.True(t, routes["GET /api/auth/google/callback"])
 }

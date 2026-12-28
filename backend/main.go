@@ -14,6 +14,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/db"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/demo"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/handler"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -51,6 +52,14 @@ func main() {
 		log.Fatal("Failed to run database migrations:", err)
 	}
 
+	demoConfig, err := demo.FromEnv()
+	if err == nil && demoConfig != nil {
+		err = demoConfig.Prepare(database)
+	}
+	if err != nil {
+		log.Fatal("Failed to set up the demo:", err)
+	}
+
 	// Backfill existing API keys with device IDs (matches token Name to Device Name)
 	backfillDeviceTokens(database)
 
@@ -61,6 +70,10 @@ func main() {
 	}
 
 	e := newApp(database, dataDir, staticDir)
+	if demoConfig != nil {
+		demo.Pictures(database, service.NewFramePictures(dataDir))
+		demoConfig.Protect(e, database)
+	}
 
 	// Start server
 	listenPort := os.Getenv("PORT")
