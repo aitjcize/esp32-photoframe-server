@@ -112,7 +112,7 @@ type Device struct {
 	ReportedState string `json:"-" gorm:"default:''"`
 	// StatusURLFilled: the frame's status_url was given this server's address,
 	// and stays as its owner leaves it
-	StatusURLFilled bool `json:"-" gorm:"default:false"`
+	StatusURLFilled bool `json:"status_url_filled" gorm:"default:false"`
 	// When the frame last sent a request; nil = never
 	SeenAt *time.Time `json:"seen_at"`
 	// Whether the frame is up, left out when it doesn't report that

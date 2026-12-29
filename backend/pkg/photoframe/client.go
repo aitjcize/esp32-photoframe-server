@@ -34,6 +34,15 @@ func SupportsEPDGZ(version string) bool {
 	return compareVersions(version, MinEPDGZVersion) > 0
 }
 
+// minStatusURLVersion is the first release with the status_url setting.
+const minStatusURLVersion = "2.28.0"
+
+// HasStatusURL reports whether the given release has the status_url setting,
+// in every config it reports. False for a dev build, which may be older.
+func HasStatusURL(version string) bool {
+	return version != "" && compareVersions(version, minStatusURLVersion) >= 0
+}
+
 // compareVersions compares two semver strings (with optional "v" prefix).
 // Returns -1 if v1 < v2, 0 if equal, 1 if v1 > v2.
 // Dev versions (e.g. "dev-abc123") are considered older than any release.

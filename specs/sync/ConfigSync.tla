@@ -166,8 +166,10 @@ Payload(D, mode) ==
 
 Ans(d, pl, spawn, tr) == [db |-> d, pl |-> pl, spawn |-> spawn, tried |-> tr]
 
-\* applyConfigSync
-Sync(D, T, d0, tr) ==
+\* applyConfigSync. unread: the stored config is from before the frame got
+\* firmware with status_url, so the frame's own is read again (lacksStatusURL);
+\* which fetch that is stays open
+Sync(D, T, d0, tr, unread) ==
     LET newer == D.ver > 0 /\ D.ver > T IN
     IF D.cfg.old
     THEN \* the stored schedule is in a form the frame refuses
@@ -188,7 +190,9 @@ Sync(D, T, d0, tr) ==
     \* A frame stamped in the same second as an undelivered edit may have
     \* stamped it applying part of a failed push: sent the edit again
     ELSE IF ~D.sep /\ (D.ver < T \/ (D.ver = T /\ ~D.und))
-    THEN Ans(IF D.und /\ T > 0 THEN Confirm(d0, D.ver, D.cfg, D.p, T) ELSE d0, NoPl, {}, tr)
+    THEN LET read == unread /\ ~D.und /\ ~tr
+         IN Ans(IF D.und /\ T > 0 THEN Confirm(d0, D.ver, D.cfg, D.p, T) ELSE d0, NoPl,
+                IF read THEN {PullTask(D, T, FALSE)} ELSE {}, tr \/ read)
     ELSE LET mode == SchedMode(D, T) IN
          IF Big /\ mode # "none"
          THEN \* the rest now, the schedules pushed directly
@@ -253,10 +257,10 @@ FetchStart ==
 
 FetchEnd ==
     /\ fx.ph = "sent"
-    /\ \E noImg \in IF NoImage THEN BOOLEAN ELSE {FALSE} :
+    /\ \E noImg \in IF NoImage THEN BOOLEAN ELSE {FALSE}, unread \in BOOLEAN :
         \* applyConfigSync decides on the row as it is now, not as loaded when
         \* the request came in (a save and its push may land during the render)
-        LET a == IF noImg THEN NoImageAns(fx.d, fx.t, db, tried) ELSE Sync(db, fx.t, db, tried)
+        LET a == IF noImg THEN NoImageAns(fx.d, fx.t, db, tried) ELSE Sync(db, fx.t, db, tried, unread)
            \* one pull per frame at a time (startPull)
            pulling == \E t \in tasks : t.kind = "pull"
         IN /\ db' = a.db /\ tried' = a.tried

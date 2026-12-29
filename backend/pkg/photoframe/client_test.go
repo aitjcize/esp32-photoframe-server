@@ -35,6 +35,17 @@ func TestCompareVersions(t *testing.T) {
 	}
 }
 
+func TestHasStatusURL(t *testing.T) {
+	for version, want := range map[string]bool{
+		"v2.28.0": true, "2.28.1": true, "v3.0.0": true, "v2.27.0": false, "v2.27.0-5-gabcdef0": false,
+		"dev-abc123": false, "": false,
+	} {
+		if got := HasStatusURL(version); got != want {
+			t.Errorf("HasStatusURL(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
 func TestSupportsEPDGZ(t *testing.T) {
 	tests := []struct {
 		version string

@@ -50,6 +50,13 @@ func (h *ImageHandler) updateStatusURL(c echo.Context, device model.Device, cfg 
 	return true
 }
 
+// lacksStatusURL reports whether the stored config is from before the frame got
+// firmware with the status_url setting.
+func lacksStatusURL(c echo.Context, device *model.Device) bool {
+	_, known := service.StatusURLOf(device.DeviceConfig)
+	return !known && photoframe.HasStatusURL(c.Request().Header.Get("X-Firmware-Version"))
+}
+
 // offerStatusURL stores this server's status URL as an edit for a frame that
 // was read to have the setting, to go out with this image. frameTS is the
 // frame's config version.

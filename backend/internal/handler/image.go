@@ -1314,6 +1314,11 @@ func (h *ImageHandler) applyConfigSync(c echo.Context, loaded *model.Device, dev
 			// all. Unless an edit stored meanwhile is newer than what it has.
 			confirmDelivered(h.db, device.ID, device.Host, device.ConfigLastUpdated,
 				[3]string{device.DeviceConfig, device.DeviceProcessingSettings, device.DeviceColorPalette}, deviceConfigTS)
+		} else if !device.ConfigUndelivered && lacksStatusURL(c, device) && device.Host != "" && h.mayPull(device.ID) {
+			// Updated since its config was read: read again, for its next
+			// image to come with the address
+			c.Response().Header().Set("X-Post-Rotate-Wait-Sec", strconv.Itoa(postRotateWaitSec))
+			h.pullDeviceConfigAsync(*device, deviceConfigTS, false)
 		}
 		return
 	}
@@ -1634,7 +1639,11 @@ func (h *ImageHandler) pullOnce(device model.Device, deviceTS int64, keepEdit bo
 		log.Printf("Config sync: device %d was saved meanwhile; not storing its pulled config", device.ID)
 	default:
 		log.Printf("Config sync: pulled newer config from device %s (ts=%d)", device.Host, deviceTS)
-		h.pullDone(device.ID)
+		// Read for its status_url alone and still without: not again soon
+		_, known := service.StatusURLOf(got.config)
+		if known || deviceTS != device.ConfigLastUpdated || !service.HasSchedules(device.DeviceConfig) {
+			h.pullDone(device.ID)
+		}
 	}
 	return true, nil
 }

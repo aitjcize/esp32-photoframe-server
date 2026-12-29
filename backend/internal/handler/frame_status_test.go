@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -196,6 +197,79 @@ func TestFrameGetsTheStatusURLWithItsNextImage(t *testing.T) {
 	// Cleared by its owner, it stays so
 	a.setDeviceConfig(t, d.ID, managedBy(image, tok, `,"status_url":""`))
 	assert.Empty(t, fetch(stored.ConfigLastUpdated).Header().Get("X-Config-Payload"))
+}
+
+// Updated to firmware with the setting, the frame's config is read again: it is
+// not changed, so nothing else would tell.
+func TestFrameUpdatedToHaveAStatusURLGetsIt(t *testing.T) {
+	a := newTestApp(t)
+	d, tok := a.device(model.Device{Source: model.SourceFractal, Width: 40, Height: 24, ConfigLastUpdated: 100})
+	const image = "http://nas:9607/image"
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/config" {
+			reads.Add(1)
+			_, _ = w.Write([]byte(managedBy(image, tok, `,"status_url":""`)))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	require.NoError(t, a.db.Model(&model.Device{}).Where("id = ?", d.ID).Update("host", hostOf(srv)).Error)
+	fetch := func(version string) http.Header {
+		rec := a.request(http.MethodGet, "/image", nil, tok, "X-Config-Last-Updated", "100",
+			"X-Config-Format", "2", "X-Firmware-Version", version)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Header()
+	}
+	a.setDeviceConfig(t, d.ID, managedBy(image, tok, ""))
+	for _, version := range []string{"v2.27.0", "dev-abc123", ""} {
+		assert.Empty(t, fetch(version).Get("X-Post-Rotate-Wait-Sec"), version)
+	}
+
+	assert.Equal(t, "20", fetch("v2.28.0").Get("X-Post-Rotate-Wait-Sec"))
+	eventually(t, func() bool {
+		_, known := service.StatusURLOf(a.reload(d).DeviceConfig)
+		return known
+	}, "the config read again")
+	rec := a.request(http.MethodGet, "/image", nil, tok, "X-Config-Last-Updated", "100",
+		"X-Config-Format", "2", "X-Firmware-Version", "v2.28.0")
+	assert.Equal(t, "http://nas:9607/api/frame-status", payloadConfig(t, rec)["status_url"])
+	assert.Empty(t, rec.Header().Get("X-Post-Rotate-Wait-Sec"))
+	assert.EqualValues(t, 1, reads.Load())
+	assert.Equal(t, true, a.listed(t, d.ID)["status_url_filled"])
+}
+
+// One that can't be read, or has no such setting after all, isn't kept awake
+// for it at every image.
+func TestFrameWithoutAStatusURLIsNotKeptAwakeAgain(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"refuses": http.NotFound,
+		"has none": func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(managedBy("http://nas:9607/image", "t", `,"timezone":"CET"`)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) { notKeptAwakeAgain(t, handler, name == "has none") })
+	}
+}
+
+func notKeptAwakeAgain(t *testing.T, handler http.HandlerFunc, stored bool) {
+	a := newTestApp(t)
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	d, tok := a.device(model.Device{Source: model.SourceFractal, Width: 40, Height: 24, ConfigLastUpdated: 100,
+		Host: hostOf(srv)})
+	a.setDeviceConfig(t, d.ID, managedBy("http://nas:9607/image", tok, ""))
+	for _, want := range []string{"20", ""} {
+		rec := a.request(http.MethodGet, "/image", nil, tok, "X-Config-Last-Updated", "100",
+			"X-Config-Format", "2", "X-Firmware-Version", "v2.28.0")
+		assert.Equal(t, want, rec.Header().Get("X-Post-Rotate-Wait-Sec"))
+		if stored {
+			eventually(t, func() bool { return strings.Contains(a.reload(d).DeviceConfig, "CET") }, "read")
+			// The pull's end follows its store
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 }
 
 func TestFrameKeepsItsOwnStatusURL(t *testing.T) {
