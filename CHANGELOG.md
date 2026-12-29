@@ -1,5 +1,25 @@
 # Changelog
 
+## v2.2.0
+
+### Added
+
+- **See which frames are online.** Frames with firmware v2.28.0 tell this
+  server when they are awake and when they go to sleep. The Frames page shows
+  it, and a frame's new firmware version and battery level appear without
+  waiting for its next photo. The server fills in its own address as the
+  frame's "Status update URL" (in the Network tab) when it manages the
+  frame's settings. An address you chose yourself is kept.
+- **Frames in black, white, red and yellow**, such as the PicPak. Photos are
+  made with the four colors the screen has, and color calibration only asks
+  for those.
+
+### Fixed
+
+- Saving a frame's settings could undo what the frame had reported meanwhile.
+- The settings no longer save six-color defaults for a frame that hasn't said
+  yet which screen it has.
+
 ## v2.1.0
 
 ### Added
