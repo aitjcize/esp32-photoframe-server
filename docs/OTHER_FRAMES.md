@@ -14,6 +14,7 @@ What such a frame (or bridge) implements:
 | `display_type` | Served |
 | --- | --- |
 | `spectra6` (or none) | Dithered to the 6 Spectra inks |
+| `bwry` | Dithered to black, white, red and yellow |
 | `gc16` / `gc4` | Dithered to 16 / 4 gray levels |
 | `bw` | Dithered to black and white |
 | `skip-dithering` | Full-color PNG, tone-mapped (exposure, saturation, contrast) but not dithered, for a display that quantizes and dithers on its own and would otherwise do it a second time |

@@ -25,8 +25,8 @@ func NewProcessorService() *ProcessorService {
 
 // ColorModel is how the converter reduces an image to what a panel shows:
 // ColorPalette (0) quantizes and dithers to the 6-ink Spectra palette,
-// calibrated by the device's measured palette when it reports one; a
-// positive value dithers to that many gray levels; ColorOnDevice sends
+// calibrated by the device's measured palette when it reports one;
+// ColorFourInks does so without blue and green; a positive value dithers to that many gray levels; ColorOnDevice sends
 // tone-mapped full color to a panel that quantizes and dithers on its own,
 // and would do it a second time.
 type ColorModel int
@@ -34,6 +34,7 @@ type ColorModel int
 const (
 	ColorPalette  ColorModel = 0
 	ColorOnDevice ColorModel = -1
+	ColorFourInks ColorModel = -2
 )
 
 // GrayLevels is the number of gray levels to dither to, 0 for none.
@@ -49,7 +50,27 @@ func ColorModelFor(d *model.Device) ColorModel {
 	if d.DithersOnDevice() {
 		return ColorOnDevice
 	}
+	if d.DisplayType == model.DisplayTypeBWRY {
+		return ColorFourInks
+	}
 	return ColorModel(d.GrayLevels())
+}
+
+// fourInkPalette is the palette of a panel without blue and green: the two
+// look like black, so the converter, which takes the first of equally near
+// colors, never picks them. A panel that reported no colors gets the PicPak's.
+func fourInkPalette(p *photoframe.Palette) *photoframe.Palette {
+	four := photoframe.Palette{
+		Black:  photoframe.PaletteColor{R: 18, G: 20, B: 18},
+		White:  photoframe.PaletteColor{R: 205, G: 206, B: 198},
+		Yellow: photoframe.PaletteColor{R: 202, G: 174, B: 62},
+		Red:    photoframe.PaletteColor{R: 164, G: 63, B: 55},
+	}
+	if p != nil && !p.IsGrayscale() {
+		four = *p
+	}
+	four.Blue, four.Green = four.Black, four.Black
+	return &four
 }
 
 // MapProcessingSettings maps a device's processing settings and palette to
@@ -59,6 +80,9 @@ func ColorModelFor(d *model.Device) ColorModel {
 func (s *ProcessorService) MapProcessingSettings(settings *photoframe.ProcessingSettings, palette *photoframe.Palette, colors ColorModel) map[string]string {
 	grayLevels := colors.GrayLevels()
 	opts := make(map[string]string)
+	if colors == ColorFourInks {
+		palette = fourInkPalette(palette)
+	}
 
 	// Tone/dither options come from the device's stored settings. When settings
 	// are absent (e.g. a push to a device that never saved any), emit none and
@@ -142,14 +166,19 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 			opts["palette-preset"] = fmt.Sprintf("grayscale%d", grayLevels)
 		}
 	case palette != nil:
+		blue, green := map[string]int{"r": 0, "g": 0, "b": 255}, map[string]int{"r": 0, "g": 255, "b": 0}
+		if colors == ColorFourInks {
+			// A background in one of them isn't dithered
+			blue, green = map[string]int{"r": 0, "g": 0, "b": 0}, map[string]int{"r": 0, "g": 0, "b": 0}
+		}
 		paletteWrapper := map[string]interface{}{
 			"theoretical": map[string]interface{}{
 				"black":  map[string]int{"r": 0, "g": 0, "b": 0},
 				"white":  map[string]int{"r": 255, "g": 255, "b": 255},
 				"yellow": map[string]int{"r": 255, "g": 255, "b": 0},
 				"red":    map[string]int{"r": 255, "g": 0, "b": 0},
-				"blue":   map[string]int{"r": 0, "g": 0, "b": 255},
-				"green":  map[string]int{"r": 0, "g": 255, "b": 0},
+				"blue":   blue,
+				"green":  green,
 			},
 			"perceived": palette,
 		}

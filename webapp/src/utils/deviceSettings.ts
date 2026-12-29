@@ -15,6 +15,46 @@ import {
 export const isGrayscaleDisplay = (displayType?: string | null) =>
   !!displayType && (displayType.startsWith('gc') || displayType === 'bw');
 
+type Color = { r: number; g: number; b: number };
+const INKS = ['black', 'white', 'yellow', 'red', 'blue', 'green'];
+
+// The inks of a color panel.
+export const inksOf = (displayType?: string | null) =>
+  displayType === 'bwry' ? INKS.slice(0, 4) : INKS;
+
+// The palette with the inks the panel lacks made equal to black, as the frame
+// keeps it: the converter then never picks them.
+export const withoutMissingInks = (
+  palette: Record<string, Color>,
+  displayType?: string | null
+): Record<string, Color> =>
+  displayType === 'bwry'
+    ? { ...palette, blue: { ...palette.black }, green: { ...palette.black } }
+    : { ...palette };
+
+// The colors a frame starts with (main/color_palette.c in the firmware).
+export const defaultPaletteOf = (
+  displayType?: string | null
+): Record<string, Color> =>
+  displayType === 'bwry'
+    ? withoutMissingInks(
+        {
+          black: { r: 18, g: 20, b: 18 },
+          white: { r: 205, g: 206, b: 198 },
+          yellow: { r: 202, g: 174, b: 62 },
+          red: { r: 164, g: 63, b: 55 },
+        },
+        displayType
+      )
+    : {
+        black: { r: 2, g: 2, b: 2 },
+        white: { r: 190, g: 200, b: 200 },
+        yellow: { r: 205, g: 202, b: 0 },
+        red: { r: 135, g: 19, b: 0 },
+        blue: { r: 5, g: 64, b: 158 },
+        green: { r: 39, g: 102, b: 60 },
+      };
+
 // How a board's picture is turned when the frame hangs as it is meant to:
 // BOARD_HAL_DISPLAY_ROTATION_DEG in the firmware's board_*.h.
 export const usualRotation = (board?: string) =>

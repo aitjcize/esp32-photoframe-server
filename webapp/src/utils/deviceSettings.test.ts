@@ -18,6 +18,9 @@ import {
   hhmmToMinutes,
   statusUrlRule,
   imageUrlFor,
+  defaultPaletteOf,
+  inksOf,
+  withoutMissingInks,
   isGrayscaleDisplay,
   isUpsideDown,
   layoutsForOrientation,
@@ -495,5 +498,27 @@ describe('isUpsideDown', () => {
     ['seeedstudio_reterminal_e1002', 90, false],
   ])('%s at %s°: %s', (board, degrees, flipped) => {
     expect(isUpsideDown(degrees, board)).toBe(flipped);
+  });
+});
+
+describe('panel inks', () => {
+  const palette = defaultPaletteOf('spectra6');
+
+  it('has all six on Spectra 6, and on a frame that does not say', () => {
+    expect(inksOf('spectra6')).toHaveLength(6);
+    expect(inksOf(undefined)).toEqual(Object.keys(palette));
+    expect(withoutMissingInks(palette, 'spectra6')).toEqual(palette);
+  });
+
+  it('keeps blue and green black on a four-color panel', () => {
+    expect(inksOf('bwry')).toEqual(['black', 'white', 'yellow', 'red']);
+    expect(withoutMissingInks(palette, 'bwry')).toEqual({
+      ...palette,
+      blue: palette.black,
+      green: palette.black,
+    });
+    const own = defaultPaletteOf('bwry');
+    expect(own.red).toEqual({ r: 164, g: 63, b: 55 });
+    expect(own.blue).toEqual(own.black);
   });
 });

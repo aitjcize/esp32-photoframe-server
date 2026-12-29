@@ -1,6 +1,11 @@
 package service
 
 import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"testing"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
@@ -134,6 +139,7 @@ func TestColorModelFor(t *testing.T) {
 		{model.Device{DisplayType: "gc16"}, 16},
 		{model.Device{DisplayType: "gc4"}, 4},
 		{model.Device{DisplayType: "bw"}, 2},
+		{model.Device{DisplayType: model.DisplayTypeBWRY}, ColorFourInks},
 		{model.Device{BoardName: "seeedstudio_reterminal_e1003"}, 16},
 		{model.Device{DisplayType: model.DisplayTypeSkipDithering}, ColorOnDevice},
 		{model.Device{DisplayType: model.DisplayTypeSkipDithering, BoardName: "seeedstudio_reterminal_e1003"}, ColorOnDevice},
@@ -144,5 +150,80 @@ func TestColorModelFor(t *testing.T) {
 	}
 	if (&model.Device{DisplayType: model.DisplayTypeSkipDithering, BoardName: "seeedstudio_reterminal_e1003"}).IsGrayscale() {
 		t.Error("a skip-dithering device must not count as grayscale")
+	}
+}
+
+// PicPak: no blue or green comes out, with the frame's own colors, those of an
+// older 6-color palette, or none at all.
+func TestFourInkPanelsGetNoBlueOrGreen(t *testing.T) {
+	proc := NewProcessorService()
+	own := &photoframe.Palette{
+		Black: photoframe.PaletteColor{R: 30, G: 31, B: 32},
+		Blue:  photoframe.PaletteColor{R: 5, G: 64, B: 158},
+	}
+	for _, tc := range []struct {
+		palette *photoframe.Palette
+		black   photoframe.PaletteColor
+	}{
+		{own, own.Black},
+		{nil, photoframe.PaletteColor{R: 18, G: 20, B: 18}},
+	} {
+		opts := proc.MapProcessingSettings(nil, tc.palette, ColorFourInks)
+		var got struct{ Perceived photoframe.Palette }
+		if err := json.Unmarshal([]byte(opts["palette"]), &got); err != nil {
+			t.Fatal(err)
+		}
+		p := got.Perceived
+		if p.Black != tc.black || p.Blue != p.Black || p.Green != p.Black {
+			t.Errorf("palette = %+v", p)
+		}
+		if _, ok := opts["gray-levels"]; ok {
+			t.Error("a four-color panel is not a gray one")
+		}
+	}
+	if own.Blue.B != 158 {
+		t.Error("the stored palette was changed")
+	}
+}
+
+// The same through the converter: a blue and a green photo come out in the
+// four inks a PicPak has.
+func TestFourInkOutput(t *testing.T) {
+	haveCLI(t)
+	photo := image.NewRGBA(image.Rect(0, 0, 64, 48))
+	for y := 0; y < 48; y++ {
+		for x := 0; x < 64; x++ {
+			c := color.RGBA{R: uint8(x * 2), G: 90, B: 220, A: 255}
+			if y > 23 {
+				c = color.RGBA{R: 30, G: uint8(120 + x*2), B: 40, A: 255}
+			}
+			photo.Set(x, y, c)
+		}
+	}
+	// The bars beside the photo, in a color the panel lacks
+	opts := map[string]string{"dimension": "80x48", "format": "png", "scale-mode": "fit", "background-color": "blue"}
+	proc := NewProcessorService()
+	for k, v := range proc.MapProcessingSettings(nil, nil, ColorFourInks) {
+		opts[k] = v
+	}
+	out, _, err := proc.ProcessImage(photo, opts)
+	if err != nil {
+		t.Fatalf("ProcessImage failed: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatalf("decode output: %v", err)
+	}
+	inks := map[color.RGBA]bool{
+		{A: 255}: true, {R: 255, G: 255, B: 255, A: 255}: true,
+		{R: 255, G: 255, A: 255}: true, {R: 255, A: 255}: true,
+	}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if c := color.RGBAModel.Convert(img.At(x, y)).(color.RGBA); !inks[c] {
+				t.Fatalf("pixel (%d,%d) = %v, not one of the inks", x, y, c)
+			}
+		}
 	}
 }

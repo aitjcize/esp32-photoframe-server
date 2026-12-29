@@ -368,6 +368,19 @@ describe('Settings device dialog', () => {
     expect(snackbar.message).toBe('Frame saved and its settings sent.');
   });
 
+  it('a four-color frame offers four colors and saves blue and green as black', async () => {
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, display_type: 'bwry' }] },
+    });
+    await click(editButton(0));
+    await click(tab('Palette')!);
+    expect(document.body.querySelectorAll('.color-swatch')).toHaveLength(4);
+    await click(findButton('Save', '.v-dialog'));
+    const { color_palette } = backend.calls('PUT devices/1/config')[0].body;
+    const black = { r: 1, g: 2, b: 3 };
+    expect(color_palette).toMatchObject({ black, blue: black, green: black });
+  });
+
   it('a grayscale frame offers calibration and saves the luminance endpoints', async () => {
     await mountSettings();
     await click(editButton(1));
@@ -896,6 +909,23 @@ describe('Settings device dialog', () => {
     const body = backend.calls('PUT devices/2/config')[0].body;
     expect(body.processing_settings.exposure).toBe(1);
     expect(body.color_palette.black).toEqual({ r: 2, g: 2, b: 2 });
+  });
+
+  it('a frame that has not said what it is gets no colors made up for it', async () => {
+    await mountSettings({
+      'GET devices': { data: [{ ...colorFrame, display_type: '' }] },
+      'GET devices/1/config': { data: { config_last_updated: 0 } },
+    });
+    await click(editButton(0));
+    await click(findButton('Save', '.v-dialog'));
+    const put = () => backend.calls('PUT devices/1/config').at(-1)!.body;
+    expect(put()).not.toHaveProperty('color_palette');
+
+    // Colors set by hand are kept
+    await click(editButton(0));
+    (wrapper.vm as any).$.setupState.devicePalette.red = { r: 9, g: 8, b: 7 };
+    await click(findButton('Save', '.v-dialog'));
+    expect(put().color_palette.red).toEqual({ r: 9, g: 8, b: 7 });
   });
 
   it('a load left over from an earlier opening does not hold up Save', async () => {

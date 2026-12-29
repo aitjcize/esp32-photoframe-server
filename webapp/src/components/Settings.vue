@@ -2302,8 +2302,11 @@ import {
   hhmmToMinutes,
   imageUrlFor,
   statusUrlRule,
+  defaultPaletteOf,
+  inksOf,
   isGrayscaleDisplay,
   isUpsideDown,
+  withoutMissingInks,
   usualRotation,
   layoutsForOrientation,
   matchingPreset,
@@ -3201,7 +3204,7 @@ const previewPanel = computed<Panel>(() => ({
   width: editingDevice.width,
   height: editingDevice.height,
   orientation: deviceConfig.display_orientation || editingDevice.orientation,
-  colors: devicePalette,
+  colors: withoutMissingInks(devicePalette, editingDevice.display_type),
   grays: grayscaleCal,
 }));
 
@@ -3282,25 +3285,14 @@ watch(
 );
 
 // Device color palette (synced remotely)
-const paletteColors = [
-  'black',
-  'white',
-  'yellow',
-  'red',
-  'blue',
-  'green',
-] as const;
-const defaultPalette = (): Record<
-  string,
-  { r: number; g: number; b: number }
-> => ({
-  black: { r: 2, g: 2, b: 2 },
-  white: { r: 190, g: 200, b: 200 },
-  yellow: { r: 205, g: 202, b: 0 },
-  red: { r: 135, g: 19, b: 0 },
-  blue: { r: 5, g: 64, b: 158 },
-  green: { r: 39, g: 102, b: 60 },
-});
+const paletteColors = computed(() => inksOf(editingDevice.display_type));
+const defaultPalette = () => defaultPaletteOf(editingDevice.display_type);
+// Whether the frame, or an earlier save, said what its colors are
+let paletteKnown = false;
+const paletteIsAGuess = () =>
+  !paletteKnown &&
+  !isGrayscale.value &&
+  JSON.stringify(devicePalette) === JSON.stringify(defaultPalette());
 const devicePalette = reactive(defaultPalette());
 
 // Grayscale calibration — the panel-measured relative luminance (Y, 0..1)
@@ -3506,8 +3498,9 @@ const loadDeviceConfig = async (
 
     // Color palette
     const pal = parse(data.color_palette);
+    paletteKnown = !!editingDevice.display_type || Object.keys(pal).length > 0;
     Object.assign(devicePalette, defaultPalette());
-    for (const color of paletteColors) {
+    for (const color of paletteColors.value) {
       if (pal[color]) {
         devicePalette[color] = {
           r: pal[color].r ?? 0,
@@ -4151,15 +4144,17 @@ const saveDevice = async () => {
         // color panels by the 6 named colors. Both ride the same color_palette
         // field, which the server stores and the device pulls via X-Config-Payload.
         // Panels that dither on-device have no palette: left out, it's not stored.
-        color_palette: dithersOnDevice.value
-          ? undefined
-          : isGrayscale.value
-            ? {
-                black_y: grayscaleCal.black_y,
-                white_y: grayscaleCal.white_y,
-                gamma: grayscaleCal.gamma,
-              }
-            : { ...devicePalette },
+        // So are defaults for a frame that hasn't said yet which inks it has.
+        color_palette:
+          dithersOnDevice.value || paletteIsAGuess()
+            ? undefined
+            : isGrayscale.value
+              ? {
+                  black_y: grayscaleCal.black_y,
+                  white_y: grayscaleCal.white_y,
+                  gamma: grayscaleCal.gamma,
+                }
+              : withoutMissingInks(devicePalette, editingDevice.display_type),
       });
 
       // What was saved is the baseline a retry compares with, so a setting
@@ -4168,6 +4163,7 @@ const saveDevice = async () => {
         schedules.forEach((s, i) => (s.raw = { ...framed[i] }));
       }
       statusUrlRead = (deviceConfig.status_url ?? '').trim();
+      paletteKnown ||= !paletteIsAGuess();
 
       // After the config, which drops the bindings of deleted schedules
       const bindingsSaved = await saveScheduleBindings(editingDevice.id);

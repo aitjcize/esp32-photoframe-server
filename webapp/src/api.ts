@@ -129,6 +129,7 @@ export interface Device {
   board_name?: string;
   // Display color model reported by the device: "gc16" (16-level grayscale),
   // "gc4" (4-level grayscale), "bw" (black and white), "spectra6" (6-color),
+  // "bwry" (black, white, red and yellow),
   // "skip-dithering" (a panel that dithers on its own and gets full color),
   // or undefined for legacy firmware (treated as color).
   display_type?: string;

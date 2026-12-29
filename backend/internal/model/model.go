@@ -77,6 +77,7 @@ type Device struct {
 	Orientation string `json:"orientation"`
 	BoardName   string `json:"board_name"`
 	// Display color model reported by the device: "spectra6" (6-color ACeP),
+	// "bwry" (black, white, red and yellow),
 	// "gc16" (16-level grayscale / IT8951), "gc4" (4-level grayscale, UC8179 on
 	// the reTerminal E1001), "bw" (black and white, a UC8179 panel driven in
 	// two levels), "skip-dithering" (the panel dithers
@@ -248,12 +249,16 @@ const DisplayTypeSkipDithering = "skip-dithering"
 // levels.
 const DisplayTypeBW = "bw"
 
+// DisplayTypeBWRY is reported by a panel with black, white, red and yellow ink
+// (PicPak): a Spectra 6 one without blue and green.
+const DisplayTypeBWRY = "bwry"
+
 // KnownDisplayType returns t if it is a display type the server knows how to
 // serve, and "" otherwise, so a typo or a newer type isn't stored and then
 // half-matched (anything starting with "gc" counts as grayscale).
 func KnownDisplayType(t string) string {
 	switch t {
-	case "spectra6", "gc16", "gc4", DisplayTypeBW, DisplayTypeSkipDithering:
+	case "spectra6", DisplayTypeBWRY, "gc16", "gc4", DisplayTypeBW, DisplayTypeSkipDithering:
 		return t
 	}
 	return ""

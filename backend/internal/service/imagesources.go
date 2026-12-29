@@ -80,10 +80,9 @@ func (s *dlaSource) Fetch(req *imagesource.Request) (*imagesource.Response, erro
 		return nil, err
 	}
 	// The DLA palette is a handful of saturated colors that match the Spectra-6
-	// inks natively, so color panels can ship it un-dithered. A grayscale (GC16)
-	// panel cannot — those colors must flow through the dither-to-gray pipeline,
-	// so don't skip post-processing for grayscale devices.
-	skip := !(req.Device != nil && req.Device.IsGrayscale())
+	// inks natively, so color panels can ship it un-dithered. A grayscale panel
+	// or one without blue and green can't: there it's dithered as a photo is.
+	skip := !req.Device.IsGrayscale() && req.Device.DisplayType != model.DisplayTypeBWRY
 	return &imagesource.Response{Image: img, SkipPostProcessing: skip}, nil
 }
 

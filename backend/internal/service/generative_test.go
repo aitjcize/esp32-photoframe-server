@@ -9,6 +9,7 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 )
 
@@ -145,4 +146,19 @@ func TestGenerative_RejectsZeroDimensions(t *testing.T) {
 	assert.Error(t, err)
 	_, err = svc.Generate(1, model.SourceFractal, 80, 0)
 	assert.Error(t, err)
+}
+
+// The art's blue and green layers need dithering where the panel lacks them.
+func TestDLASource_SkipsDitheringOnlyWithAllInks(t *testing.T) {
+	src := NewDLASource(NewGenerativeService(setupGenerativeDB(t)))
+	for displayType, skip := range map[string]bool{
+		"": true, "spectra6": true, model.DisplayTypeSkipDithering: true,
+		"gc16": false, model.DisplayTypeBWRY: false,
+	} {
+		dev := smallDevice()
+		dev.DisplayType = displayType
+		res, err := src.Fetch(&imagesource.Request{Device: dev, Width: 80, Height: 48})
+		assert.NoError(t, err)
+		assert.Equal(t, skip, res.SkipPostProcessing, displayType)
+	}
 }
