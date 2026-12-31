@@ -11,6 +11,7 @@
 {{.CSS}}
 :root { --ink: {{.Ink}}; {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}
 #widget-root { position: absolute; left: 0; top: 0; display: flow-root; }
+#widget-root.card { container-type: size; }
 </style>
 <script>
   window.widgetProblems = [];
@@ -21,5 +22,5 @@
   window.widget = {{.Given}};
 </script>
 </head>
-<body><div id="widget-root">{{.HTML}}</div></body>
+<body><div id="widget-root"{{if .Card}} class="card"{{end}}>{{.HTML}}</div></body>
 </html>

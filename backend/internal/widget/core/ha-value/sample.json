@@ -1,0 +1,13 @@
+{
+  "data": {
+    "now": {
+      "name": "Living room",
+      "text": "21.4",
+      "state": "21.4",
+      "number": 21.4,
+      "unit": "°C",
+      "icon": "device_thermostat",
+      "changed": "2026-12-31T09:12:00Z"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+<style>
+  .day {
+    font-size: var(--secondary-size);
+    font-weight: 600;
+    padding-top: 0.3em;
+  }
+  .event {
+    display: flex;
+    align-items: baseline;
+    gap: var(--gap);
+    font-size: var(--body-size);
+    line-height: 1.35;
+  }
+  .time {
+    min-width: 3.6em;
+    font-size: var(--secondary-size);
+    white-space: nowrap;
+  }
+  .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nothing {
+    font-size: var(--body-size);
+    padding-top: 0.3em;
+  }
+</style>
+<div id="list"></div>
+<script>
+  const make = (name, ...children) => {
+    const element = document.createElement('div');
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const { name, events, stale, error } = widget.data.coming;
+  const card = widget.size.name === 'card';
+  const list = document.getElementById('list');
+  if (card || widget.settings.title) {
+    const title = document.createElement('h2');
+    title.append(widget.settings.title || name || '\u00a0');
+    if (stale) title.append(` (${stale})`);
+    if (card || events?.length) list.append(title);
+  }
+  let day = '';
+  for (const event of events || []) {
+    const row = make('');
+    row.dataset.drop = '';
+    // With its first event, so that none is left alone
+    if (event.day !== day) row.append(make('day', event.day));
+    day = event.day;
+    row.append(make('event', make('time', event.time), make('what', event.title)));
+    list.append(row);
+  }
+  if (card && !events?.length) {
+    list.append(make('nothing', error ? '–' : 'Nothing planned'));
+  }
+</script>

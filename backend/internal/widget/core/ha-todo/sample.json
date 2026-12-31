@@ -1,0 +1,29 @@
+{
+  "data": {
+    "list": {
+      "name": "Shopping list",
+      "items": [
+        {
+          "title": "Milk",
+          "due": ""
+        },
+        {
+          "title": "Bread",
+          "due": ""
+        },
+        {
+          "title": "Birthday card for Ada",
+          "due": "Tomorrow"
+        },
+        {
+          "title": "Batteries",
+          "due": ""
+        },
+        {
+          "title": "Coffee",
+          "due": ""
+        }
+      ]
+    }
+  }
+}

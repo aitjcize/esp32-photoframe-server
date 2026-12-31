@@ -17,6 +17,19 @@ img.photo {
 <body>
 {{define "zone"}}{{range .}}<div class="slot" id="slot-{{.}}"></div>{{end}}{{end -}}
 <div class="page layout-{{.Layout}} {{if .Portrait}}portrait{{else}}landscape{{end}}">
+  {{if eq .Layout "dashboard"}}
+  <div class="info-panel">
+    {{if or .Start .End}}
+    <div class="heading">
+      <div class="zone zone-start" data-keep>{{template "zone" .Start}}</div>
+      <div class="zone zone-end">{{template "zone" .End}}</div>
+    </div>
+    {{end}}
+    <div class="cards">
+      {{range .Cards}}<div class="card {{call $.Card .}}"><div class="slot" id="slot-{{.}}"></div></div>{{end}}
+    </div>
+  </div>
+  {{else}}
   <div class="photo-area">
     {{if and .Fit (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.Photo}}">{{end}}
     <img class="photo" src="data:image/jpeg;base64,{{.Photo}}">
@@ -41,6 +54,7 @@ img.photo {
     <hr class="divider">
     <div class="zone zone-body">{{template "zone" .Body}}</div>
   </div>
+  {{end}}
   {{end}}
 </div>
 </body>

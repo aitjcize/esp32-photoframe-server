@@ -1,0 +1,12 @@
+api: 1
+id: core/ha-chart
+name: Chart
+description: How a number from Home Assistant changed over the last hours or days
+version: 1.0.0
+sizes: [panel, card]
+settings:
+  entity: { type: ha_entity, label: Entity, domain: [sensor, number, input_number, counter], required: true }
+  title: { type: text, label: Title, hint: Empty for the name in Home Assistant }
+  hours: { type: number, label: Hours to show, min: 1, max: 168, default: 24 }
+data:
+  past: { from: home_assistant.history, entity: $entity, hours: $hours }

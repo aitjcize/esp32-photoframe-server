@@ -5,10 +5,12 @@
     document.body.classList.add('measuring');
     for (const slot of document.querySelectorAll('.slot')) {
       const { min, max } = sizes[slot.id.slice(5)] ?? { min: 0, max: 0 };
+      const card = slot.closest('.card');
       if (max <= 0) {
-        slot.remove();
+        (card ?? slot).remove();
         continue;
       }
+      if (card) continue; // It has its place
       const pieces = [];
       const least = Math.max(min, 1, max / 1000);
       for (let left = max; left > 0.001; left -= least) {
@@ -22,6 +24,8 @@
     for (const zone of document.querySelectorAll('.zone:not([data-keep])')) {
       if (!zone.querySelector('.slot')) zone.remove();
     }
+    const board = document.querySelector('.layout-dashboard .heading');
+    if (board && !board.querySelector('.slot')) board.remove();
     // No dark band under nothing
     const overlay = document.querySelector('.overlay');
     if (overlay && !overlay.querySelector('.slot')) overlay.remove();

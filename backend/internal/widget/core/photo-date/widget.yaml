@@ -5,6 +5,6 @@ description: When the photo was taken
 version: 1.0.0
 sizes: [strip, overlay, panel]
 settings:
-  format: { type: text, label: Date format }
+  format: { type: date_format, label: Date format }
 data:
   photo: { from: photo, format: $format }

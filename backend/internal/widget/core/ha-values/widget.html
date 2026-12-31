@@ -1,0 +1,48 @@
+<style>
+  .row {
+    display: flex;
+    flex-wrap: wrap; /* The value below its name where it is tight */
+    align-items: center;
+    gap: 0 0.4em;
+    padding: 0.18em 0;
+    font-size: var(--body-size);
+    line-height: 1.25;
+  }
+  .row .name {
+    flex: 1 1 3em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row b {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+</style>
+<div id="rows"></div>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const rows = document.getElementById('rows');
+  const { items, stale, error } = widget.data.now;
+  const card = widget.size.name === 'card';
+  // From when it is, if Home Assistant doesn't answer now
+  const title = [widget.settings.title, stale && `(${stale})`].filter(Boolean);
+  if (title.length && (card || !error)) rows.append(make('h2', '', title.join(' ')));
+  for (const one of items || []) {
+    const { name, text, unit, icon } = one;
+    const row = make('div', 'row');
+    row.dataset.drop = '';
+    if (icon) row.append(make('span', 'icon', icon));
+    row.append(make('span', 'name', name));
+    const near = /^[°%]/.test(unit) || !unit;
+    row.append(make('b', '', near ? text + unit : `${text} ${unit}`));
+    rows.append(row);
+  }
+  if (card && error) rows.append(make('div', 'row', '–'));
+</script>

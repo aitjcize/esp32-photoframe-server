@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant"
 )
 
 // API is the version of the widget format this server draws.
@@ -23,10 +25,11 @@ const (
 	SizeStrip   = "strip"   // the info strip beside or below a photo
 	SizeOverlay = "overlay" // on top of a photo
 	SizePanel   = "panel"   // the side panel
+	SizeCard    = "card"    // a card on a dashboard
 )
 
 // Sizes are the known shapes.
-var Sizes = []string{SizeStrip, SizeOverlay, SizePanel}
+var Sizes = []string{SizeStrip, SizeOverlay, SizePanel, SizeCard}
 
 // The types a setting can have.
 const (
@@ -36,34 +39,55 @@ const (
 	TypeChoice   = "choice"
 	TypePlace    = "place"    // {lat, lon}
 	TypeCalendar = "calendar" // {id, connection_id}
+	// How to write a date, as Go does: "02.01.2006"
+	TypeDateFormat = "date_format"
+	// An entity ID of Home Assistant, or a list of them with multiple
+	TypeEntity = "ha_entity"
 )
 
-var settingTypes = []string{TypeText, TypeNumber, TypeSwitch, TypeChoice, TypePlace, TypeCalendar}
+var settingTypes = []string{TypeText, TypeNumber, TypeSwitch, TypeChoice, TypePlace, TypeCalendar, TypeDateFormat, TypeEntity}
 
 // Manifest is a widget.yaml.
 type Manifest struct {
-	API         int      `yaml:"api"`
-	ID          string   `yaml:"id"`
-	Name        string   `yaml:"name"`
-	Description string   `yaml:"description"`
-	Version     string   `yaml:"version"`
-	Sizes       []string `yaml:"sizes"`
+	API         int      `yaml:"api" json:"-"`
+	ID          string   `yaml:"id" json:"id"`
+	Name        string   `yaml:"name" json:"name"`
+	Description string   `yaml:"description" json:"description"`
+	Version     string   `yaml:"version" json:"version"`
+	Sizes       []string `yaml:"sizes" json:"sizes"`
 	// Fills: it takes what room is left, so it is laid out after the others
-	Fills    bool                `yaml:"fills"`
-	Settings Settings            `yaml:"settings"`
-	Data     map[string]DataSpec `yaml:"data"`
+	Fills    bool                `yaml:"fills" json:"-"`
+	Settings Settings            `yaml:"settings" json:"settings"`
+	Data     map[string]DataSpec `yaml:"data" json:"-"`
 }
 
 // Setting is one thing the user can set.
 type Setting struct {
-	Key      string   `yaml:"-"`
-	Type     string   `yaml:"type"`
-	Label    string   `yaml:"label"`
-	Required bool     `yaml:"required"`
-	Default  any      `yaml:"default"`
-	Options  []string `yaml:"options"`
-	Min      *float64 `yaml:"min"`
-	Max      *float64 `yaml:"max"`
+	Key      string   `yaml:"-" json:"key"`
+	Type     string   `yaml:"type" json:"type"`
+	Label    string   `yaml:"label" json:"label"`
+	Hint     string   `yaml:"hint" json:"hint,omitempty"`
+	Required bool     `yaml:"required" json:"required,omitempty"`
+	Default  any      `yaml:"default" json:"default,omitempty"`
+	Options  []string `yaml:"options" json:"options,omitempty"`
+	Min      *float64 `yaml:"min" json:"min,omitempty"`
+	Max      *float64 `yaml:"max" json:"max,omitempty"`
+	// Of an ha_entity: the kinds to pick from, such as sensor (all without
+	// one), and whether it can be several
+	Domain   oneOrMore `yaml:"domain" json:"domain,omitempty"`
+	Multiple bool      `yaml:"multiple" json:"multiple,omitempty"`
+}
+
+// oneOrMore is a list that can be written as its only item.
+type oneOrMore []string
+
+// UnmarshalYAML takes both.
+func (o *oneOrMore) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		*o = oneOrMore{node.Value}
+		return nil
+	}
+	return node.Decode((*[]string)(o))
 }
 
 // Settings are in the manifest's order, which is the form's.
@@ -111,12 +135,36 @@ func (d *DataSpec) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+// The data sources in Home Assistant.
+const (
+	FromState   = "home_assistant.state"
+	FromStates  = "home_assistant.states"
+	FromHistory = "home_assistant.history"
+	FromEvents  = "home_assistant.calendar"
+	FromTodo    = "home_assistant.todo"
+	FromCamera  = "home_assistant.camera"
+)
+
 // sources are the known data sources: the setting type each argument takes.
 var sources = map[string]map[string]string{
-	"time":     {"format": TypeText},
-	"photo":    {"format": TypeText},
-	"weather":  {"place": TypePlace},
-	"calendar": {"calendar": TypeCalendar},
+	"time":      {"format": TypeDateFormat},
+	"photo":     {"format": TypeDateFormat},
+	"weather":   {"place": TypePlace},
+	"calendar":  {"calendar": TypeCalendar},
+	FromState:   {"entity": TypeEntity},
+	FromStates:  {"entities": TypeEntity},
+	FromHistory: {"entity": TypeEntity, "hours": TypeNumber},
+	FromEvents:  {"entity": TypeEntity, "days": TypeNumber},
+	FromTodo:    {"entity": TypeEntity},
+	FromCamera:  {"entity": TypeEntity},
+}
+
+// FromHomeAssistant reports whether a source is one of Home Assistant's.
+func FromHomeAssistant(from string) bool { return strings.HasPrefix(from, "home_assistant.") }
+
+// entityDomains are the kinds of entity a source can read, any if not here.
+var entityDomains = map[string][]string{
+	FromEvents: {"calendar"}, FromTodo: {"todo"}, FromCamera: {"camera", "image"},
 }
 
 var (
@@ -197,6 +245,14 @@ func (m *Manifest) validate() error {
 		if (s.Type == TypeChoice) != (len(s.Options) > 0) {
 			wrong("setting %s: options go with the type choice, and only with it", s.Key)
 		}
+		if s.Type != TypeEntity && (len(s.Domain) > 0 || s.Multiple) {
+			wrong("setting %s: domain and multiple go with the type %s only", s.Key, TypeEntity)
+		}
+		for _, domain := range s.Domain {
+			if !keyPattern.MatchString(domain) {
+				wrong("setting %s: %q is not a kind of entity such as sensor", s.Key, domain)
+			}
+		}
 	}
 	for _, name := range sortedKeys(m.Data) {
 		spec := m.Data[name]
@@ -216,8 +272,10 @@ func (m *Manifest) validate() error {
 			}
 			ref, isRef := settingRef(spec.Args[arg])
 			if !isRef {
-				// Places and calendars are the user's to pick, never the author's
-				if _, isText := spec.Args[arg].(string); want != TypeText || !isText {
+				// Places, calendars and entities are the user's to pick, never the author's
+				_, isText := spec.Args[arg].(string)
+				_, isNumber := number(spec.Args[arg])
+				if !(want == TypeDateFormat && isText || want == TypeNumber && isNumber) {
 					wrong("data %s: %s must be a setting, such as $%s", name, arg, arg)
 				}
 				continue
@@ -226,10 +284,124 @@ func (m *Manifest) validate() error {
 				wrong("data %s: there is no setting %s", name, ref)
 			} else if s.Type != want {
 				wrong("data %s: %s needs a setting of type %s, %s is %s", name, arg, want, ref, s.Type)
+			} else if want == TypeEntity {
+				if several := spec.From == FromStates; s.Multiple != several {
+					wrong("data %s: %s needs a setting with multiple: %v", name, arg, several)
+				}
+				if can := entityDomains[spec.From]; can != nil && (len(s.Domain) == 0 || !within(s.Domain, can)) {
+					wrong("data %s: the setting %s must have the domain %s", name, ref, strings.Join(can, " or "))
+				}
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func within(some, all []string) bool {
+	for _, one := range some {
+		if !slices.Contains(all, one) {
+			return false
+		}
+	}
+	return true
+}
+
+// number is a number of any of the types YAML and JSON make of one.
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), true
+	case float64:
+		return n, true
+	}
+	return 0, false
+}
+
+// maxText is how long a text setting can be, in letters.
+const maxText = 1000
+
+// maxEntities is how many entities one setting can hold.
+const maxEntities = 12
+
+// Check tells what is wrong with a value entered for the setting, as JSON
+// gives it. Nil and "" are nothing entered.
+func (s *Setting) Check(value any) error {
+	if value == nil || value == "" {
+		if s.Required {
+			return fmt.Errorf("%s: missing", s.Label)
+		}
+		return nil
+	}
+	wrong := fmt.Errorf("%s: not a %s", s.Label, s.Type)
+	switch s.Type {
+	case TypeText, TypeDateFormat:
+		text, ok := value.(string)
+		if !ok {
+			return wrong
+		}
+		if len([]rune(text)) > maxText {
+			return fmt.Errorf("%s: longer than %d letters", s.Label, maxText)
+		}
+	case TypeNumber:
+		n, ok := number(value)
+		if !ok {
+			return wrong
+		}
+		if s.Min != nil && n < *s.Min || s.Max != nil && n > *s.Max {
+			return fmt.Errorf("%s: out of range", s.Label)
+		}
+	case TypeSwitch:
+		if _, ok := value.(bool); !ok {
+			return wrong
+		}
+	case TypeChoice:
+		if text, _ := value.(string); !slices.Contains(s.Options, text) {
+			return fmt.Errorf("%s: none of %s", s.Label, strings.Join(s.Options, ", "))
+		}
+	case TypePlace:
+		place, _ := value.(map[string]any)
+		lat, hasLat := number(place["lat"])
+		lon, hasLon := number(place["lon"])
+		if !hasLat || !hasLon || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+			return fmt.Errorf("%s: not a place", s.Label)
+		}
+	case TypeCalendar:
+		picked, ok := value.(map[string]any)
+		if !ok {
+			return wrong
+		}
+		if _, isText := picked["id"].(string); picked["id"] != nil && !isText {
+			return wrong
+		}
+		if _, isNumber := number(picked["connection_id"]); picked["connection_id"] != nil && !isNumber {
+			return wrong
+		}
+	case TypeEntity:
+		ids := []any{value}
+		if s.Multiple {
+			list, ok := value.([]any)
+			if !ok {
+				return wrong
+			}
+			if len(list) == 0 && s.Required {
+				return fmt.Errorf("%s: missing", s.Label)
+			}
+			if len(list) > maxEntities {
+				return fmt.Errorf("%s: more than %d", s.Label, maxEntities)
+			}
+			ids = list
+		}
+		for _, one := range ids {
+			id, _ := one.(string)
+			if !homeassistant.ValidEntity(id) {
+				return fmt.Errorf("%s: not an entity of Home Assistant", s.Label)
+			}
+			if len(s.Domain) > 0 && !slices.Contains(s.Domain, homeassistant.Domain(id)) {
+				return fmt.Errorf("%s: %s is not a %s", s.Label, id, strings.Join(s.Domain, " or "))
+			}
+		}
+	}
+	return nil
 }
 
 // settingRef is the setting an argument stands for.

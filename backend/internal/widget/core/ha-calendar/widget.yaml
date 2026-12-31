@@ -1,0 +1,13 @@
+api: 1
+id: core/ha-calendar
+name: Home Assistant calendar
+description: What is coming up in a calendar of Home Assistant
+version: 1.0.0
+sizes: [strip, panel, card]
+fills: true
+settings:
+  entity: { type: ha_entity, label: Calendar, domain: calendar, required: true }
+  title: { type: text, label: Title, hint: Empty for the name in Home Assistant }
+  days: { type: number, label: Days to show, min: 1, max: 14, default: 7 }
+data:
+  coming: { from: home_assistant.calendar, entity: $entity, days: $days }

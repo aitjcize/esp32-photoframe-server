@@ -1,0 +1,31 @@
+<style>
+  img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .nothing {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nothing .icon {
+    font-size: 40cqh;
+  }
+</style>
+<script>
+  const { image } = widget.data.picture;
+  let shown;
+  if (image) {
+    shown = new Image();
+    shown.src = image;
+    shown.className = 'photo';
+  } else {
+    shown = document.createElement('div');
+    shown.className = 'nothing';
+    shown.innerHTML = '<span class="icon">videocam_off</span>';
+  }
+  document.currentScript.after(shown);
+</script>

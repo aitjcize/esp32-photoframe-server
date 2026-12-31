@@ -32,13 +32,19 @@ func TestTextSizesGrowWithThePanel(t *testing.T) {
 
 func TestPageCheck(t *testing.T) {
 	date := Item{Zone: ZoneStart, Widget: Find(Date)}
-	assert.NoError(t, (&Page{Layout: LayoutPanel, Items: []Item{date}}).check())
-	assert.ErrorContains(t, (&Page{Layout: "grid"}).check(), "unknown layout")
-	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: []Item{{Zone: ZoneStart}}}).check(), "missing")
+	assert.NoError(t, (&Page{Layout: LayoutPanel, Items: []Item{date}}).Check())
+	assert.ErrorContains(t, (&Page{Layout: "grid"}).Check(), "unknown layout")
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: []Item{{Zone: ZoneStart}}}).Check(), "missing")
 	date.Zone = ZoneBody
-	assert.ErrorContains(t, (&Page{Layout: LayoutOverlay, Items: []Item{date}}).check(), "no zone")
-	date.Zone = ZoneStart
-	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: make([]Item, maxItems+1)}).check(), "more than")
+	assert.ErrorContains(t, (&Page{Layout: LayoutOverlay, Items: []Item{date}}).Check(), "no zone")
+	date.Zone, date.Card = ZoneCards, CardWide
+	assert.NoError(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check())
+	date.Card = "huge"
+	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check(), "card size")
+	date.Zone, date.Card = ZoneStart, CardWide
+	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check(), "only a card")
+	date.Card = ""
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: make([]Item, MaxItems+1)}).Check(), "more than")
 }
 
 func fetch(t *testing.T, s *Scene, id string, settings map[string]any) map[string]any {
@@ -139,4 +145,41 @@ func TestLoadFontReadsTheFirstThatExists(t *testing.T) {
 func TestEnvironment(t *testing.T) {
 	assert.Equal(t, []string{"PATH=/bin", "LC_ALL=C", "HOME=/root"}, environment([]string{
 		"SUPERVISOR_TOKEN=secret", "PATH=/bin", "LC_ALL=C", "JWT_SECRET=secret", "HOME=/root", "DB_PATH=/data/x"}))
+}
+
+// Every zone of every layout can be filled with something.
+func TestLayoutsHaveWidgets(t *testing.T) {
+	for _, layout := range Layouts() {
+		for _, zone := range layout.Zones {
+			fits := 0
+			for _, w := range All() {
+				for _, size := range w.Sizes {
+					if size == layout.Sizes[zone] {
+						fits++
+					}
+				}
+			}
+			assert.Greater(t, fits, 2, "%s %s", layout.ID, zone)
+		}
+	}
+	assert.Len(t, Layouts(), len(layoutZones))
+}
+
+func TestColorsAreThoseOfThePanel(t *testing.T) {
+	variable := func(layout string, inks Inks, name string) string {
+		for _, one := range (&Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}).variables() {
+			if one[0] == name {
+				return one[1]
+			}
+		}
+		return ""
+	}
+	assert.Equal(t, "#00f", variable(LayoutDashboard, InksSix, "blue"))
+	assert.Equal(t, "#000", variable(LayoutDashboard, InksFour, "blue"), "it has none")
+	assert.Equal(t, "#f00", variable(LayoutDashboard, InksFour, "red"))
+	assert.Equal(t, "#000", variable(LayoutDashboard, InksGray, "red"))
+	// Photos are darkened once: here, by the converter or by the frame
+	assert.Equal(t, "0.78", variable(LayoutDashboard, InksSix, "photo-brightness"))
+	assert.Equal(t, "1", variable(LayoutPanel, InksSix, "photo-brightness"))
+	assert.Equal(t, "1", variable(LayoutDashboard, InksAny, "photo-brightness"))
 }

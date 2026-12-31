@@ -1,0 +1,76 @@
+<style>
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.4em;
+    font-size: var(--body-size);
+  }
+  .line .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .line b {
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .card .whole {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .big {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25em;
+    font-size: min(
+      calc(var(--value-size) * 1.8),
+      45cqh,
+      calc(150cqw / var(--letters))
+    );
+    font-weight: 600;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+  .big small {
+    font-size: 0.55em;
+    font-weight: 600;
+  }
+</style>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const now = widget.data.now;
+  // With the time it is from, if Home Assistant doesn't answer now
+  const name =
+    (widget.settings.title || now.name || '') + (now.stale ? ` (${now.stale})` : '');
+  const text = now.error ? '–' : now.text;
+  const unit = now.error ? '' : now.unit;
+  if (widget.size.name === 'card') {
+    const big = make('div', 'big');
+    if (now.icon) big.append(make('span', 'icon', now.icon));
+    const value = make('span', '', text);
+    // A degree sign belongs to the number
+    if (unit) value.append(make('small', '', /^[°%]/.test(unit) ? unit : ` ${unit}`));
+    big.append(value);
+    const letters = text.length + unit.length * 0.6 + (now.icon ? 2 : 0);
+    big.style.setProperty('--letters', Math.max(letters, 3));
+    document.currentScript.after(
+      make('div', 'whole', make('h2', '', name || '\u00a0'), big)
+    );
+  } else if (!now.error) {
+    const line = make('div', 'line');
+    if (now.icon) line.append(make('span', 'icon', now.icon));
+    line.append(make('span', 'name', name));
+    line.append(make('b', '', /^[°%]/.test(unit) ? text + unit : `${text} ${unit}`));
+    document.currentScript.after(line);
+  }
+</script>

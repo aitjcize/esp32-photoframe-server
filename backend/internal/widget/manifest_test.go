@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -17,7 +18,7 @@ version: 1.0.0
 sizes: [strip, panel]
 settings:
   where: { type: place, label: Where, required: true }
-  format: { type: text, label: Date format, default: "15:04" }
+  format: { type: date_format, label: Date format, default: "15:04" }
   tone: { type: choice, label: Tone, options: [dark, light] }
 data:
   now: { from: weather, place: $where }
@@ -95,11 +96,88 @@ func TestLoadTellsWhatIsWrongWithTheFiles(t *testing.T) {
 }
 
 func TestCoreWidgetsLoad(t *testing.T) {
-	for _, id := range []string{Date, PhotoDate, Weather, Calendar} {
-		w := Find(id)
-		require.NotNil(t, w, id)
-		assert.Equal(t, id, w.ID)
-		assert.Equal(t, Sizes, w.Sizes, "every layout can show it")
+	for i, w := range All() {
+		require.NotNil(t, w, coreIDs[i])
+		assert.Equal(t, coreIDs[i], w.ID)
 	}
+	for _, id := range []string{Date, Weather, Calendar} {
+		assert.Equal(t, Sizes, Find(id).Sizes, "every layout can show it")
+	}
+	// What the web page gets of one
+	data, err := json.Marshal(Find(HACamera))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"id":"core/ha-camera","name":"Camera","version":"1.0.0","sizes":["card"],
+		"description":"A picture from a camera of Home Assistant, taken when the frame updates",
+		"settings":[{"key":"entity","type":"ha_entity","label":"Camera","domain":["camera","image"],"required":true}]}`, string(data))
 	assert.Nil(t, Find("core/clock"))
+}
+
+const homeManifest = `
+api: 1
+id: ada/room
+name: Room
+version: 1.0.0
+sizes: [card]
+settings:
+  sensor: { type: ha_entity, label: Sensor, domain: sensor }
+  people: { type: ha_entity, label: People, domain: [person, device_tracker], multiple: true }
+  hours: { type: number, label: Hours, min: 1, max: 48 }
+data:
+  past: { from: home_assistant.history, entity: $sensor, hours: 24 }
+  home: { from: home_assistant.states, entities: $people }
+`
+
+func TestManifestWithHomeAssistant(t *testing.T) {
+	m, err := ParseManifest([]byte(homeManifest))
+	require.NoError(t, err)
+	assert.EqualValues(t, []string{"sensor"}, m.Settings[0].Domain)
+	assert.EqualValues(t, []string{"person", "device_tracker"}, m.Settings[1].Domain)
+	for change, want := range map[[2]string]string{
+		{"entity: $sensor", "entity: sensor.kitchen"}:                                                  "entity must be a setting", // Its author can't pick for the user
+		{"entity: $sensor", "entity: $people"}:                                                         "multiple: false",
+		{"entities: $people", "entities: $sensor"}:                                                     "multiple: true",
+		{"hours: 24", "hours: day"}:                                                                    "hours must be a setting",
+		{"home_assistant.history", "home_assistant.state"}:                                             "takes no hours",
+		{"home_assistant.states", "home_assistant.call"}:                                               "is none of",
+		{"domain: sensor }", `domain: "a b" }`}:                                                        "not a kind of entity",
+		{"type: number,", "type: number, domain: sensor,"}:                                             "domain and multiple go with",
+		{"home_assistant.history, entity: $sensor, hours: 24", "home_assistant.todo, entity: $sensor"}: "must have the domain todo",
+	} {
+		raw := strings.Replace(homeManifest, change[0], change[1], 1)
+		require.NotEqual(t, homeManifest, raw, change[0])
+		_, err := ParseManifest([]byte(raw))
+		assert.ErrorContains(t, err, want, "%s -> %s", change[0], change[1])
+	}
+}
+
+func TestSettingCheck(t *testing.T) {
+	low, high := 1.0, 5.0
+	many := make([]any, maxEntities+1)
+	for i := range many {
+		many[i] = "sensor.a"
+	}
+	place := func(lat, lon any) any { return map[string]any{"lat": lat, "lon": lon} }
+	for _, one := range []struct {
+		setting   Setting
+		good, bad []any
+	}{
+		{Setting{Type: TypeText}, []any{"x", "", nil}, []any{1.0, strings.Repeat("a", maxText+1)}},
+		{Setting{Type: TypeText, Required: true}, []any{"x"}, []any{"", nil}},
+		{Setting{Type: TypeNumber, Min: &low, Max: &high}, []any{1.0, 5}, []any{0.0, 6.0, "2"}},
+		{Setting{Type: TypeSwitch}, []any{true, false}, []any{"yes"}},
+		{Setting{Type: TypeChoice, Options: []string{"a", "b"}}, []any{"b"}, []any{"c", 1.0}},
+		{Setting{Type: TypePlace}, []any{place(25.0, 121.5)}, []any{"Taipei", place(91.0, 0.0), place("1", 2.0), place(1.0, nil)}},
+		{Setting{Type: TypeCalendar}, []any{map[string]any{"id": "x", "connection_id": 2.0}, map[string]any{}},
+			[]any{"x", map[string]any{"id": 1.0}, map[string]any{"connection_id": "2"}}},
+		{Setting{Type: TypeEntity, Domain: oneOrMore{"sensor"}}, []any{"sensor.a"}, []any{"light.a", "sensor", "sensor.a/..", []any{"sensor.a"}}},
+		{Setting{Type: TypeEntity, Multiple: true, Required: true}, []any{[]any{"sensor.a", "light.b"}},
+			[]any{"sensor.a", []any{}, []any{"x"}, many}},
+	} {
+		for _, value := range one.good {
+			assert.NoError(t, one.setting.Check(value), "%s: %v", one.setting.Type, value)
+		}
+		for _, value := range one.bad {
+			assert.Error(t, one.setting.Check(value), "%s: %v", one.setting.Type, value)
+		}
+	}
 }

@@ -1,0 +1,56 @@
+<style>
+  .item {
+    display: flex;
+    flex-wrap: wrap; /* When it is due below it where it is tight */
+    align-items: center;
+    gap: 0 0.4em;
+    font-size: var(--body-size);
+    line-height: 1.4;
+  }
+  .what {
+    flex: 1 1 3em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .due {
+    font-size: var(--secondary-size);
+    white-space: nowrap;
+  }
+  .nothing {
+    font-size: var(--body-size);
+    padding-top: 0.3em;
+  }
+</style>
+<div id="list"></div>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const { name, items, stale, error } = widget.data.list;
+  const card = widget.size.name === 'card';
+  const list = document.getElementById('list');
+  if (card || items?.length) {
+    list.append(
+      make(
+        'h2',
+        '',
+        (widget.settings.title || name || '\u00a0') + (stale ? ` (${stale})` : '')
+      )
+    );
+  }
+  for (const { title, due } of items || []) {
+    const item = make('div', 'item', make('span', 'icon', 'check_box_outline_blank'));
+    item.dataset.drop = '';
+    item.append(make('span', 'what', title));
+    if (due) item.append(make('span', 'due', due));
+    list.append(item);
+  }
+  if (card && !items?.length) {
+    list.append(make('div', 'nothing', error ? '–' : 'Nothing to do'));
+  }
+</script>

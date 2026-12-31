@@ -27,6 +27,17 @@
   .details {
     font-size: var(--secondary-size);
   }
+  .card .block {
+    height: 100%;
+    justify-content: center;
+  }
+  .card .icon {
+    font-size: min(calc(var(--icon-size) * 1.4), 60cqh, 30cqw);
+  }
+  .card .temperature {
+    font-size: min(var(--value-size), 40cqh, 18cqw);
+    line-height: 1.1;
+  }
 </style>
 <script>
   const now = widget.data.now;
@@ -59,7 +70,7 @@
               make(
                 'div',
                 'details',
-                name === 'panel'
+                name !== 'strip'
                   ? `${now.description} · ${now.humidity}%`
                   : `${now.humidity}% humidity`
               )

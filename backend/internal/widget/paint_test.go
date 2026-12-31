@@ -303,16 +303,16 @@ func TestManyStuckWidgetsShareOneLimit(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	p.limit = func(*Widget) time.Duration { return 40 * time.Second } // So that only the shared one helps
-	items := make([]Item, maxItems)
+	items := make([]Item, MaxItems)
 	for i := range items {
 		items[i] = Item{Zone: ZoneStart, Widget: custom(`Hi<script>while (true) {}</script>`)}
 	}
-	items[maxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
+	items[MaxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
 	started := time.Now()
 	res := paint(t, p, scene(LayoutOverlay, 800, 480, items...))
 	assert.Less(t, time.Since(started), 35*time.Second)
 	assert.Error(t, res.Items[0].Err)
-	assert.Equal(t, "Thu, Dec 31", res.Items[maxItems-1].Text, "ours is still drawn")
+	assert.Equal(t, "Thu, Dec 31", res.Items[MaxItems-1].Text, "ours is still drawn")
 }
 
 // Whatever a widget says about its size, the picture and the others come out.
@@ -348,7 +348,7 @@ func TestWidgetsThatStallWhileTheyArePlaced(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	p.limit = func(*Widget) time.Duration { return 40 * time.Second }
-	items := make([]Item, maxItems)
+	items := make([]Item, MaxItems)
 	for i := range items {
 		w := custom(`Hi<script>let calls = 0;
 			const real = Element.prototype.getBoundingClientRect;
@@ -359,11 +359,11 @@ func TestWidgetsThatStallWhileTheyArePlaced(t *testing.T) {
 		w.Fills = true // One after another
 		items[i] = Item{Zone: ZoneStart, Widget: w}
 	}
-	items[maxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
+	items[MaxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
 	started := time.Now()
 	res := paint(t, p, scene(LayoutOverlay, 800, 480, items...))
 	assert.Less(t, time.Since(started), 35*time.Second)
-	assert.Equal(t, "Thu, Dec 31", res.Items[maxItems-1].Text)
+	assert.Equal(t, "Thu, Dec 31", res.Items[MaxItems-1].Text)
 }
 
 func TestWidgetStaysInItsSpace(t *testing.T) {
@@ -492,7 +492,7 @@ func TestTextWiderThanItsSpaceIsCut(t *testing.T) {
 func TestPaintManyAtOnce(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	items := make([]Item, maxItems)
+	items := make([]Item, MaxItems)
 	for i := range items {
 		w := custom(fmt.Sprintf("w%d", i))
 		w.ID = "core/test" // Ours have time on a busy machine
@@ -508,10 +508,94 @@ func TestPaintManyAtOnce(t *testing.T) {
 				texts <- err.Error()
 				return
 			}
-			texts <- res.Items[maxItems-1].Text
+			texts <- res.Items[MaxItems-1].Text
 		}()
 	}
 	for range 5 {
 		assert.Equal(t, "w11", <-texts)
 	}
+}
+
+func dark(img image.Image, x, y int) bool {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return max(r, g, b)>>8 < 100
+}
+
+func TestDashboard(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	fills := custom(`<style>#all { height: 100%; background: #00f; color: #fff }</style><div id="all">A</div>`)
+	card := func(size string) Item { return Item{Zone: ZoneCards, Widget: fills, Card: size} }
+	for _, size := range [][2]int{{800, 480}, {480, 800}, {400, 300}, {1600, 1200}} {
+		w, h := size[0], size[1]
+		s := scene(LayoutDashboard, w, h, Item{Zone: ZoneStart, Widget: Find(Date)}, card(CardWide), card(""), card(""))
+		s.Photo = nil
+		res := paint(t, p, s)
+		for _, item := range res.Items {
+			assert.NoError(t, item.Err)
+			assert.False(t, item.Cut, size)
+		}
+		assert.False(t, dark(res.Image, w-3, 3), "white paper")
+		// The first card has a row for itself, the others share the second
+		for y, row := range map[int]string{h * 2 / 5: "first", h * 4 / 5: "second"} {
+			assert.True(t, isBlue(res.Image, w/4, y) && isBlue(res.Image, w*3/4, y), "%v: %s row", size, row)
+			assert.Equal(t, row == "first", isBlue(res.Image, w/2, y), "%v: %s row", size, row)
+		}
+	}
+
+	// A tall one next to two, and an empty one leaves its place to the next
+	s := scene(LayoutDashboard, 800, 480, card(CardTall), Item{Zone: ZoneCards, Widget: custom(`<div></div>`)}, card(""), card(""))
+	res := paint(t, p, s)
+	assert.True(t, res.Items[1].Empty)
+	assert.True(t, isBlue(res.Image, 200, 240))
+	assert.True(t, isBlue(res.Image, 600, 120) && isBlue(res.Image, 600, 360))
+	assert.False(t, isBlue(res.Image, 600, 240))
+
+	paint(t, p, scene(LayoutDashboard, 800, 480)) // Nothing on it yet
+}
+
+func TestCardDropsWhatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	items := []map[string]any{}
+	for i := range 40 {
+		items = append(items, map[string]any{"title": fmt.Sprintf("Thing %d.", i), "due": ""})
+	}
+	list := Item{Zone: ZoneCards, Widget: Find(HATodo), Settings: map[string]any{"entity": "todo.a"}}
+	s := scene(LayoutDashboard, 800, 480, list, list, list)
+	s.Sources[FromTodo] = always(map[string]any{"name": "Shop", "items": items})
+	for _, item := range paint(t, p, s).Items {
+		assert.False(t, item.Cut)
+		assert.Contains(t, item.Text, "Thing 3.")
+		assert.NotContains(t, item.Text, "Thing 39.")
+	}
+}
+
+// What Home Assistant's widgets say when it gives nothing, or something old.
+func TestHomeWidgetsWithoutData(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	var cards, lines []Item
+	for _, id := range []string{HAValue, HAValues, HAChart, HACalendar, HATodo, HACamera} {
+		settings := map[string]any{"entity": "sensor.a", "title": "Mine"}
+		cards = append(cards, Item{Zone: ZoneCards, Widget: Find(id), Settings: settings})
+		if id == HAValues {
+			untitled := map[string]any{"entities": []any{"sensor.a"}}
+			cards = append(cards, Item{Zone: ZoneCards, Widget: Find(id), Settings: untitled})
+		}
+		if id != HACamera {
+			lines = append(lines, Item{Zone: ZoneBody, Widget: Find(id), Settings: settings})
+		}
+	}
+	for i, item := range paint(t, p, scene(LayoutDashboard, 1200, 1600, cards...)).Items {
+		assert.NoError(t, item.Err)
+		assert.False(t, item.Empty, "%s keeps its place", cards[i].Widget.ID)
+		assert.Empty(t, item.Problems)
+	}
+	for i, item := range paint(t, p, scene(LayoutPanel, 800, 480, lines...)).Items {
+		assert.True(t, item.Empty, "%s leaves the room to the photo", lines[i].Widget.ID)
+	}
+	s := scene(LayoutDashboard, 800, 480, cards[0])
+	s.Sources[FromState] = always(map[string]any{"name": "Hall", "text": "21", "unit": "°C", "stale": "09:12"})
+	assert.Contains(t, paint(t, p, s).Items[0].Text, "Mine (09:12)")
 }

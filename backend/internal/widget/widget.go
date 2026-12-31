@@ -16,8 +16,8 @@ const maxFileSize = 512 << 10
 // Widget is a widget ready to draw.
 type Widget struct {
 	Manifest
-	HTML   string
-	Sample Sample
+	HTML   string `json:"-"`
+	Sample Sample `json:"-"`
 }
 
 // Sample is a sample.json: made-up settings and data, for previews and checks.
@@ -88,11 +88,23 @@ const (
 	PhotoDate = "core/photo-date"
 	Weather   = "core/weather"
 	Calendar  = "core/calendar"
+	// These show Home Assistant
+	HAValue    = "core/ha-value"
+	HAValues   = "core/ha-values"
+	HAChart    = "core/ha-chart"
+	HACalendar = "core/ha-calendar"
+	HATodo     = "core/ha-todo"
+	HACamera   = "core/ha-camera"
 )
+
+// coreIDs are in the order they are offered.
+var coreIDs = []string{
+	Date, PhotoDate, Weather, Calendar, HAValue, HAValues, HAChart, HACalendar, HATodo, HACamera,
+}
 
 var core = sync.OnceValue(func() map[string]*Widget {
 	widgets := map[string]*Widget{}
-	for _, id := range []string{Date, PhotoDate, Weather, Calendar} {
+	for _, id := range coreIDs {
 		folder, err := fs.Sub(coreFiles, id)
 		if err != nil {
 			panic(err)
@@ -108,3 +120,12 @@ var core = sync.OnceValue(func() map[string]*Widget {
 
 // Find is the widget of that id, or nil.
 func Find(id string) *Widget { return core()[id] }
+
+// All are the widgets there are, in the order to offer them.
+func All() []*Widget {
+	out := make([]*Widget, 0, len(coreIDs))
+	for _, id := range coreIDs {
+		out = append(out, Find(id))
+	}
+	return out
+}

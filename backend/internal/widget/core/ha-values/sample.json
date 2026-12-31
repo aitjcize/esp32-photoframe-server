@@ -1,0 +1,43 @@
+{
+  "settings": {
+    "title": "At home"
+  },
+  "data": {
+    "now": {
+      "items": [
+        {
+          "name": "Living room",
+          "text": "21.4",
+          "state": "21.4",
+          "number": 21.4,
+          "unit": "°C",
+          "icon": "device_thermostat"
+        },
+        {
+          "name": "Humidity",
+          "text": "48",
+          "state": "48",
+          "number": 48,
+          "unit": "%",
+          "icon": "humidity_mid"
+        },
+        {
+          "name": "Front door",
+          "text": "Closed",
+          "state": "off",
+          "number": null,
+          "unit": "",
+          "icon": "door_front"
+        },
+        {
+          "name": "Solar power",
+          "text": "1240",
+          "state": "1240",
+          "number": 1240,
+          "unit": "W",
+          "icon": "bolt"
+        }
+      ]
+    }
+  }
+}

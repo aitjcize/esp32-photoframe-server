@@ -2,8 +2,8 @@ api: 1
 id: core/weather
 name: Weather
 description: Temperature, humidity and sky right now
-version: 1.0.0
-sizes: [strip, overlay, panel]
+version: 1.1.0
+sizes: [strip, overlay, panel, card]
 settings:
   place: { type: place, label: Weather for, required: true }
 data:

@@ -1,0 +1,150 @@
+<style>
+  .whole {
+    display: flex;
+    flex-direction: column;
+  }
+  .card .whole {
+    height: 100%;
+  }
+  .top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5em;
+    font-size: var(--secondary-size);
+  }
+  .top h2 {
+    min-width: 0;
+  }
+  .top b {
+    font-size: var(--body-size);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .middle {
+    flex: 1;
+    min-height: 3em;
+    display: flex;
+    gap: 0.4em;
+    margin: 0.3em 0 0.1em;
+    font-size: var(--secondary-size);
+  }
+  .scale {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: right;
+    line-height: 1;
+  }
+  .plot {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    border-left: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+  }
+  .plot svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+  }
+  .plot path {
+    fill: none;
+    stroke: var(--blue);
+    stroke-width: 3px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .times {
+    display: flex;
+    justify-content: space-between;
+    font-size: var(--secondary-size);
+    line-height: 1.2;
+  }
+</style>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const past = widget.data.past;
+  const points = past.points || [];
+  const values = points.map(([, value]) => value).filter((v) => v !== null);
+  const whole = make('div', 'whole');
+  const unit = past.unit || '';
+  const near = /^[°%]/.test(unit) || !unit;
+  whole.append(
+    make(
+      'div',
+      'top',
+      make(
+        'h2',
+        '',
+        (widget.settings.title || past.name || '\u00a0') +
+          (past.stale ? ` (${past.stale})` : '')
+      ),
+      make('b', '', past.error ? '–' : near ? past.text + unit : `${past.text} ${unit}`)
+    )
+  );
+  const tight = widget.size.small && widget.size.name !== 'card';
+  if (values.length) {
+    let low = Math.min(...values);
+    let high = Math.max(...values);
+    // A straight line is in the middle
+    if (high === low) [low, high] = [low - 1, high + 1];
+    const { from, to } = past;
+    let path = '';
+    let pen = 'M';
+    for (const [at, value] of points) {
+      if (value === null) {
+        pen = 'M';
+        continue;
+      }
+      const x = ((at - from) / (to - from)) * 100;
+      const y = 96 - ((value - low) / (high - low)) * 92;
+      path += `${pen}${x.toFixed(2)} ${y.toFixed(2)}`;
+      pen = 'L';
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    const line = document.createElementNS(svg.namespaceURI, 'path');
+    line.setAttribute('d', path);
+    svg.append(line);
+    const digits = high - low < 1 ? 2 : high - low < 20 ? 1 : 0;
+    const time = (at) => {
+      const long = to - from > 36 * 3600e3;
+      return new Date(at).toLocaleString('en-GB', {
+        timeZone: widget.time.zone === 'Local' ? undefined : widget.time.zone,
+        ...(long
+          ? { weekday: 'short' }
+          : { hour: '2-digit', minute: '2-digit' }),
+      });
+    };
+    whole.append(
+      make(
+        'div',
+        'middle',
+        make(
+          'div',
+          'scale',
+          make('span', '', high.toFixed(digits)),
+          make('span', '', low.toFixed(digits))
+        ),
+        make('div', 'plot', svg)
+      ),
+      make(
+        'div',
+        'times',
+        make('span', '', time(from)),
+        ...(tight ? [] : [make('span', '', time((from + to) / 2))]),
+        make('span', '', time(to))
+      )
+    );
+  }
+  if (values.length || widget.size.name === 'card') {
+    document.currentScript.after(whole);
+  }
+</script>

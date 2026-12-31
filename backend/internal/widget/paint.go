@@ -154,7 +154,7 @@ func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
 // browser to put one there. The scene's only decides where cover crops it.
 func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, error) {
 	if len(scene.Items) == 0 {
-		if err := scene.check(); err != nil {
+		if err := scene.Check(); err != nil {
 			return "", err
 		}
 		return scene.html(false)
@@ -174,7 +174,10 @@ func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, error) 
 }
 
 func (s *Scene) html(withPhoto bool) (string, error) {
-	photo := ""
+	photo, position := "", ""
+	if HasPhoto(s.Layout) {
+		position = s.photoPosition()
+	}
 	if withPhoto && s.Photo != nil {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, s.Photo, &jpeg.Options{Quality: 90}); err != nil {
@@ -189,9 +192,10 @@ func (s *Scene) html(withPhoto bool) (string, error) {
 	var out strings.Builder
 	err := layoutTemplate.Execute(&out, map[string]any{
 		"CSS": layoutCSS, "Layout": s.Layout, "Width": s.Width, "Height": s.Height, "Portrait": s.portrait(),
-		"Fit": s.DisplayMode == "fit", "Bars": s.Bars, "PhotoPosition": s.photoPosition(), "Photo": photo,
+		"Fit": s.DisplayMode == "fit", "Bars": s.Bars, "PhotoPosition": position, "Photo": photo,
 		"Sizes": s.textSizes(), "Any": len(s.Items) > 0,
-		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody],
+		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody], "Cards": zones[ZoneCards],
+		"Card": func(i int) string { return s.Items[i].Card },
 	})
 	return out.String(), err
 }
@@ -201,7 +205,8 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 	settings := item.values()
 	for _, setting := range item.Widget.Settings {
 		// For the data only. A calendar's id is an email address.
-		if setting.Type == TypePlace || setting.Type == TypeCalendar {
+		switch setting.Type {
+		case TypePlace, TypeCalendar, TypeEntity:
 			delete(settings, setting.Key)
 		}
 	}
@@ -210,7 +215,7 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 		"settings": settings,
 		"data":     data,
 		"size": map[string]any{
-			"name": layoutSizes[s.Layout], "small": s.small(), "portrait": s.portrait(),
+			"name": SizeOf(s.Layout, item.Zone), "small": s.small(), "portrait": s.portrait(),
 			"width": s.Width, "height": s.Height,
 		},
 		"time": map[string]string{"now": s.Now.Format(time.RFC3339), "zone": s.Now.Location().String()},
@@ -227,8 +232,8 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 	}
 	var out strings.Builder
 	err = widgetTemplate.Execute(&out, map[string]any{
-		"CSS": baseCSS, "Font": font, "Ink": ink, "Sizes": s.textSizes(),
-		"Given": string(given), "HTML": item.Widget.HTML,
+		"CSS": baseCSS, "Font": font, "Ink": ink, "Sizes": s.variables(),
+		"Card": item.Zone == ZoneCards, "Given": string(given), "HTML": item.Widget.HTML,
 	})
 	return out.String(), err
 }
@@ -268,6 +273,7 @@ type place struct{ X, Y, Width, Height, Right, Bottom float64 }
 type drawing struct {
 	Drawn
 	widget *Widget
+	card   bool // As large as its card, whatever it shows
 	page   *rod.Page
 	limit  time.Duration
 	span   span
@@ -335,7 +341,7 @@ func each(drawings []*drawing, do func(i int, d *drawing) error) {
 
 // compose returns the page with everything in its place. Call done after.
 func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.Page, []Drawn, func(), error) {
-	if err := s.check(); err != nil {
+	if err := s.Check(); err != nil {
 		return nil, nil, nil, err
 	}
 	dataCtx, cancel := context.WithTimeout(ctx, dataLimit)
@@ -354,7 +360,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.P
 	}
 	drawings := make([]*drawing, len(s.Items))
 	for i, item := range s.Items {
-		drawings[i] = &drawing{widget: item.Widget, limit: p.limit(item.Widget), free: func() {}}
+		drawings[i] = &drawing{widget: item.Widget, card: item.Zone == ZoneCards, limit: p.limit(item.Widget), free: func() {}}
 	}
 	// At the same time: one that is stuck takes a while
 	freeAll := sync.OnceFunc(func() {
@@ -463,24 +469,25 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 			err := d.call("fit", &got, places[fmt.Sprint(i)].Width, room)
 			heights[i] = between(0, got.Height, float64(s.Height))
 			d.Dropped += got.Dropped
-			again[i] = got.Dropped > 0 || err != nil
+			// Dropping something in a card changes nothing around it
+			again[i] = got.Dropped > 0 && !d.card || err != nil
 			return err
 		}
 		each(drawings, func(i int, d *drawing) error {
-			if d.widget.Fills {
+			if d.widget.Fills || d.card {
 				return nil
 			}
 			return fit(i, d, float64(s.Height))
 		})
 		for i, d := range drawings {
-			if d.Err == nil && !d.Empty && !d.widget.Fills {
+			if d.Err == nil && !d.Empty && !d.widget.Fills && !d.card {
 				if err := onHost("height", nil, i, heights[i]); err != nil {
 					return err
 				}
 			}
 		}
 		for i, d := range drawings {
-			if d.Err != nil || d.Empty || !d.widget.Fills {
+			if d.Err != nil || d.Empty || !d.widget.Fills || d.card {
 				continue
 			}
 			var room float64
@@ -495,6 +502,19 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 				return err
 			}
 		}
+		// The cards share what the heading leaves, each the same
+		cards := map[string]place{}
+		if s.Layout == LayoutDashboard {
+			if err := onHost("places", &cards); err != nil {
+				return err
+			}
+		}
+		each(drawings, func(i int, d *drawing) error {
+			if !d.card {
+				return nil
+			}
+			return fit(i, d, cards[fmt.Sprint(i)].Height)
+		})
 		changed := false
 		for i := range again {
 			changed = changed || again[i]

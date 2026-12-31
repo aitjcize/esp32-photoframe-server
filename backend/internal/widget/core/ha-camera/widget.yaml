@@ -1,0 +1,10 @@
+api: 1
+id: core/ha-camera
+name: Camera
+description: A picture from a camera of Home Assistant, taken when the frame updates
+version: 1.0.0
+sizes: [card]
+settings:
+  entity: { type: ha_entity, label: Camera, domain: [camera, image], required: true }
+data:
+  picture: { from: home_assistant.camera, entity: $entity }

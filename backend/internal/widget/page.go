@@ -14,6 +14,8 @@ const (
 	LayoutStrip   = "photo_info"    // a photo and an info strip
 	LayoutOverlay = "photo_overlay" // widgets over the bottom of a photo
 	LayoutPanel   = "side_panel"    // a photo and a side panel
+	// LayoutDashboard is a heading and cards in two columns, without a photo
+	LayoutDashboard = "dashboard"
 )
 
 // The zones widgets go in, in every layout.
@@ -21,6 +23,14 @@ const (
 	ZoneStart = "start" // the heading: left, or on top
 	ZoneEnd   = "end"   // the heading's right; not in a side panel
 	ZoneBody  = "body"  // below the heading; not in an overlay
+	ZoneCards = "cards" // on a dashboard only
+)
+
+// The spaces a card can take: one by default, or two or four of them.
+const (
+	CardWide  = "wide"
+	CardTall  = "tall"
+	CardLarge = "large"
 )
 
 // layoutZones are a layout's zones, in the order they are laid out.
@@ -28,16 +38,52 @@ var layoutZones = map[string][]string{
 	LayoutStrip:   {ZoneStart, ZoneEnd, ZoneBody},
 	LayoutOverlay: {ZoneStart, ZoneEnd},
 	LayoutPanel:   {ZoneStart, ZoneBody},
+
+	LayoutDashboard: {ZoneStart, ZoneEnd, ZoneCards},
 }
 
-var layoutSizes = map[string]string{
-	LayoutStrip: SizeStrip, LayoutOverlay: SizeOverlay, LayoutPanel: SizePanel,
+// SizeOf is the shape of the space in a zone.
+func SizeOf(layout, zone string) string {
+	switch {
+	case layout == LayoutOverlay:
+		return SizeOverlay
+	case layout == LayoutPanel:
+		return SizePanel
+	case zone == ZoneCards:
+		return SizeCard
+	default:
+		return SizeStrip
+	}
 }
 
-// maxItems bounds the browser pages a picture takes.
-const maxItems = 12
+// Layout is a layout and what its zones take.
+type Layout struct {
+	ID    string            `json:"id"`
+	Photo bool              `json:"photo"`
+	Zones []string          `json:"zones"`
+	Sizes map[string]string `json:"sizes"` // by zone
+}
 
-// Page is what a frame shows next to its photo.
+// Layouts are all layouts, in the order to offer them.
+func Layouts() []Layout {
+	var out []Layout
+	for _, id := range []string{LayoutDashboard, LayoutPanel, LayoutStrip, LayoutOverlay} {
+		one := Layout{ID: id, Photo: HasPhoto(id), Zones: layoutZones[id], Sizes: map[string]string{}}
+		for _, zone := range one.Zones {
+			one.Sizes[zone] = SizeOf(id, zone)
+		}
+		out = append(out, one)
+	}
+	return out
+}
+
+// MaxItems bounds the browser pages a picture takes.
+const MaxItems = 12
+
+// HasPhoto reports whether a layout shows a photo.
+func HasPhoto(layout string) bool { return layout != LayoutDashboard }
+
+// Page is what a frame shows next to its photo, or in place of one.
 type Page struct {
 	Layout string
 	Items  []Item // in a zone, in this order
@@ -46,6 +92,7 @@ type Page struct {
 // Item is a widget on a page.
 type Item struct {
 	Zone     string
+	Card     string // The space it takes in ZoneCards, "" for one
 	Widget   *Widget
 	Settings map[string]any
 	// Sample: with its own made-up data in place of the scene's
@@ -58,6 +105,7 @@ type Item struct {
 type Scene struct {
 	Page
 	Width, Height int
+	Inks          Inks
 	Photo         image.Image
 	DisplayMode   string // "cover" (the default) or "fit"
 	// Bars is the color around a photo shown whole, in place of its blurred copy
@@ -68,7 +116,8 @@ type Scene struct {
 	// local wall-clock time, shown without conversion.
 	Taken      *time.Time
 	TakenLocal bool
-	// Sources fetch the data from outside: "weather" and "calendar"
+	// Sources fetch the data from outside: "weather", "calendar" and those of
+	// Home Assistant
 	Sources map[string]Source
 }
 
@@ -77,13 +126,48 @@ func (s *Scene) portrait() bool { return s.Height > s.Width }
 // small: a panel with room for little text
 func (s *Scene) small() bool { return s.Width*s.Height < 500000 }
 
-func (p *Page) check() error {
+// Inks are the colors a panel has besides black and white.
+type Inks int
+
+const (
+	InksSix  Inks = iota // red, yellow, blue and green
+	InksFour             // red and yellow
+	InksGray             // shades of gray, at least by dithering
+	InksAny              // the frame finds the nearest to any color itself
+)
+
+// colors are the CSS variables for a panel's inks. A color it doesn't have is
+// one that can still be told from the paper.
+func (i Inks) colors() [][2]string {
+	red, yellow, blue, green := "#f00", "#ff0", "#00f", "#0f0"
+	switch i {
+	case InksFour:
+		blue, green = "#000", "#000"
+	case InksGray:
+		red, yellow, blue, green = "#000", "#aaa", "#000", "#000"
+	}
+	return [][2]string{{"red", red}, {"yellow", yellow}, {"blue", blue}, {"green", green}}
+}
+
+// variables are the CSS variables a widget can use.
+func (s *Scene) variables() [][2]string {
+	// The converter does the same to a page with a photo as a whole, and so
+	// does a frame that finds the colors itself
+	brightness := "1"
+	if !HasPhoto(s.Layout) && s.Inks != InksAny {
+		brightness = "0.78"
+	}
+	return append(append(s.textSizes(), s.Inks.colors()...), [2]string{"photo-brightness", brightness})
+}
+
+// Check tells what is wrong with the page.
+func (p *Page) Check() error {
 	zones, ok := layoutZones[p.Layout]
 	if !ok {
 		return fmt.Errorf("unknown layout %q", p.Layout)
 	}
-	if len(p.Items) > maxItems {
-		return fmt.Errorf("more than %d widgets on a page", maxItems)
+	if len(p.Items) > MaxItems {
+		return fmt.Errorf("more than %d widgets on a page", MaxItems)
 	}
 	for _, item := range p.Items {
 		if item.Widget == nil {
@@ -95,6 +179,15 @@ func (p *Page) check() error {
 		}
 		if !found {
 			return fmt.Errorf("layout %s has no zone %q", p.Layout, item.Zone)
+		}
+		switch item.Card {
+		case "":
+		case CardWide, CardTall, CardLarge:
+			if item.Zone != ZoneCards {
+				return fmt.Errorf("only a card can be %s", item.Card)
+			}
+		default:
+			return fmt.Errorf("unknown card size %q", item.Card)
 		}
 	}
 	return nil
@@ -115,6 +208,8 @@ func (s *Scene) textSizes() [][2]string {
 		{name: "small-icon-size", over: 8.3, small: 6.0, large: 5.5},
 		{name: "padding", over: 3.6, small: 2.4, large: 3.1},
 		{name: "gap", over: 2.6, small: 1.6, large: 2.1},
+		// The one number a widget is about
+		{name: "value-size", over: 9, small: 7.5, large: 8.4},
 	}
 	out := make([][2]string, 0, len(sizes))
 	for _, size := range sizes {

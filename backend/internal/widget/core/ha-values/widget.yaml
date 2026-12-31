@@ -1,0 +1,12 @@
+api: 1
+id: core/ha-values
+name: List of values
+description: Several values from Home Assistant, one below the other
+version: 1.0.0
+sizes: [strip, panel, card]
+fills: true
+settings:
+  entities: { type: ha_entity, label: Entities, multiple: true, required: true }
+  title: { type: text, label: Title }
+data:
+  now: { from: home_assistant.states, entities: $entities }
