@@ -84,3 +84,29 @@ func TestInitFailsForUnwritablePath(t *testing.T) {
 	}
 	assert.Error(t, err)
 }
+
+// Going back keeps what the older server knows: its bindings, not those that
+// only have a page.
+func TestPagesMigrationBackAndForth(t *testing.T) {
+	db, m := migratedTo(t, 56)
+	require.NoError(t, db.Exec(`INSERT INTO devices(id,name,host) VALUES(1,'Frame','frame.local')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO device_schedule_bindings(device_id,schedule_id,source) VALUES(1,'0a1b2c3d','fractal')`).Error)
+	require.NoError(t, m.Migrate(57))
+	require.NoError(t, db.Exec(`INSERT INTO frame_pages(device_id,name,layout) VALUES(1,'Day','dashboard')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO device_schedule_bindings(device_id,schedule_id,source,page_id) VALUES(1,'11111111','',1)`).Error)
+	var unset int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM devices WHERE page_id IS NULL`).Scan(&unset).Error)
+	assert.Equal(t, 1, unset, "frames show what they did")
+	require.NoError(t, m.Migrate(56))
+	var left []string
+	require.NoError(t, db.Raw(`SELECT schedule_id FROM device_schedule_bindings`).Scan(&left).Error)
+	assert.Equal(t, []string{"0a1b2c3d"}, left)
+	require.False(t, db.Migrator().HasTable("frame_pages"))
+
+	require.NoError(t, m.Migrate(57))
+	require.NoError(t, db.Exec(`INSERT INTO frame_pages(device_id,name,layout) VALUES(1,'Day','dashboard')`).Error)
+	require.NoError(t, db.Exec(`DELETE FROM devices WHERE id = 1`).Error)
+	var pages int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM frame_pages`).Scan(&pages).Error)
+	assert.Zero(t, pages, "removed with their frame")
+}

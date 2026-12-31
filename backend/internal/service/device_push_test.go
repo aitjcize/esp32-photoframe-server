@@ -76,7 +76,7 @@ func pushService(t *testing.T, painter *widget.Painter) (*DeviceService, *gorm.D
 	db := setupGoogleDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Setting{}))
 	return NewDeviceService(DeviceServiceDeps{
-		DB: db, Processor: NewProcessorService(), Pages: NewPagePainter(painter, weather.NewClient(), nil),
+		DB: db, Processor: NewProcessorService(), Pages: NewPagePainter(painter, weather.NewClient(), nil, nil),
 	}), db
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/faces"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
@@ -37,6 +38,12 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		MaxCalendarEvents int    `json:"max_calendar_events"`
 		// Base64, for cover to keep its faces in view
 		Photo []byte `json:"photo"`
+		// A page of widgets in place of the settings, with the data there is now
+		Page *struct {
+			Layout string           `json:"layout"`
+			Items  []model.PageItem `json:"items"`
+		} `json:"page"`
+		DisplayType string `json:"display_type"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -56,10 +63,18 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		ShowDate: req.ShowDate, ShowPhotoDate: req.ShowPhotoDate,
 		ShowWeather: req.ShowWeather, ShowCalendar: req.ShowCalendar,
 	}
+	page := service.ClassicPage(device)
+	if req.Page != nil {
+		checked, err := service.CheckedPage(req.Page.Layout, req.Page.Items, true)
+		if err != nil {
+			return respondPageError(c, err)
+		}
+		page = service.WidgetPage(checked)
+	}
 	bars := ""
-	if !service.HasOverlay(device) {
+	if len(page.Items) == 0 && widget.HasPhoto(page.Layout) {
 		// Nothing to show: the converter makes the picture from the photo alone
-		device.Layout = model.LayoutPhotoOverlay
+		page.Layout = widget.LayoutOverlay
 		bars = "white"
 		if req.BackgroundColor == "black" {
 			bars = "black"
@@ -71,10 +86,18 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	now := time.Now()
 	taken := now.AddDate(-1, -2, -3)
-	html, err := h.pages.Preview(c.Request().Context(), device, service.PagePicture{
+	pic := service.PagePicture{
 		Photo: photo, Taken: service.PhotoTaken{At: &taken, Local: true},
 		DisplayMode: req.DisplayMode, Width: w, Height: hgt,
-	}, bars, weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
+		Colors: service.ColorModelFor(&model.Device{DisplayType: req.DisplayType}),
+	}
+	var html string
+	if req.Page != nil {
+		html, err = h.pages.PreviewPage(c.Request().Context(), page, pic, bars)
+	} else {
+		html, err = h.pages.Preview(c.Request().Context(), page, pic, bars,
+			weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
+	}
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}

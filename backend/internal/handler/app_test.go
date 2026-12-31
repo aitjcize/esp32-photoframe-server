@@ -86,7 +86,7 @@ func newTestApp(t *testing.T) *testApp {
 	conns.Start()
 	painter := widget.NewPainter()
 	t.Cleanup(painter.Close)
-	pages := service.NewPagePainter(painter, weatherClient, conns)
+	pages := service.NewPagePainter(painter, weatherClient, conns, settings.HomeAssistantClient)
 	generative := service.NewGenerativeService(database)
 
 	sources := imagesource.NewRegistry()
@@ -129,6 +129,7 @@ func newTestApp(t *testing.T) *testApp {
 		Gallery:     NewGalleryHandler(database, conns, dataDir),
 		Images:      images,
 		AI:          NewAIHandler(ai),
+		Pages:       NewPagesHandler(database, settings.HomeAssistantClient),
 	})
 
 	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images, devices: deviceHandler, waker: waker,

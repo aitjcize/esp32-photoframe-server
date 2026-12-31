@@ -22,6 +22,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -68,9 +69,14 @@ func plural(n int, noun string) string {
 func FramesUsingConnection(db *gorm.DB, conn model.Connection) ([]model.Device, error) {
 	// What draws from it: the connection itself, or one of its albums
 	albums := db.Model(&model.Album{}).Select("id").Where("connection_id = ?", conn.ID)
+	calendars, err := pagesWithCalendar(db, conn.ID)
+	if err != nil {
+		return nil, err
+	}
 	refs := retainedRefs{
 		binding: func(b model.DeviceScheduleBinding) bool {
-			return b.ImageConnectionID != nil && *b.ImageConnectionID == conn.ID
+			return b.ImageConnectionID != nil && *b.ImageConnectionID == conn.ID ||
+				b.PageID != nil && slices.Contains(calendars, *b.PageID)
 		},
 		device: func(d model.Device) bool {
 			return d.ImageConnectionID != nil && *d.ImageConnectionID == conn.ID
@@ -82,13 +88,19 @@ func FramesUsingConnection(db *gorm.DB, conn model.Connection) ([]model.Device, 
 }
 
 func framesOnConnection(db *gorm.DB, conn model.Connection) ([]model.Device, error) {
+	calendars, err := pagesWithCalendar(db, conn.ID)
+	if err != nil {
+		return nil, err
+	}
 	var devices []model.Device
-	err := db.Model(&model.Device{}).
+	err = db.Model(&model.Device{}).
 		Where("image_connection_id = ? OR (calendar_connection_id = ? AND show_calendar = ?)", conn.ID, conn.ID, true).
 		Or("source = ? AND image_connection_id IS NULL AND id IN (?)", conn.Source,
 			db.Model(&model.DeviceAlbumMapping{}).Select("device_album_mappings.device_id").
 				Joins("JOIN albums ON albums.id = device_album_mappings.album_id").
 				Where("albums.connection_id = ?", conn.ID)).
+		Or("page_id IN ?", calendars).
+		Or("id IN (?)", db.Model(&model.DeviceScheduleBinding{}).Select("device_id").Where("page_id IN ?", calendars)).
 		// The same for the frame's schedules with a source of their own
 		Or("id IN (?)", db.Model(&model.DeviceScheduleBinding{}).Select("device_id").
 			Where("image_connection_id = ?", conn.ID)).
@@ -223,7 +235,8 @@ func releaseRetained(db *gorm.DB, refs retainedRefs, albums *gorm.DB) error {
 		var retained []string
 		for _, b := range bindings[d.ID] {
 			if s, has := desired[b.ScheduleID]; has && boundURL(b, s) {
-				active[b.ScheduleID] = true
+				// With only a page it draws from the frame's source
+				active[b.ScheduleID] = b.Source != ""
 			} else if scheduleRefs[key{d.ID, b.ScheduleID}] || (refs.binding != nil && refs.binding(b)) {
 				retained = append(retained, b.ScheduleID)
 			}

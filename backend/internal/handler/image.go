@@ -24,6 +24,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/labstack/echo/v4"
@@ -178,7 +179,12 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		service.ApplyScheduleBinding(h.db, &device, c.Request().Header.Get("X-Rotation-Schedule"))
 		source = device.Source
 	}
-	if source == "" {
+	page := widget.Page{Layout: widget.LayoutOverlay}
+	if deviceFound {
+		page = service.PageOf(h.db, &device)
+	}
+	withPhoto := widget.HasPhoto(page.Layout)
+	if source == "" && withPhoto {
 		if deviceFound {
 			h.pushWithoutImage(c, device)
 		}
@@ -291,103 +297,108 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	var img image.Image
 	var err error
-
-	// 1.5. Get Device History for Exclusion
-	var excludeIDs []uint
-	if deviceFound {
-		// History retention: ensure we don't repeat recent 50 images
-		// Get last 50 served images for this device
-		var history []model.DeviceHistory
-		if err := h.db.Where("device_id = ?", device.ID).
-			Order("served_at desc").
-			Limit(50).
-			Find(&history).Error; err == nil {
-			for _, h := range history {
-				excludeIDs = append(excludeIDs, h.ImageID)
+	var smallPhoto []byte
+	var servedImageIDs []uint
+	var taken service.PhotoTaken
+	if withPhoto {
+		// 1.5. Get Device History for Exclusion
+		var excludeIDs []uint
+		if deviceFound {
+			// History retention: ensure we don't repeat recent 50 images
+			// Get last 50 served images for this device
+			var history []model.DeviceHistory
+			if err := h.db.Where("device_id = ?", device.ID).
+				Order("served_at desc").
+				Limit(50).
+				Find(&history).Error; err == nil {
+				for _, h := range history {
+					excludeIDs = append(excludeIDs, h.ImageID)
+				}
 			}
 		}
-	}
 
-	// All image sources — synthetic (AI, fractal, DLA) and library-backed
-	// (gallery, immich, synology, google_photos, url_proxy) — flow through
-	// the unified imagesource.Registry.
-	if !h.sources.Has(source) {
-		if deviceFound {
-			h.pushWithoutImage(c, device)
-		}
-		return respondError(c, http.StatusNotFound, "invalid source")
-	}
-	var devicePtr *model.Device
-	if deviceFound {
-		devicePtr = &device
-	}
-	sourceResp, err := h.sources.Fetch(source, &imagesource.Request{
-		Device:       devicePtr,
-		Source:       source,
-		Width:        logicalW,
-		Height:       logicalH,
-		NativeWidth:  nativeW,
-		NativeHeight: nativeH,
-		Orientation:  orientation,
-		ExcludeIDs:   excludeIDs,
-	})
-	if err != nil {
-		// No picture to carry an edit the frame lacks, which may be what
-		// moves it off this pool
-		if deviceFound {
-			h.pushWithoutImage(c, device)
-		}
-		if strings.Contains(err.Error(), "invalid source filter") {
+		// All image sources — synthetic (AI, fractal, DLA) and library-backed
+		// (gallery, immich, synology, google_photos, url_proxy) — flow through
+		// the unified imagesource.Registry.
+		if !h.sources.Has(source) {
+			if deviceFound {
+				h.pushWithoutImage(c, device)
+			}
 			return respondError(c, http.StatusNotFound, "invalid source")
 		}
-		if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "record not found") {
-			return respondError(c, http.StatusNotFound, "no photos found for this device")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to fetch photo: "+err.Error())
-	}
-	img = sourceResp.Image
-	var smallPhoto []byte
-	if deviceFound {
-		smallPhoto = service.SmallPhoto(sourceResp.OnePhoto())
-	}
-	sourceResp.First = nil // Not needed in full any more
-	servedImageIDs := sourceResp.ImageIDs
-	taken := service.PhotoTaken{At: sourceResp.PhotoTakenAt, Local: sourceResp.PhotoDateLocal}
-
-	// If the source asked to bypass post-processing, encode straight to PNG
-	// and ship it. The overlay and the epaper-image-convert pipeline
-	// are skipped — the source already produced a panel-ready image, and
-	// CDR / preprocessing would shift its flat color regions.
-	if sourceResp.SkipPostProcessing {
-		out := img
-		if logicalW != nativeW || logicalH != nativeH {
-			out = rotate90CW(out)
-		}
-		var buf bytes.Buffer
-		if err := png.Encode(&buf, out); err != nil {
-			return respondError(c, http.StatusInternalServerError, "png encode: "+err.Error())
-		}
-		body := buf.Bytes()
+		var devicePtr *model.Device
 		if deviceFound {
-			h.pictures.Keep(device.ID, service.SmallPicture(img), service.LargePicture(img), smallPhoto)
+			devicePtr = &device
+		}
+		var sourceResp *imagesource.Response
+		sourceResp, err = h.sources.Fetch(source, &imagesource.Request{
+			Device:       devicePtr,
+			Source:       source,
+			Width:        logicalW,
+			Height:       logicalH,
+			NativeWidth:  nativeW,
+			NativeHeight: nativeH,
+			Orientation:  orientation,
+			ExcludeIDs:   excludeIDs,
+		})
+		if err != nil {
+			// No picture to carry an edit the frame lacks, which may be what
+			// moves it off this pool
+			if deviceFound {
+				h.pushWithoutImage(c, device)
+			}
+			if strings.Contains(err.Error(), "invalid source filter") {
+				return respondError(c, http.StatusNotFound, "invalid source")
+			}
+			if errors.Is(err, gorm.ErrRecordNotFound) || strings.Contains(err.Error(), "record not found") {
+				return respondError(c, http.StatusNotFound, "no photos found for this device")
+			}
+			return respondError(c, http.StatusInternalServerError, "failed to fetch photo: "+err.Error())
+		}
+		img = sourceResp.Image
+		if deviceFound {
+			smallPhoto = service.SmallPhoto(sourceResp.OnePhoto())
+		}
+		sourceResp.First = nil // Not needed in full any more
+		servedImageIDs = sourceResp.ImageIDs
+		taken = service.PhotoTaken{At: sourceResp.PhotoTakenAt, Local: sourceResp.PhotoDateLocal}
+
+		// If the source asked to bypass post-processing, encode straight to PNG
+		// and ship it. The overlay and the epaper-image-convert pipeline
+		// are skipped — the source already produced a panel-ready image, and
+		// CDR / preprocessing would shift its flat color regions.
+		if sourceResp.SkipPostProcessing {
+			out := img
+			if logicalW != nativeW || logicalH != nativeH {
+				out = rotate90CW(out)
+			}
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, out); err != nil {
+				return respondError(c, http.StatusInternalServerError, "png encode: "+err.Error())
+			}
+			body := buf.Bytes()
+			if deviceFound {
+				h.pictures.Keep(device.ID, service.SmallPicture(img), service.LargePicture(img), smallPhoto)
+			}
+
+			h.applyConfigSync(c, &device, deviceFound)
+
+			c.Response().Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
+			return c.Blob(http.StatusOK, "image/png", body)
 		}
 
-		h.applyConfigSync(c, &device, deviceFound)
-
-		c.Response().Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
-		return c.Blob(http.StatusOK, "image/png", body)
-	}
-
-	// 1.6. Record History
-	if deviceFound && len(servedImageIDs) > 0 {
-		go service.RecordServedWithCursor(h.db, device.ID, device.ScheduleID, servedImageIDs, sourceResp.CursorID)
+		// 1.6. Record History
+		if deviceFound && len(servedImageIDs) > 0 {
+			go service.RecordServedWithCursor(h.db, device.ID, device.ScheduleID, servedImageIDs, sourceResp.CursorID)
+		}
 	}
 
 	// 2. Draw the frame's page around the photo
 	var imgWithOverlay image.Image
-	if deviceFound && service.HasOverlay(&device) {
-		imgWithOverlay, err = h.pages.Paint(c.Request().Context(), &device, service.PagePicture{
+	if len(page.Items) > 0 || !withPhoto {
+		imgWithOverlay, err = h.pages.Paint(c.Request().Context(), page, service.PagePicture{
 			Photo: img, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH,
+			Colors: service.ColorModelFor(&device),
 		})
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, "render failed: "+err.Error())
@@ -442,11 +453,32 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 
 	headerOpts := h.processor.MapProcessingSettings(settings, palette, colors)
+	if !withPhoto {
+		headerOpts = h.processor.MapFlatSettings(palette, colors)
+	}
 	for k, v := range headerOpts {
 		procOptions[k] = v
 	}
 	// ProcessImage consumes the "format" option, so read it first.
 	pngOutput := procOptions["format"] == photoframe.FormatPNG
+
+	// A page that looks as it did needs no refresh of the panel. Not when there
+	// are settings to deliver: the frame takes none with a 304.
+	synced := false
+	if !withPhoto {
+		tag := pictureTag(imgWithOverlay, procOptions)
+		if tag != "" {
+			c.Response().Header().Set("ETag", tag)
+		}
+		if tag != "" && c.Request().Header.Get("If-None-Match") == tag {
+			h.applyConfigSync(c, &device, deviceFound)
+			synced = true
+			if c.Response().Header().Get("X-Config-Payload") == "" {
+				return c.NoContent(http.StatusNotModified)
+			}
+		}
+		c.Response().Header().Set("X-Image-Id", fmt.Sprintf("page-%d", *device.PageID))
+	}
 
 	log.Println("Processing image with options: ", procOptions)
 	processedBytes, large, err := h.processor.ProcessImage(imgWithOverlay, procOptions)
@@ -477,7 +509,9 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 
 	// 5. Config Sync: push config payload if server has newer config
-	h.applyConfigSync(c, &device, deviceFound)
+	if !synced {
+		h.applyConfigSync(c, &device, deviceFound)
+	}
 
 	// Set Content-Length header
 	c.Response().Header().Set("Content-Length", fmt.Sprintf("%d", len(processedBytes)))

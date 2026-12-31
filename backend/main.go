@@ -137,7 +137,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	connections := service.NewConnectionManager(database, settingsService, calendarConfigProvider, pickerService)
 	connections.Start()
 	// Draws what a frame shows next to its photo, with headless Chrome
-	pages := service.NewPagePainter(widget.NewPainter(), weatherClient, connections)
+	pages := service.NewPagePainter(widget.NewPainter(), weatherClient, connections, settingsService.HomeAssistantClient)
 	// Initialize AI Generation Service
 	aiGenerationService := service.NewAIGenerationService(settingsService)
 	// Initialize Generative (procedural) Service — fractal / DLA / …
@@ -243,6 +243,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Connections: connh,
 		Google:      googleHandler,
 		AI:          handler.NewAIHandler(aiGenerationService),
+		Pages:       handler.NewPagesHandler(database, settingsService.HomeAssistantClient),
 	})
 
 	// Static Files (Frontend)

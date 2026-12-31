@@ -136,6 +136,8 @@ type Device struct {
 	MaxCalendarEvents int `json:"max_calendar_events" gorm:"default:0"`
 	// How the frame steps through its photo pool: one of the Rotation* orders.
 	RotationOrder string `json:"rotation_order" gorm:"default:'random'"`
+	// The page it shows, nil for the one made from the settings above
+	PageID *uint `json:"page_id"`
 	// Schedules of the frame that draw from their own source; filled by
 	// ListDevices, not stored here.
 	ScheduleBindings []DeviceScheduleBinding `json:"schedule_bindings" gorm:"-"`
@@ -399,6 +401,28 @@ type DeviceScheduleBinding struct {
 	AIPrompt   string `gorm:"column:ai_prompt;default:''" json:"ai_prompt"`
 	// Its own addresses for url_proxy; without any, the frame's
 	ImageURLs URLList `gorm:"column:image_urls;not null;default:'[]'" json:"image_urls"`
+	// Its own page: nil for the frame's, 0 for the standard one. With only a
+	// page, Source is "" and the frame's own source is used
+	PageID *uint `json:"page_id"`
+}
+
+// FramePage is a layout with widgets that a frame can show.
+type FramePage struct {
+	ID        uint       `gorm:"primaryKey" json:"id"`
+	DeviceID  uint       `json:"device_id"`
+	Name      string     `json:"name"`
+	Layout    string     `json:"layout"`
+	Items     []PageItem `gorm:"serializer:json" json:"items"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// PageItem is a widget in a zone of the page's layout.
+type PageItem struct {
+	Zone     string         `json:"zone"`
+	Widget   string         `json:"widget"`
+	Size     string         `json:"size,omitempty"` // Of a card: wide, tall or large
+	Settings map[string]any `json:"settings"`
 }
 
 // DeviceScheduleAlbumMapping is a bound schedule's album selection, kept per

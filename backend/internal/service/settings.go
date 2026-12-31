@@ -7,6 +7,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/googlephotos"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant"
 	"gorm.io/gorm"
 )
 
@@ -83,7 +84,8 @@ func (s *SettingsService) GetAll() (map[string]string, error) {
 	return settingsMap, nil
 }
 
-// HomeAssistant returns the Home Assistant to wake frames through, or nil.
+// HomeAssistant returns the Home Assistant to wake frames through and to show
+// things from, or nil.
 // As its app, the server is given access to it; elsewhere it is a setting.
 func (s *SettingsService) HomeAssistant() *btwake.HomeAssistant {
 	if token := os.Getenv("SUPERVISOR_TOKEN"); token != "" {
@@ -95,6 +97,15 @@ func (s *SettingsService) HomeAssistant() *btwake.HomeAssistant {
 		return nil
 	}
 	return &btwake.HomeAssistant{URL: url, Token: token}
+}
+
+// HomeAssistantClient reads from that Home Assistant; nil without one.
+func (s *SettingsService) HomeAssistantClient() *homeassistant.Client {
+	ha := s.HomeAssistant()
+	if ha == nil {
+		return nil
+	}
+	return &homeassistant.Client{URL: ha.URL, Token: ha.Token}
 }
 
 func (s *SettingsService) GetGoogleConfig() (googlephotos.Config, error) {

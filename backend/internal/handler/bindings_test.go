@@ -48,7 +48,7 @@ func newBindingsRig(t *testing.T) *bindingsRig {
 	require.NoError(t, err)
 	serialiseTestDB(t, db)
 	require.NoError(t, db.AutoMigrate(&model.Connection{}, &model.Device{}, &model.Album{}, &model.Image{},
-		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.DeviceScheduleAlbumMapping{}))
+		&model.ImageAlbumMembership{}, &model.DeviceAlbumMapping{}, &model.DeviceScheduleBinding{}, &model.FramePage{}, &model.DeviceScheduleAlbumMapping{}))
 	conns := service.NewConnectionManager(db, noGoogle{}, noGoogle{}, nil)
 	conns.Start()
 	return &bindingsRig{

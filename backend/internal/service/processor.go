@@ -13,6 +13,7 @@ import (
 	"strconv"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	_ "golang.org/x/image/bmp" // Register BMP decoder
 )
@@ -44,6 +45,20 @@ func (c ColorModel) GrayLevels() int {
 		return 0
 	}
 	return int(c)
+}
+
+// Inks are the colors widgets can use on such a panel.
+func (c ColorModel) Inks() widget.Inks {
+	switch {
+	case c == ColorFourInks:
+		return widget.InksFour
+	case c == ColorOnDevice:
+		return widget.InksAny
+	case c.GrayLevels() > 0:
+		return widget.InksGray
+	default:
+		return widget.InksSix
+	}
 }
 
 // ColorModelFor picks a known device's color model.
@@ -192,6 +207,22 @@ func (s *ProcessorService) MapProcessingSettings(settings *photoframe.Processing
 	return opts
 }
 
+// MapFlatSettings is MapProcessingSettings for a page of text and flat colors.
+// The tone settings are for photos, and compressing white to the panel's range
+// leaves stray dots all over the paper.
+func (s *ProcessorService) MapFlatSettings(palette *photoframe.Palette, colors ColorModel) map[string]string {
+	opts := s.MapProcessingSettings(&photoframe.ProcessingSettings{
+		Exposure: 1, Saturation: 1, Contrast: 1, ToneMode: "contrast",
+		ColorMethod: "rgb", DitherAlgorithm: "floyd-steinberg",
+	}, palette, colors)
+	opts[losslessInput] = ""
+	return opts
+}
+
+// losslessInput is an option for ProcessImage itself: a picture with flat
+// colors and text rather than a photo, which JPEG would blur.
+const losslessInput = "lossless-input"
+
 func (s *ProcessorService) ProcessImage(img image.Image, options map[string]string) ([]byte, []byte, error) {
 	// 1. Create temp directory for this operation
 	tmpDir, err := os.MkdirTemp("", "process-*")
@@ -204,6 +235,10 @@ func (s *ProcessorService) ProcessImage(img image.Image, options map[string]stri
 	// full color (ColorOnDevice). Without dithering to hide them, JPEG
 	// artifacts around overlay text would show on the panel.
 	_, lossless := options["skip-dithering"]
+	if _, ok := options[losslessInput]; ok {
+		lossless = true
+		delete(options, losslessInput)
+	}
 	inputPath := filepath.Join(tmpDir, "source.jpg")
 	if lossless {
 		inputPath = filepath.Join(tmpDir, "source.png")

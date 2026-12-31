@@ -17,6 +17,7 @@ type Routes struct {
 	Connections *ConnectionsHandler
 	Google      *GoogleHandler
 	AI          *AIHandler
+	Pages       *PagesHandler
 }
 
 // RegisterRoutes mounts the API, frame and OAuth routes on e, each behind the
@@ -90,6 +91,14 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.PUT("/devices/:id/schedules/:sid", r.Devices.UpdateScheduleBinding)
 	protectedApi.GET("/devices/:id/schedules/:sid/albums", r.Devices.GetScheduleAlbums)
 	protectedApi.PUT("/devices/:id/schedules/:sid/albums", r.Devices.UpdateScheduleAlbums)
+
+	// Pages of widgets
+	protectedApi.GET("/widgets", r.Pages.ListWidgets)
+	protectedApi.GET("/home-assistant/entities", r.Pages.ListEntities)
+	protectedApi.GET("/devices/:id/pages", r.Pages.List)
+	protectedApi.POST("/devices/:id/pages", r.Pages.Save)
+	protectedApi.PUT("/devices/:id/pages/:page", r.Pages.Save)
+	protectedApi.DELETE("/devices/:id/pages/:page", r.Pages.Delete)
 
 	// Source albums (persisted), shared by device picker + gallery
 	protectedApi.GET("/albums", r.Devices.ListAlbums)

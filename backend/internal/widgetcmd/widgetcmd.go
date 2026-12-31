@@ -16,6 +16,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -146,24 +147,34 @@ var places = map[string]struct{ layout, zone string }{
 	widget.SizeStrip:   {widget.LayoutStrip, widget.ZoneBody},
 	widget.SizeOverlay: {widget.LayoutOverlay, widget.ZoneStart},
 	widget.SizePanel:   {widget.LayoutPanel, widget.ZoneBody},
+	widget.SizeCard:    {widget.LayoutDashboard, widget.ZoneCards},
 }
 
-func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image, widget.Drawn, error) {
+// cards are the shapes a card is drawn in, on one dashboard.
+var cards = []string{"", "", widget.CardWide}
+
+func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image, []widget.Drawn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	at := places[v.size]
+	shapes := []string{""}
+	if v.size == widget.SizeCard {
+		shapes = cards
+	}
+	var items []widget.Item
+	for _, card := range shapes {
+		items = append(items, widget.Item{Zone: at.zone, Card: card, Widget: w, Sample: !noData, NoData: noData})
+	}
 	res, err := p.Paint(ctx, widget.Scene{
-		Page: widget.Page{Layout: at.layout, Items: []widget.Item{
-			{Zone: at.zone, Widget: w, Sample: !noData, NoData: noData},
-		}},
-		Width: v.width, Height: v.height, Photo: landscape(),
+		Page:  widget.Page{Layout: at.layout, Items: items},
+		Width: v.width, Height: v.height, Photo: landscape(), Inks: v.panel.colors.Inks(),
 		// Always the same, so that pictures can be compared
 		Now: time.Date(2026, 12, 31, 9, 30, 0, 0, time.UTC),
 	})
 	if err != nil {
-		return nil, widget.Drawn{}, err
+		return nil, nil, err
 	}
-	return res.Image, res.Items[0], nil
+	return res.Image, res.Items, nil
 }
 
 // check draws a widget everywhere it can be, with and without its data.
@@ -183,23 +194,33 @@ func check(w *widget.Widget, loading error) []Problem {
 	forEach(len(found), func(i int) {
 		noData := i == len(all)
 		v := all[min(i, len(all)-1)]
-		_, drawn, err := draw(p, w, v, noData)
-		if err == nil {
-			err = drawn.Err
-		}
+		_, all, err := draw(p, w, v, noData)
 		if err != nil {
 			found[i] = []string{err.Error()}
 			return
 		}
-		found[i] = drawn.Problems
-		if noData {
-			return // Showing nothing is fine
+		add := func(message string) {
+			if !slices.Contains(found[i], message) {
+				found[i] = append(found[i], message)
+			}
 		}
-		if drawn.Empty {
-			found[i] = append(found[i], "shows nothing with the data in sample.json")
-		}
-		if drawn.Cut {
-			found[i] = append(found[i], fmt.Sprintf("does not fit: %q", drawn.Text))
+		for _, drawn := range all {
+			if drawn.Err != nil {
+				add(drawn.Err.Error())
+				continue
+			}
+			for _, problem := range drawn.Problems {
+				add(problem)
+			}
+			if noData {
+				continue // Showing nothing is fine
+			}
+			if drawn.Empty {
+				add("shows nothing with the data in sample.json")
+			}
+			if drawn.Cut {
+				add(fmt.Sprintf("does not fit: %q", drawn.Text))
+			}
 		}
 	})
 	for i, messages := range found {
@@ -227,15 +248,21 @@ func preview(w *widget.Widget, to string, out io.Writer) error {
 	errs := make([]error, len(all))
 	forEach(len(all), func(i int) {
 		v := all[i]
-		img, drawn, err := draw(p, w, v, false)
-		if err == nil {
-			err = drawn.Err
+		img, all, err := draw(p, w, v, false)
+		for _, drawn := range all {
+			if err == nil {
+				err = drawn.Err
+			}
 		}
 		if err != nil {
 			errs[i] = err
 			return
 		}
+		// As a frame is sent it
 		options := processor.MapProcessingSettings(nil, nil, v.panel.colors)
+		if v.size == widget.SizeCard {
+			options = processor.MapFlatSettings(nil, v.panel.colors)
+		}
 		options["dimension"] = fmt.Sprintf("%dx%d", v.width, v.height)
 		options["format"] = "png"
 		options["use-perceived-output"] = ""

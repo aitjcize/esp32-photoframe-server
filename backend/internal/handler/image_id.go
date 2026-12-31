@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"image"
+	"image/png"
 	"strings"
 
 	"gorm.io/gorm"
@@ -56,4 +59,16 @@ func lookupServedImageID(db *gorm.DB, ids []uint) string {
 		ordered = append(ordered, r)
 	}
 	return servedImageID(ordered)
+}
+
+// pictureTag is the ETag of a picture made from img with these converter
+// options, "" if it can't be told.
+func pictureTag(img image.Image, options map[string]string) string {
+	var drawn bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&drawn, img); err != nil {
+		return ""
+	}
+	// Printed sorted by key
+	sum := sha256.Sum256(append(drawn.Bytes(), fmt.Sprint(options)...))
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }

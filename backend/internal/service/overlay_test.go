@@ -43,8 +43,6 @@ func TestClassicPage(t *testing.T) {
 	// A frame from before there were layouts, and one that shows nothing
 	assert.Equal(t, "photo_overlay", ClassicPage(&model.Device{ShowDate: true}).Layout)
 	assert.Empty(t, ClassicPage(&model.Device{}).Items)
-	assert.False(t, HasOverlay(&model.Device{}))
-	assert.True(t, HasOverlay(&model.Device{ShowPhotoDate: true}))
 }
 
 // Without a time zone for the frame, a photo's date is the day it was stored

@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
-
-// HasOverlay reports whether a frame shows anything next to its photo.
-func HasOverlay(d *model.Device) bool {
-	return d.ShowDate || d.ShowPhotoDate || d.ShowWeather || d.ShowCalendar
-}
 
 // ClassicPage is the page made from a frame's own settings (show_date, layout,
 // …), which frames had before there were widgets.
@@ -58,10 +55,13 @@ type PagePainter struct {
 	painter     *widget.Painter
 	weather     *weather.Client
 	connections *ConnectionManager
+	home        *homeData
 }
 
-func NewPagePainter(painter *widget.Painter, weather *weather.Client, connections *ConnectionManager) *PagePainter {
-	return &PagePainter{painter: painter, weather: weather, connections: connections}
+// NewPagePainter: homeAssistant gives the Home Assistant to read from, nil
+// while there is none.
+func NewPagePainter(painter *widget.Painter, weather *weather.Client, connections *ConnectionManager, homeAssistant func() *homeassistant.Client) *PagePainter {
+	return &PagePainter{painter: painter, weather: weather, connections: connections, home: &homeData{client: homeAssistant}}
 }
 
 // PagePicture is what a page is drawn for.
@@ -70,30 +70,104 @@ type PagePicture struct {
 	Taken         PhotoTaken
 	DisplayMode   string // "cover" or "fit"
 	Width, Height int    // As the frame hangs
+	Colors        ColorModel
 }
 
-// Paint draws the page of d around a photo.
-func (p *PagePainter) Paint(ctx context.Context, d *model.Device, pic PagePicture) (image.Image, error) {
-	now, taken := time.Now(), pic.Taken.asIs()
-	sources := map[string]widget.Source{"calendar": p.events}
-	if d.ShowWeather {
-		// First, because the dates are those of its place
-		current, err := p.currentWeather(d.WeatherLat, d.WeatherLon)
-		if current != nil {
-			if zone, err := time.LoadLocation(current.Timezone); err == nil && current.Timezone != "" {
-				now, taken = now.In(zone), pic.Taken
+// Paint draws a page, around a photo if it has one.
+func (p *PagePainter) Paint(ctx context.Context, page widget.Page, pic PagePicture) (image.Image, error) {
+	result, err := p.painter.Paint(ctx, p.scene(ctx, page, pic))
+	return result.Image, err
+}
+
+// PreviewPage is a page as a browser can show it, with the data there is now,
+// and made-up data for widgets that still need a setting.
+func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic PagePicture, bars string) (string, error) {
+	for i := range page.Items {
+		item := &page.Items[i]
+		for _, setting := range item.Widget.Settings {
+			if _, set := item.Settings[setting.Key]; setting.Required && !set {
+				item.Sample = true
 			}
 		}
-		sources["weather"] = func(context.Context, map[string]any, time.Time) (any, error) {
-			return weatherData(current), err
-		}
 	}
-	result, err := p.painter.Paint(ctx, widget.Scene{
-		Page: ClassicPage(d), Width: pic.Width, Height: pic.Height,
+	scene := p.scene(ctx, page, pic)
+	scene.Bars = bars
+	return p.painter.PreviewHTML(ctx, scene)
+}
+
+// scene is a page with its data. The times are those of the place of its
+// weather, else of Home Assistant if it shows something from there.
+func (p *PagePainter) scene(ctx context.Context, page widget.Page, pic PagePicture) widget.Scene {
+	now, taken := time.Now(), pic.Taken.asIs()
+	weathers := &paintWeather{fetch: p.currentWeather}
+	sources := p.home.sources()
+	sources["calendar"], sources["weather"] = p.events, weathers.source
+	if zone := p.zoneOf(ctx, page, weathers); zone != nil {
+		now, taken = now.In(zone), pic.Taken
+	}
+	return widget.Scene{
+		Page: page, Width: pic.Width, Height: pic.Height, Inks: pic.Colors.Inks(),
 		Photo: pic.Photo, DisplayMode: pic.DisplayMode,
 		Now: now, Taken: taken.At, TakenLocal: taken.Local, Sources: sources,
-	})
-	return result.Image, err
+	}
+}
+
+func (p *PagePainter) zoneOf(ctx context.Context, page widget.Page, weathers *paintWeather) *time.Location {
+	atHome := false
+	for _, item := range page.Items {
+		if item.Sample {
+			continue
+		}
+		for _, spec := range item.Widget.Data {
+			atHome = atHome || widget.FromHomeAssistant(spec.From)
+		}
+		for _, setting := range item.Widget.Settings {
+			if setting.Type != widget.TypePlace {
+				continue
+			}
+			if current, err := weathers.at(item.Settings[setting.Key]); err == nil && current.Timezone != "" {
+				if zone, err := time.LoadLocation(current.Timezone); err == nil {
+					return zone
+				}
+			}
+		}
+	}
+	if !atHome {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return p.home.timeZone(ctx)
+}
+
+// paintWeather asks for the weather of a place once per picture.
+type paintWeather struct {
+	fetch func(lat, lon float64) (*weather.CurrentWeather, error)
+	mu    sync.Mutex
+	known map[[2]float64]func() (*weather.CurrentWeather, error)
+}
+
+func (w *paintWeather) at(place any) (*weather.CurrentWeather, error) {
+	at, _ := place.(map[string]any)
+	lat, _ := at["lat"].(float64)
+	lon, _ := at["lon"].(float64)
+	key := [2]float64{lat, lon}
+	w.mu.Lock()
+	get := w.known[key]
+	if get == nil {
+		get = sync.OnceValues(func() (*weather.CurrentWeather, error) { return w.fetch(lat, lon) })
+		if w.known == nil {
+			w.known = map[[2]float64]func() (*weather.CurrentWeather, error){}
+		}
+		w.known[key] = get
+	}
+	w.mu.Unlock()
+	return get()
+}
+
+func (w *paintWeather) source(_ context.Context, args map[string]any, _ time.Time) (any, error) {
+	current, err := w.at(args["place"])
+	return weatherData(current), err
 }
 
 // asIs is the time as it is stored, for a frame whose time zone isn't known.
@@ -137,8 +211,11 @@ func (p *PagePainter) events(_ context.Context, args map[string]any, now time.Ti
 	}
 	picked, _ := args["calendar"].(map[string]any)
 	id, _ := picked["id"].(string)
-	connection, _ := picked["connection_id"].(*uint)
-	calendar, err := p.connections.CalendarForDevice(model.Device{CalendarConnectionID: connection})
+	var account *uint
+	if id := calendarConnection(picked); id != 0 {
+		account = &id
+	}
+	calendar, err := p.connections.CalendarForDevice(model.Device{CalendarConnectionID: account})
 	if err != nil {
 		return nil, err
 	}
@@ -164,14 +241,14 @@ func eventData(events []gcalendar.Event) any {
 	return map[string]any{"events": out}
 }
 
-// Preview is the page of d as a browser can show it, with made-up weather and
+// Preview is a page as a browser can show it, with made-up weather and
 // events. See widget.Painter.PreviewHTML for where the photo goes.
-func (p *PagePainter) Preview(ctx context.Context, d *model.Device, pic PagePicture, bars string, w weather.CurrentWeather, events []gcalendar.Event) (string, error) {
+func (p *PagePainter) Preview(ctx context.Context, page widget.Page, pic PagePicture, bars string, w weather.CurrentWeather, events []gcalendar.Event) (string, error) {
 	fixed := func(data any) widget.Source {
 		return func(context.Context, map[string]any, time.Time) (any, error) { return data, nil }
 	}
 	return p.painter.PreviewHTML(ctx, widget.Scene{
-		Page: ClassicPage(d), Width: pic.Width, Height: pic.Height,
+		Page: page, Width: pic.Width, Height: pic.Height,
 		Photo: pic.Photo, DisplayMode: pic.DisplayMode, Bars: bars,
 		Now: time.Now(), Taken: pic.Taken.At, TakenLocal: pic.Taken.Local,
 		Sources: map[string]widget.Source{"weather": fixed(weatherData(&w)), "calendar": fixed(eventData(events))},

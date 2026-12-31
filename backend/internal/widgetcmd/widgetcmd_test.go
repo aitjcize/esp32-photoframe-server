@@ -13,6 +13,8 @@ import (
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
 
 const manifest = `
@@ -123,4 +125,30 @@ func TestPreviewDrawsEveryView(t *testing.T) {
 		assert.Equal(t, strings.HasSuffix(file, "landscape.png"), size.Width > size.Height, "%s: upright", file)
 	}
 	assert.Contains(t, out, filepath.Join(dir, "preview", "overlay_four-grays-7in_portrait.png"))
+}
+
+// Compressing white to the panel's range, as for photos, leaves stray dots on
+// the paper of a dashboard, which a frame isn't sent.
+func TestPreviewKeepsThePaperOfCardsClean(t *testing.T) {
+	needsChrome(t)
+	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
+		t.Skip("epaper-image-convert is not on PATH")
+	}
+	before := panels
+	panels = []panel{{"four-colors-4in", 400, 300, service.ColorFourInks}}
+	defer func() { panels = before }()
+	code, out, errOut := run("preview", widgetFolder(t, strings.Replace(manifest, "[overlay]", "[card]", 1), "Hello", sample))
+	require.Equal(t, 0, code, errOut)
+	f, err := os.Open(strings.Fields(out)[0])
+	require.NoError(t, err)
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	require.NoError(t, err)
+	// The lower part of the wide card has nothing in it
+	paper := img.At(200, 250)
+	for y := 220; y < 280; y++ {
+		for x := 20; x < 380; x++ {
+			require.Equal(t, paper, img.At(x, y), "%d,%d", x, y)
+		}
+	}
 }

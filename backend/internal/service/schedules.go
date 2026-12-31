@@ -30,6 +30,12 @@ func ApplyScheduleBinding(db *gorm.DB, device *model.Device, scheduleID string) 
 		Take(&b).Error; err != nil {
 		return false
 	}
+	if b.PageID != nil {
+		device.PageID = b.PageID
+	}
+	if b.Source == "" {
+		return true // The frame's photos, on its own page
+	}
 	device.Source = b.Source
 	device.ImageConnectionID = b.ImageConnectionID
 	device.RotationOrder = b.RotationOrder
@@ -85,13 +91,13 @@ func (ai ScheduleAI) checked() (ScheduleAI, error) {
 
 // SetScheduleBinding stores the binding of one schedule, or clears it when
 // source is "" (the schedule then uses the frame's settings again). A nil ai
-// or urls keeps what the schedule has.
+// or urls keeps what the schedule has. Its page stays (see SetSchedulePage).
 func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI, urls *[]string) (*model.DeviceScheduleBinding, error) {
 	if !model.ValidScheduleID(scheduleID) {
 		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
 	}
 	if source == "" {
-		return nil, clearScheduleBindings(db, deviceID, []string{scheduleID})
+		return clearScheduleSource(db, deviceID, scheduleID)
 	}
 	if !model.KnownImageSource(source) {
 		return nil, fmt.Errorf("%w: unknown source %q", ErrInvalidBinding, source)
@@ -128,7 +134,7 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var existing int64
 		if err := tx.Model(&model.DeviceScheduleBinding{}).
-			Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Count(&existing).Error; err != nil {
+			Where("device_id = ? AND schedule_id = ? AND source <> ''", deviceID, scheduleID).Count(&existing).Error; err != nil {
 			return err
 		}
 		// An upsert, so an update keeps the schedule's album selections
@@ -138,9 +144,12 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		}).Create(&b).Error; err != nil {
 			return err
 		}
+		// With what it kept
+		if err := tx.Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Take(&b).Error; err != nil {
+			return err
+		}
 		if existing > 0 {
-			// With what it kept
-			return tx.Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Take(&b).Error
+			return nil
 		}
 		return seedFromFrameAlbums(tx, &b)
 	})
@@ -148,6 +157,26 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		return nil, err
 	}
 	return &b, nil
+}
+
+// clearScheduleSource drops the source of a schedule, and its binding with it
+// unless the schedule has a page of its own.
+func clearScheduleSource(db *gorm.DB, deviceID uint, scheduleID string) (*model.DeviceScheduleBinding, error) {
+	var kept *model.DeviceScheduleBinding
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var b model.DeviceScheduleBinding
+		err := tx.Where("device_id = ? AND schedule_id = ? AND page_id IS NOT NULL", deviceID, scheduleID).Take(&b).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := clearScheduleBindings(tx, deviceID, []string{scheduleID}); err != nil || b.PageID == nil {
+			return err
+		}
+		kept = &model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, PageID: b.PageID,
+			RotationOrder: model.RotationRandom, URL: b.URL}
+		return tx.Create(kept).Error
+	})
+	return kept, err
 }
 
 // seedFromFrameAlbums gives a new binding on the frame's own source the

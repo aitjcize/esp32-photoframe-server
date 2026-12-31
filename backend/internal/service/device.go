@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"gorm.io/gorm"
@@ -594,17 +595,35 @@ func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePa
 		return errors.New("device not found")
 	}
 
-	return s.push(ctx, &device, imagePath, taken, nil)
+	return s.push(ctx, &device, imagePath, taken, nil, nil)
+}
+
+// PushPage shows a page without a photo on its frame.
+func (s *DeviceService) PushPage(ctx context.Context, deviceID, pageID uint) error {
+	var device model.Device
+	if err := s.db.First(&device, deviceID).Error; err != nil {
+		return ErrDeviceNotFound
+	}
+	stored, err := FindPage(s.db, deviceID, pageID)
+	if err != nil {
+		return err
+	}
+	if widget.HasPhoto(stored.Layout) {
+		return fmt.Errorf("%w: it needs a photo", ErrInvalidPage)
+	}
+	page := WidgetPage(stored)
+	return s.push(ctx, &device, "", PhotoTaken{}, nil, &page)
 }
 
 // PushToHost processes an image file and pushes it to a target host
 // This encapsulates the logic previously in Telegram bot
 // Now includes fetching device parameters if configured
 func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error {
-	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts)
+	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, nil)
 }
 
-func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string) error {
+// push shows a photo on a frame, or a page without one.
+func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, alone *widget.Page) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
@@ -667,19 +686,16 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	}
 	logicalW, logicalH := nativeW, nativeH
 
-	// 2. Open file
-	f, err := os.Open(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to open image: %w", err)
+	// 2. Open and decode the photo
+	var srcImg image.Image
+	var smallPhoto []byte
+	if alone == nil {
+		var err error
+		if srcImg, err = decodeFile(imagePath); err != nil {
+			return err
+		}
+		smallPhoto = SmallPhoto(srcImg)
 	}
-	defer f.Close()
-
-	// 3. Decode
-	srcImg, _, err := imageops.Decode(f)
-	if err != nil {
-		return fmt.Errorf("failed to decode image: %w", err)
-	}
-	smallPhoto := SmallPhoto(srcImg)
 
 	// 4. Apply device orientation to logical dimensions (for overlay rendering)
 	orientation := device.Orientation
@@ -714,11 +730,20 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 		displayMode = "cover"
 	}
 
+	colors := ColorModelFor(device)
+
 	// 5. Draw the frame's page around the photo
+	page := PageOf(s.db, device)
+	if alone != nil {
+		page = *alone
+	} else if !widget.HasPhoto(page.Layout) {
+		page = ClassicPage(device) // To show the photo
+	}
 	var finalImg image.Image
-	if HasOverlay(device) {
-		finalImg, err = s.pages.Paint(ctx, device, PagePicture{
-			Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH,
+	if len(page.Items) > 0 || alone != nil {
+		var err error
+		finalImg, err = s.pages.Paint(ctx, page, PagePicture{
+			Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors,
 		})
 		if err != nil {
 			return fmt.Errorf("render failed: %w", err)
@@ -741,7 +766,6 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// Merge processing settings + palette so the CLI quantizes to the right
 	// color model. Without this a grayscale panel would fall back to
 	// Spectra-6 color quantization. Mirrors what the /image handler does.
-	colors := ColorModelFor(device)
 
 	// Parse the device's stored color palette (JSON string column); nil if
 	// absent or empty ("{}"). For grayscale panels this supplies a calibrated
@@ -763,6 +787,9 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// Merge the mapped CLI options (palette, tone-mapping, PNG for a panel
 	// that dithers on-device, etc.) without clobbering dimension/orientation.
 	mapped := s.processor.MapProcessingSettings(settings, palette, colors)
+	if alone != nil {
+		mapped = s.processor.MapFlatSettings(palette, colors)
+	}
 	for k, v := range mapped {
 		if k == "dimension" || k == "orientation" {
 			continue
@@ -801,4 +828,17 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	s.pictures.Keep(device.ID, thumbData, large, smallPhoto)
 
 	return nil
+}
+
+func decodeFile(path string) (image.Image, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open image: %w", err)
+	}
+	defer f.Close()
+	img, _, err := imageops.Decode(f)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode image: %w", err)
+	}
+	return img, nil
 }
