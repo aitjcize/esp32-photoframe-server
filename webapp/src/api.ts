@@ -124,6 +124,8 @@ export interface Device {
   // The connection of `source` the frame draws from; null means every
   // connection of that source.
   image_connection_id?: number | null;
+  // The page it shows; null for the standard photo page
+  page_id?: number | null;
   // Schedules of the frame that draw from their own source on this server
   schedule_bindings?: ScheduleBinding[];
   board_name?: string;
@@ -246,7 +248,8 @@ export const updateDevice = async (
   imageConnectionId?: number | null,
   maxCalendarEvents?: number,
   rotationOrder?: string,
-  imageUrls?: string[]
+  imageUrls?: string[],
+  pageId?: number | null
 ) => {
   const response = await api.put(`/devices/${id}`, {
     name,
@@ -276,6 +279,7 @@ export const updateDevice = async (
     }),
     ...(rotationOrder !== undefined && { rotation_order: rotationOrder }),
     ...(imageUrls && { image_urls: imageUrls }),
+    ...(pageId !== undefined && { page_id: pageId }),
   });
   return response.data;
 };
@@ -309,6 +313,93 @@ export const pushToDevice = async (deviceID: number, imageID: number) => {
   return response.data;
 };
 
+// A widget on a page, with what was entered for it
+export interface PageItem {
+  zone: string;
+  widget: string;
+  // Of a card on a dashboard: '', 'wide', 'tall' or 'large'
+  size?: string;
+  settings: Record<string, any>;
+}
+export interface FramePage {
+  id: number;
+  name: string;
+  layout: string;
+  items: PageItem[];
+}
+
+// One thing to enter for a widget; type decides the field (WidgetForm.vue)
+export interface WidgetSetting {
+  key: string;
+  type: string;
+  label: string;
+  hint?: string;
+  required?: boolean;
+  default?: any;
+  options?: string[];
+  min?: number;
+  max?: number;
+  // Of a Home Assistant entity: the kinds to pick from, and whether several
+  domain?: string[];
+  multiple?: boolean;
+}
+export interface Widget {
+  id: string;
+  name: string;
+  description: string;
+  // The kinds of space it is made for
+  sizes: string[];
+  settings: WidgetSetting[];
+}
+export interface PageLayout {
+  id: string;
+  photo: boolean;
+  zones: string[];
+  // The kind of space each zone is
+  sizes: Record<string, string>;
+}
+
+export const getWidgets = async (): Promise<{
+  widgets: Widget[];
+  layouts: PageLayout[];
+}> => (await api.get('widgets')).data;
+
+export const getPages = async (deviceId: number): Promise<FramePage[]> =>
+  (await api.get(`devices/${deviceId}/pages`)).data ?? [];
+
+// Adds a page, or changes the one with that id.
+export const savePage = async (
+  deviceId: number,
+  { id, ...page }: Omit<FramePage, 'id'> & { id?: number }
+): Promise<FramePage> => {
+  const pages = `devices/${deviceId}/pages`;
+  return (await (id ? api.put(`${pages}/${id}`, page) : api.post(pages, page)))
+    .data;
+};
+
+export const deletePage = async (deviceId: number, id: number) => {
+  await api.delete(`devices/${deviceId}/pages/${id}`);
+};
+
+// Has the frame show a page without a photo now.
+export const showPage = async (deviceId: number, pageId: number) => {
+  await api.post(`devices/${deviceId}/push`, { page_id: pageId });
+};
+
+export interface HomeEntity {
+  id: string;
+  name: string;
+}
+// What there is in Home Assistant of these kinds, or of all.
+export const getHomeEntities = async (
+  domains: string[] = []
+): Promise<{ connected: boolean; entities: HomeEntity[] }> =>
+  (
+    await api.get('home-assistant/entities', {
+      params: domains.length ? { domain: domains.join(',') } : {},
+    })
+  ).data;
+
 // What AI Generation makes, and with what
 export interface AiSettings {
   provider: string;
@@ -328,6 +419,8 @@ export interface ScheduleBinding {
   ai_prompt?: string;
   // Its own web addresses; empty when those are the frame's
   image_urls?: string[];
+  // Its page: null for the frame's, 0 for the standard photo page
+  page_id?: number | null;
 }
 
 // Binds a schedule to a source, or back to the frame's settings with ''.
@@ -340,7 +433,8 @@ export const setScheduleBinding = async (
   imageConnectionId: number | null = null,
   rotationOrder = 'random',
   ai?: AiSettings,
-  imageUrls?: string[]
+  imageUrls?: string[],
+  pageId?: number | null
 ) => {
   const response = await api.put(
     `/devices/${deviceId}/schedules/${scheduleId}`,
@@ -354,6 +448,7 @@ export const setScheduleBinding = async (
         ai_prompt: ai.prompt,
       }),
       ...(imageUrls && { image_urls: imageUrls }),
+      ...(pageId !== undefined && { page_id: pageId }),
     }
   );
   return response.data;
@@ -470,15 +565,18 @@ export type LayoutSettings = Pick<
   | 'show_weather'
   | 'show_calendar'
   | 'max_calendar_events'
+  | 'display_type'
 >;
 
-// The page the server would make the frame's picture from, without the photo.
+// The HTML the server would make the frame's picture from, without the photo.
 export const previewLayout = async (
   settings: LayoutSettings,
   // Base64, for cover to keep its faces in view
-  photo?: string
+  photo?: string,
+  // A page of widgets, in place of the layout settings
+  page?: Pick<FramePage, 'layout' | 'items'>
 ): Promise<{ html: string; width: number; height: number }> =>
-  (await api.post('layout-preview', { ...settings, photo })).data;
+  (await api.post('layout-preview', { ...settings, photo, page })).data;
 
 // Where cover crops a photo (JPEG in base64) to a shape: the share of
 // what is cut off that is cut off at the left and at the top.

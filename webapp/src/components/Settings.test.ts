@@ -1378,6 +1378,7 @@ describe('Settings frame schedules', () => {
       albums: { gallery: [7] },
       ai: null,
       addresses: null,
+      page_id: null,
     });
     await click(tab('Auto rotate')!);
     expect(document.body.textContent).toContain(
@@ -1389,6 +1390,7 @@ describe('Settings frame schedules', () => {
       source: 'gallery',
       image_connection_id: null,
       rotation_order: 'newest_first',
+      page_id: null,
     });
     expect(
       backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
@@ -1399,6 +1401,101 @@ describe('Settings frame schedules', () => {
     // The storage schedule: nothing to bind or clear.
     expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toEqual([]);
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
+  });
+
+  describe('pages', () => {
+    const pages = [
+      { id: 3, name: 'Morning', layout: 'dashboard', items: [] },
+      { id: 4, name: 'Evening', layout: 'side_panel', items: [] },
+    ];
+    const open = async (device: object, binding: object = {}) => {
+      const bound = { ...boundFrame.schedule_bindings[0], ...binding };
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET devices': {
+          data: [{ ...boundFrame, schedule_bindings: [bound], ...device }],
+        },
+        'GET devices/1/pages': { data: pages },
+        'GET widgets': { data: { widgets: [], layouts: [] } },
+        'DELETE devices/1/pages/3': { data: {} },
+      });
+      await click(editButton(0));
+    };
+    const rows = () => {
+      const text = document.querySelectorAll('.schedule-summary');
+      return [...text].map((r) => r.textContent!.trim());
+    };
+    const save = () => click(findButton('Save', '.v-dialog'));
+    const canSave = () => !findButton('Save', '.v-dialog').disabled;
+
+    it("shows a schedule's own page, and saves it with its photo source", async () => {
+      await open({ page_id: 3 }, { page_id: 4 });
+      await click(tab('Auto rotate')!);
+      expect(rows()[0]).toContain('Evening · Gallery');
+      expect(bodyText()).toContain('This frame shows its page Morning');
+      await save();
+      expect(backend.calls('PUT devices/1')[0].body.page_id).toBe(3);
+      expect(
+        backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
+      ).toMatchObject({ source: 'gallery', page_id: 4 });
+    });
+
+    it('asks for no photo source on a page without a photo', async () => {
+      await open({}, { page_id: 3 });
+      await click(tab('Auto rotate')!);
+      expect(rows()[0]).toMatch(/· Morning$/);
+      await click(document.querySelector('button[title="Edit schedule 1"]')!);
+      expect(bodyText()).toContain('Shows no photo');
+      expect(bodyText()).not.toContain('Source on this server');
+      expect(bodyText()).not.toContain('Albums for this schedule');
+    });
+
+    it("shows a schedule with only a page the frame's photo source", async () => {
+      await open({}, { source: '', page_id: 4 });
+      const [first] = schedules();
+      expect(first.binding).toMatchObject({ key: 'fractal', page_id: 4 });
+      await click(tab('Auto rotate')!);
+      expect(rows()[0]).toContain('Evening · Fractal');
+    });
+
+    it("gives a schedule that had only a page the frame's page back", async () => {
+      await open({ source: '' }, { source: '', page_id: 3 });
+      schedules()[0].binding.page_id = null;
+      await flushPromises();
+      await save();
+      const sent = backend.calls('PUT devices/1/schedules/0a1b2c3d');
+      expect(sent.map((c) => c.body)).toMatchObject([
+        { source: 'gallery', page_id: null },
+      ]);
+    });
+
+    it('clears the page along with the photo source', async () => {
+      await open({ source: '' }, { page_id: 3 });
+      Object.assign(schedules()[0].binding, { key: '', page_id: null });
+      await flushPromises();
+      await save();
+      const sent = backend.calls('PUT devices/1/schedules/0a1b2c3d');
+      expect(sent.map((c) => c.body)).toMatchObject([
+        { source: '', page_id: null },
+      ]);
+    });
+
+    it('takes a deleted page off the frame and its schedules', async () => {
+      await open({ page_id: 3 }, { page_id: 3 });
+      await click(tab('Pages')!);
+      await flushPromises();
+      await click(document.querySelector('button[title="Delete Morning"]')!);
+      await click(findButton('Confirm', '.v-dialog'));
+      await flushPromises();
+      expect(backend.calls('DELETE devices/1/pages/3')).toHaveLength(1);
+      expect(schedules()[0].binding.page_id).toBeNull();
+      const { editingDevice, loadedForm, deviceForm } = (wrapper.vm as any).$
+        .setupState;
+      expect(editingDevice.page_id).toBeNull();
+      // The server did it too, so there is nothing to save
+      expect(loadedForm.pages).toBe(deviceForm().pages);
+      expect(canSave()).toBe(true); // For the settings the frame never got
+    });
   });
 
   describe('web addresses', () => {

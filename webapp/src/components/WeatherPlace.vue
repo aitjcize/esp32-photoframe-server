@@ -28,7 +28,7 @@
       :items="found"
       :loading="busy"
       :hide-no-data="!looked || busy"
-      :error-messages="problem"
+      :error-messages="problem || error"
       item-title="title"
       item-value="key"
       return-object
@@ -61,6 +61,7 @@ import { findPlaces, type WeatherPlace } from '../api';
 
 type Choice = WeatherPlace & { title: string; key: string };
 
+defineProps<{ error?: string }>();
 const latitude = defineModel<number | null>('latitude');
 const longitude = defineModel<number | null>('longitude');
 

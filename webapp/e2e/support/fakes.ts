@@ -493,3 +493,54 @@ export async function startImageHost() {
     if (req.path.endsWith('.jpg')) return jpeg(res);
   });
 }
+
+// Home Assistant with a few entities, asked for with this token.
+export const HOME_TOKEN = 'e2e-home-token';
+export async function startFakeHome() {
+  const state = (entity_id: string, value: string, attributes: object) => ({
+    entity_id,
+    state: value,
+    attributes,
+    last_updated: new Date().toISOString(),
+  });
+  const states = [
+    state('sensor.living_room', '21.4', {
+      friendly_name: 'Living room',
+      unit_of_measurement: '°C',
+    }),
+    state('binary_sensor.door', 'off', {
+      friendly_name: 'Front door',
+      device_class: 'door',
+    }),
+    state('todo.shopping', '2', { friendly_name: 'Shopping' }),
+  ];
+  return startHttp((req, res) => {
+    if (req.headers.authorization !== `Bearer ${HOME_TOKEN}`) {
+      return json(res, 401, {});
+    }
+    if (req.path === '/api/states') return json(res, 200, states);
+    if (req.path === '/api/config') return json(res, 200, { time_zone: 'UTC' });
+    if (req.path.startsWith('/api/history/period/')) {
+      const from = Date.parse(
+        decodeURIComponent(req.path.split('/').pop() || '')
+      );
+      const points = Array.from({ length: 24 }, (_, i) => ({
+        state: String(20 + 2 * Math.sin(i / 3)),
+        last_changed: new Date(from + i * 3600_000).toISOString(),
+        attributes: states[0].attributes,
+      }));
+      return json(res, 200, [points]);
+    }
+    if (req.path === '/api/services/todo/get_items') {
+      const items = ['Milk', 'Bread'].map((summary) => ({
+        summary,
+        status: 'needs_action',
+      }));
+      return json(res, 200, {
+        service_response: { 'todo.shopping': { items } },
+      });
+    }
+    const one = states.find((s) => req.path === `/api/states/${s.entity_id}`);
+    if (one) return json(res, 200, one);
+  });
+}

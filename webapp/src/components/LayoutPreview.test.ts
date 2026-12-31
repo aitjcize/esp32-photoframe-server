@@ -184,4 +184,42 @@ describe('LayoutPreview', () => {
     expect(loaded[1]).toContain('sample');
     expect(page()!.getAttribute('srcdoc')).toContain('PHOTO');
   });
+
+  it('previews a page of widgets, without a photo if it has none', async () => {
+    const dashboard = { layout: 'dashboard', items: [] };
+    const backend = await mountPreview({ page: dashboard });
+    expect(backend.calls('POST layout-preview')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(backend.calls('POST layout-preview')[0].body).toEqual({
+      ...settings,
+      page: dashboard,
+    });
+    expect(loaded).toEqual([]);
+    await wrapper.setProps({ page: { layout: 'side_panel', items: [] } });
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(backend.calls('POST layout-preview')[1].body.photo).toBe('PHOTO');
+  });
+
+  it('tells what is wrong with a page, until it is right', async () => {
+    const backend = await mountPreview();
+    backend.routes['POST layout-preview'] = {
+      status: 400,
+      data: { error: 'invalid page: Chart: Hours: out of range' },
+    };
+    await wrapper.setProps({ page: { layout: 'dashboard', items: [] } });
+    await vi.advanceTimersByTimeAsync(400);
+    await settle();
+    expect(wrapper.emitted('problem')?.at(-1)).toEqual([
+      'invalid page: Chart: Hours: out of range',
+    ]);
+    backend.routes['POST layout-preview'] = {
+      data: { html, width: 480, height: 800 },
+    };
+    await wrapper.setProps({ page: { layout: 'dashboard', items: [] } });
+    await vi.advanceTimersByTimeAsync(400);
+    await settle();
+    expect(wrapper.emitted('problem')?.at(-1)).toEqual(['']);
+  });
 });

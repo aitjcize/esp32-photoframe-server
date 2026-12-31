@@ -148,6 +148,18 @@ export const hhmmToMinutes = (hhmm: string) => {
   return (h || 0) * 60 + (m || 0);
 };
 
+// How a date can be written, as Go does it; '' is each layout's own way
+export const DATE_FORMATS = [
+  { label: 'Mon, Jan 02 (Default)', value: '' },
+  { label: 'Monday, January 02, 2006', value: 'Monday, January 02, 2006' },
+  { label: 'DD/MM/YYYY', value: '02/01/2006' },
+  { label: 'MM/DD/YYYY', value: '01/02/2006' },
+  { label: 'DD.MM.YYYY', value: '02.01.2006' },
+  { label: 'DD-MM-YYYY', value: '02-01-2006' },
+  { label: 'YYYY-MM-DD', value: '2006-01-02' },
+  { label: 'YYYY.MM.DD', value: '2006.01.02' },
+];
+
 export const ALL_LAYOUT_OPTIONS = [
   {
     title: 'Overlay',
@@ -201,6 +213,19 @@ export const getLayoutPreviewSvg = (layout: string, orientation: string) => {
         <line x1="${photoW + 3}" y1="10" x2="${w - 4}" y2="10" stroke="#aaa" stroke-width="1.5"/>
         <line x1="${photoW + 3}" y1="18" x2="${w - 6}" y2="18" stroke="#666" stroke-width="1"/>
         <line x1="${photoW + 3}" y1="24" x2="${w - 8}" y2="24" stroke="#666" stroke-width="1"/>
+      </svg>`;
+    }
+    case 'dashboard': {
+      const cardW = (w - 12) / 2;
+      const cardH = (h - 22) / 2;
+      const cards = [0, 1, 2, 3].map(
+        (i) =>
+          `<rect x="${4 + (i % 2) * (cardW + 4)}" y="${14 + (i >> 1) * (cardH + 4)}" width="${cardW}" height="${cardH}" fill="none" stroke="#888" rx="2"/>`
+      );
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+        <rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="#fff" stroke="${stroke}" rx="3"/>
+        <line x1="5" y1="8" x2="${w * 0.5}" y2="8" stroke="${infoFill}" stroke-width="2"/>
+        ${cards.join('')}
       </svg>`;
     }
     default:

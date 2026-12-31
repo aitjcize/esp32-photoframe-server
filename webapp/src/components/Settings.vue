@@ -668,6 +668,7 @@
           <v-tab value="general">General</v-tab>
           <v-tab value="network">Network</v-tab>
           <v-tab value="autoRotate">Auto rotate</v-tab>
+          <v-tab value="pages">Pages</v-tab>
           <v-tab value="power">Power</v-tab>
           <v-tab value="processing">Image processing</v-tab>
           <v-tab value="ai">AI generation</v-tab>
@@ -1135,6 +1136,8 @@
                       :frame-ai="frameAi"
                       :frame-addresses="deviceAddresses"
                       :ai-services="aiServices"
+                      :pages="framePages || []"
+                      :frame-page="editingDevice.page_id"
                     />
                   </template>
                 </RotationSchedule>
@@ -1409,6 +1412,17 @@
               <div class="text-body-1 font-weight-medium mb-4">
                 Picture style
               </div>
+              <v-alert
+                v-if="framePage"
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mb-4"
+              >
+                This frame shows its page <b>{{ framePage.name }}</b
+                >, set in the Pages tab. The overlay and layout below are for
+                the standard photo page.
+              </v-alert>
               <div class="picture-style">
                 <div
                   v-if="editingDevice.id && editingDevice.width"
@@ -1462,7 +1476,7 @@
                         editingDevice.show_date || editingDevice.show_photo_date
                       "
                       v-model="editingDevice.date_format"
-                      :items="dateFormatOptions"
+                      :items="DATE_FORMATS"
                       item-title="label"
                       item-value="value"
                       label="Date format"
@@ -1597,6 +1611,20 @@
                   </div>
                 </div>
               </div>
+            </v-tabs-window-item>
+
+            <v-tabs-window-item v-if="!isAddingDevice" value="pages">
+              <PagesTab
+                v-model="editingDevice.page_id"
+                v-model:pages="framePages"
+                :device="editingDevice"
+                :settings="layoutSettings"
+                :frames="availableDevices"
+                :confirm="(what) => confirmDialog.open(what)"
+                :ask-password="askFramePassword"
+                @deleted="pageDeleted"
+                @reload="loadPages"
+              />
             </v-tabs-window-item>
 
             <!-- Power Tab -->
@@ -2254,8 +2282,10 @@ import {
   wakeDevice,
   type AiSettings,
   type Device,
+  type FramePage,
   type LayoutSettings,
   getDeviceConfig,
+  getPages,
   updateDeviceConfig,
   getScheduleAlbums,
   setScheduleAlbums,
@@ -2272,6 +2302,7 @@ import CalendarConnectionCard from './CalendarConnectionCard.vue';
 import { cardComponentFor } from './connectionCards';
 import { newFramePasswordProblem } from '../utils/framePassword';
 import { getApiError } from '../utils/errors';
+import { pageHasPhoto, schedulePage } from '../utils/pages';
 import AlbumPicker from './AlbumPicker.vue';
 import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
@@ -2279,6 +2310,7 @@ import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import AiFields from './AiFields.vue';
 import LayoutPreview from './LayoutPreview.vue';
+import PagesTab from './PagesTab.vue';
 import ProcessingPreview from './ProcessingPreview.vue';
 import WeatherPlace from './WeatherPlace.vue';
 import type { Panel } from '../utils/processingPreview';
@@ -2305,6 +2337,7 @@ import {
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
   deviceSourceKeyFor as sourceKeyFor,
+  DATE_FORMATS,
   getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
@@ -2733,6 +2766,16 @@ const scheduleAlbumOptions = (key: string, selected: number[]) => {
   );
 };
 const scheduleBindingLabel = (b: ScheduleBindingDraft) => {
+  const page = schedulePage(
+    framePages.value || [],
+    b.page_id,
+    editingDevice.page_id
+  );
+  const source = scheduleSourceLabel(b);
+  if (!page) return source;
+  return pageHasPhoto(page) ? `${page.name} · ${source}` : page.name;
+};
+const scheduleSourceLabel = (b: ScheduleBindingDraft) => {
   const item = deviceSourceItems.value.find((i) => i.value === b.key);
   if (!item) return scheduleSourceOf(b.key) || b.key;
   return item.group && item.group !== item.title
@@ -2758,6 +2801,12 @@ const aiServices = computed(() =>
 // AI Generation has nothing to make without a description, nor has a schedule
 // on web addresses anything to show without one
 const scheduleBindingReady = (b: ScheduleBindingDraft) => {
+  const page = schedulePage(
+    framePages.value || [],
+    b.page_id,
+    editingDevice.page_id
+  );
+  if (!pageHasPhoto(page)) return true;
   const source = scheduleSourceOf(b.key);
   if (source === 'url_proxy') {
     return !addressProblem(b.addresses ?? deviceAddresses.value);
@@ -2782,6 +2831,11 @@ const loadScheduleBindings = async (
     (deviceConfig.rotate_schedules as ScheduleItem[]).map(async (s) => {
       const b = bindings.find((x) => x.schedule_id === s.id);
       if (!s.id || !b) return;
+      if (!b.source) {
+        // Only a page of its own; its photos are the frame's (see below)
+        s.binding.page_id = b.page_id ?? null;
+        return;
+      }
       loadedScheduleBindings.add(s.id);
       // null when they can't be loaded, so a save leaves them alone
       let albumIds: number[] | null = [];
@@ -2808,6 +2862,7 @@ const loadScheduleBindings = async (
             }
           : null,
         addresses: b.image_urls?.length ? b.image_urls.join('\n') : null,
+        page_id: b.page_id ?? null,
       };
     })
   );
@@ -2862,6 +2917,7 @@ const prefillUnboundSchedules = () => {
       albums: ordered ? { [source]: ids && [...ids] } : {},
       ai: null,
       addresses: null,
+      page_id: s.binding.page_id,
     };
   }
 };
@@ -2906,8 +2962,17 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
       if (!s.id || !scheduleFromServer(s)) continue;
       const b = s.binding;
       if (!b.key) {
-        if (loadedScheduleBindings.has(s.id)) {
-          await setScheduleBinding(deviceId, s.id, '');
+        if (loadedScheduleBindings.has(s.id) || b.page_id !== null) {
+          await setScheduleBinding(
+            deviceId,
+            s.id,
+            '',
+            null,
+            b.rotation_order,
+            undefined,
+            undefined,
+            b.page_id
+          );
           loadedScheduleBindings.delete(s.id);
         }
         continue;
@@ -2924,7 +2989,8 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
           : undefined,
         source === 'url_proxy' && b.addresses !== null
           ? addressesIn(b.addresses)
-          : undefined
+          : undefined,
+        b.page_id
       );
       loadedScheduleBindings.add(s.id);
       if (orderedSources.includes(source) && b.album_ids !== null) {
@@ -3017,10 +3083,51 @@ const showsReleaseChannel = computed(
     !deviceHostMoved.value
 );
 const deviceDialogTab = ref('general');
+// The pages of the edited frame; null when they could not be loaded
+const framePages = ref<FramePage[] | null>([]);
+const framePage = computed(() =>
+  framePages.value?.find((p) => p.id === editingDevice.page_id)
+);
+const loadPages = async () => {
+  const id = editingDevice.id;
+  if (!id) return;
+  let pages: FramePage[] | null = null;
+  try {
+    pages = await getPages(id);
+  } catch {
+    // The Pages tab says so
+  }
+  if (id === editingDevice.id) framePages.value = pages;
+};
+// The server has taken it off the frame and its schedules
+const pageDeleted = (id: number) => {
+  const without = (own?: number | null) => (own === id ? null : (own ?? null));
+  editingDevice.page_id = without(editingDevice.page_id);
+  for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
+    s.binding.page_id = without(s.binding.page_id);
+  }
+  const listed = availableDevices.value.find((d) => d.id === editingDevice.id);
+  if (listed) {
+    listed.page_id = without(listed.page_id);
+    for (const b of listed.schedule_bindings || []) {
+      b.page_id = without(b.page_id);
+    }
+  }
+  const loaded = loadedForm.value;
+  if (loaded) {
+    loaded.pages = JSON.stringify(JSON.parse(loaded.pages), (_, v) =>
+      v === id ? undefined : v
+    );
+  }
+};
+const askFramePassword = async () => {
+  if (editingDevice.id) await reflectFrameRefusal(editingDevice.id);
+  return (await promptForEditingDevice()).saved;
+};
 // Taller for the previews above the picture settings
 const editDialogHeight = computed(() => {
   if (isAddingDevice.value || smAndDown.value) return undefined;
-  return ['autoRotate', 'processing'].includes(deviceDialogTab.value)
+  return ['autoRotate', 'pages', 'processing'].includes(deviceDialogTab.value)
     ? 'min(92vh, 860px)'
     : 'min(80vh, 540px)';
 });
@@ -3596,11 +3703,17 @@ const deviceForm = (device: Partial<Device> = editingDevice) => {
     ]),
     schedules: formText(
       (rotate_schedules as ScheduleItem[]).map(({ raw, binding, ...s }) => {
-        const { albums, ...shown } = binding;
+        const { albums, page_id, ...shown } = binding;
         return [s, scheduleFromServer({ ...s, raw, binding }) && shown];
       })
     ),
     albums: albumsText((source) => frameAlbumIds[source]?.value),
+    pages: formText([
+      device.page_id,
+      (rotate_schedules as ScheduleItem[]).map(
+        (s) => scheduleFromServer(s) && [s.id, s.binding.page_id]
+      ),
+    ]),
   };
 };
 const loadedForm = ref<ReturnType<typeof deviceForm> | null>(null);
@@ -3674,6 +3787,7 @@ const syncFromDevice = async () => {
     loadedForm.value = {
       ...read,
       schedules: deviceForm().schedules,
+      pages: deviceForm({ page_id: updated?.page_id }).pages,
       ...(loadedForm.value && { albums: loadedForm.value.albums }),
     };
     reread = false;
@@ -3714,6 +3828,7 @@ const layoutSettings = computed<LayoutSettings>(() => ({
   show_weather: editingDevice.show_weather,
   show_calendar: editingDevice.show_calendar,
   max_calendar_events: editingDevice.max_calendar_events,
+  display_type: editingDevice.display_type,
 }));
 
 const filteredLayoutOptions = computed(() =>
@@ -3732,17 +3847,6 @@ watch(
     }
   }
 );
-
-const dateFormatOptions = [
-  { label: 'Mon, Jan 02 (Default)', value: '' },
-  { label: 'Monday, January 02, 2006', value: 'Monday, January 02, 2006' },
-  { label: 'DD/MM/YYYY', value: '02/01/2006' },
-  { label: 'MM/DD/YYYY', value: '01/02/2006' },
-  { label: 'DD.MM.YYYY', value: '02.01.2006' },
-  { label: 'DD-MM-YYYY', value: '02-01-2006' },
-  { label: 'YYYY-MM-DD', value: '2006-01-02' },
-  { label: 'YYYY.MM.DD', value: '2006.01.02' },
-];
 
 // The gallery follows the open source. One that is not (or no longer) known
 // leads back to them all once the connections have loaded.
@@ -3833,6 +3937,7 @@ const openAddDeviceDialog = () => {
     max_calendar_events: 0,
     rotation_order: 'random',
     source: '',
+    page_id: null,
   });
   Object.assign(deviceConfig, {
     auto_rotate: false,
@@ -3888,6 +3993,9 @@ const editDevice = async (device: Device) => {
   frameAlbumsUnread = new Set();
   scheduleSourcesReady.value = false;
   loadedForm.value = null;
+  editingDevice.page_id = device.page_id ?? null;
+  framePages.value = [];
+  void loadPages();
   const generation = ++editLoadGeneration;
   deviceConfigState.value = 'loading';
   deviceGalleryAlbumIds.value = [];
@@ -3966,6 +4074,7 @@ const editDevice = async (device: Device) => {
   loadedForm.value = {
     ...read,
     schedules: deviceForm().schedules,
+    pages: deviceForm({ page_id: device.page_id }).pages,
     albums: albumsText((source) => readAlbums[source]),
   };
   scheduleSourcesReady.value = true;
@@ -4169,7 +4278,8 @@ const saveDevice = async () => {
         deviceConnection,
         editingDevice.max_calendar_events || 0,
         editingDevice.rotation_order,
-        ownAddresses ? addressesIn(deviceAddresses.value) : undefined
+        ownAddresses ? addressesIn(deviceAddresses.value) : undefined,
+        editingDevice.page_id ?? null
       );
 
       // Write-only: only send when the field was filled in. Blank leaves any

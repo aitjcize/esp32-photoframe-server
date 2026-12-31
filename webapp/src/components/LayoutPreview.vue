@@ -6,8 +6,8 @@
     :style="{ aspectRatio: String(shape), '--shape': shape }"
   >
     <iframe
-      v-if="page"
-      :srcdoc="page"
+      v-if="html"
+      :srcdoc="html"
       :style="{
         width: `${size.width}px`,
         height: `${size.height}px`,
@@ -22,18 +22,28 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { api, previewLayout, type LayoutSettings } from '../api';
+import {
+  api,
+  previewLayout,
+  type FramePage,
+  type LayoutSettings,
+} from '../api';
 import sample from '../assets/sample.jpg';
 import { useAuthStore } from '../stores/auth';
+import { getApiError } from '../utils/errors';
+import { pageHasPhoto } from '../utils/pages';
 
 const props = defineProps<{
   settings: LayoutSettings;
   collage: boolean;
   frame: number;
+  // A page of widgets, in place of the layout settings
+  page?: Pick<FramePage, 'layout' | 'items'>;
 }>();
+const emit = defineEmits<{ problem: [string] }>();
 
 const box = ref<HTMLElement>();
-const page = ref('');
+const html = ref('');
 const size = ref({ width: 1, height: 1 });
 const wide = ref(0);
 const scale = computed(() => wide.value / size.value.width);
@@ -100,32 +110,41 @@ const update = async () => {
   if (late) return;
   const mine = ++asked;
   try {
-    const loaded = await (photo ??= loadPhoto());
+    const loaded = pageHasPhoto(props.page)
+      ? await (photo ??= loadPhoto())
+      : undefined;
     if (mine !== asked) return;
     const drawn = draw(loaded);
     const cover = props.settings.display_mode !== 'fit';
-    const made = await previewLayout(props.settings, cover ? drawn : undefined);
+    const made = await previewLayout(
+      props.settings,
+      (cover && drawn) || undefined,
+      props.page
+    );
     if (mine !== asked) return;
+    emit('problem', '');
     const empty = 'data:image/jpeg;base64,"';
-    page.value = made.html
+    html.value = made.html
       .split(empty)
       .join(`data:image/jpeg;base64,${drawn}"`);
     size.value = { width: made.width, height: made.height };
   } catch (e) {
     // Only a preview: the settings work without it
     console.error('Failed to preview the layout', e);
+    if (mine === asked) emit('problem', getApiError(e));
   }
 };
 let soon: ReturnType<typeof setTimeout> | undefined;
 watch(
-  () => [props.settings, props.collage, props.frame],
+  () => [props.settings, props.collage, props.frame, props.page],
   (now, before) => {
     if (now[2] !== before?.[2]) {
       photo = undefined;
       asked++;
     }
     clearTimeout(soon);
-    soon = setTimeout(update, 100);
+    // A page can ask Home Assistant, and is typed into
+    soon = setTimeout(update, props.page ? 400 : 100);
   },
   { immediate: true }
 );

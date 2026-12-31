@@ -111,7 +111,7 @@ export async function choose(
     .click();
   await page
     .locator('.v-overlay--active .v-list-item')
-    .filter({ hasText: option })
+    .filter({ hasText: option, visible: true })
     .first()
     .click();
 }

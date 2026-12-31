@@ -46,6 +46,8 @@ export interface ScheduleBindingDraft {
   ai: AiSettings | null;
   // Its web addresses, one on each line; null for the frame's
   addresses: string | null;
+  // The page it shows: null for the frame's, 0 for the standard photo page
+  page_id: number | null;
 }
 
 // Where a schedule's pictures come from, as the frame keeps them.
@@ -119,6 +121,7 @@ export const emptyBinding = (): ScheduleBindingDraft => ({
   albums: {},
   ai: null,
   addresses: null,
+  page_id: null,
 });
 
 export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({

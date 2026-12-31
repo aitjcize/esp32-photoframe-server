@@ -12,6 +12,10 @@ import {
   listPhotos,
   listSessions,
   pushToDevice,
+  deletePage,
+  getHomeEntities,
+  savePage,
+  showPage,
   refreshDevice,
   wakeDevice,
   revokeSession,
@@ -267,6 +271,18 @@ describe('api endpoint wrappers', () => {
       { image_id: 99 },
     ],
     [
+      'savePage of a new page',
+      () => savePage(2, { name: 'A', layout: 'dashboard', items: [] }),
+      'POST devices/2/pages',
+      { name: 'A', layout: 'dashboard', items: [] },
+    ],
+    [
+      'savePage of one there is',
+      () => savePage(2, { id: 5, name: 'A', layout: 'dashboard', items: [] }),
+      'PUT devices/2/pages/5',
+      { name: 'A', layout: 'dashboard', items: [] },
+    ],
+    [
       'updateDeviceConfig',
       () => updateDeviceConfig(2, { config: { auto_rotate: true } }),
       'PUT devices/2/config',
@@ -303,5 +319,32 @@ describe('api endpoint wrappers', () => {
     backend = fakeBackend({ [key]: { data: { from: key } } });
     await expect(call()).resolves.toEqual({ from: key });
     expect(backend.calls(key)).toHaveLength(1);
+  });
+
+  it('shows and deletes a page, and asks for entities of some kinds', async () => {
+    const entities = [{ id: 'todo.a', name: 'A' }];
+    backend = fakeBackend({
+      'POST devices/2/push': { data: {} },
+      'DELETE devices/2/pages/5': { data: {} },
+      'GET home-assistant/entities': { data: { connected: true, entities } },
+    });
+    await showPage(2, 5);
+    await deletePage(2, 5);
+    await getHomeEntities(['todo', 'calendar']);
+    await expect(getHomeEntities()).resolves.toEqual({
+      connected: true,
+      entities,
+    });
+    expect(backend.seen.map((r) => [r.method, r.path])).toEqual([
+      ['POST', 'devices/2/push'],
+      ['DELETE', 'devices/2/pages/5'],
+      ['GET', 'home-assistant/entities'],
+      ['GET', 'home-assistant/entities'],
+    ]);
+    expect(backend.seen[0].body).toEqual({ page_id: 5 });
+    expect(backend.seen.slice(2).map((r) => r.query)).toEqual([
+      { domain: 'todo,calendar' },
+      {},
+    ]);
   });
 });
