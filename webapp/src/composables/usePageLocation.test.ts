@@ -18,6 +18,7 @@ describe('parsePageHash', () => {
   it('reads what pageHash writes', () => {
     for (const [tab, source] of [
       ['frames', ''],
+      ['pages', ''],
       ['settings', ''],
       ['photos', ''],
       ['photos', 'gallery'],

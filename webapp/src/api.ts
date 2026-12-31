@@ -124,10 +124,12 @@ export interface Device {
   // The connection of `source` the frame draws from; null means every
   // connection of that source.
   image_connection_id?: number | null;
-  // The page it shows; null for the standard photo page
+  // The page it shows with the source 'page', kept with another one
   page_id?: number | null;
   // Schedules of the frame that draw from their own source on this server
   schedule_bindings?: ScheduleBinding[];
+  // Its own and those of its schedules, also of pages it no longer shows
+  page_setups?: PageSetup[] | null;
   board_name?: string;
   // Display color model reported by the device: "gc16" (16-level grayscale),
   // "gc4" (4-level grayscale), "bw" (black and white), "spectra6" (6-color),
@@ -249,7 +251,8 @@ export const updateDevice = async (
   maxCalendarEvents?: number,
   rotationOrder?: string,
   imageUrls?: string[],
-  pageId?: number | null
+  pageId?: number | null,
+  spots?: Spots
 ) => {
   const response = await api.put(`/devices/${id}`, {
     name,
@@ -280,6 +283,7 @@ export const updateDevice = async (
     ...(rotationOrder !== undefined && { rotation_order: rotationOrder }),
     ...(imageUrls && { image_urls: imageUrls }),
     ...(pageId !== undefined && { page_id: pageId }),
+    ...(spots && { page_spots: spots }),
   });
   return response.data;
 };
@@ -315,17 +319,59 @@ export const pushToDevice = async (deviceID: number, imageID: number) => {
 
 // A widget on a page, with what was entered for it
 export interface PageItem {
+  // For a frame's setup to refer to; the server gives new items theirs
+  id?: string;
   zone: string;
   widget: string;
-  // Of a card on a dashboard: '', 'wide', 'tall' or 'large'
+  // Of a card on a dashboard: '', 'wide', 'tall' or 'large', and its color,
+  // '' for the widget's own
   size?: string;
+  color?: string;
   settings: Record<string, any>;
 }
-export interface FramePage {
+// What a frame can show in place of a photo; any number of them can share one
+export interface Page {
   id: number;
   name: string;
   layout: string;
   items: PageItem[];
+  // The frames that show it; unfinished when one lacks something a widget
+  // needs, which is left out there
+  devices?: { id: number; name: string; unfinished?: boolean }[];
+}
+// What a frame has in one place of a page: another widget ('none' for an empty
+// place), and settings in place of the page's
+export interface Spot {
+  widget?: string;
+  settings?: Record<string, any>;
+}
+// By the id of the item
+export type Spots = Record<string, Spot>;
+// What a frame, or one of its schedules, has on a page it showed so far
+export interface PageSetup {
+  schedule_id: string;
+  page_id: number;
+  spots: Spots;
+}
+export type PageContent = Pick<Page, 'layout' | 'items'>;
+// Where the photos on a page come from: what a frame has for its own
+export interface PhotoChoice {
+  source: string;
+  connection_id?: number | null;
+  album_ids?: number[];
+  rotation_order?: string;
+  ai_provider?: string;
+  ai_model?: string;
+  ai_prompt?: string;
+  image_urls?: string[];
+}
+// Where an item is on the page, in the frame's pixels
+export interface PageBox {
+  item: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 // One thing to enter for a widget; type decides the field (WidgetForm.vue)
@@ -349,6 +395,10 @@ export interface Widget {
   description: string;
   // The kinds of space it is made for
   sizes: string[];
+  // Of its card, when it isn't white
+  color?: string;
+  // It covers its card, leaving nothing to color
+  edge?: boolean;
   settings: WidgetSetting[];
 }
 export interface PageLayout {
@@ -364,24 +414,21 @@ export const getWidgets = async (): Promise<{
   layouts: PageLayout[];
 }> => (await api.get('widgets')).data;
 
-export const getPages = async (deviceId: number): Promise<FramePage[]> =>
-  (await api.get(`devices/${deviceId}/pages`)).data ?? [];
+export const getPages = async (): Promise<Page[]> =>
+  (await api.get('pages')).data ?? [];
 
 // Adds a page, or changes the one with that id.
-export const savePage = async (
-  deviceId: number,
-  { id, ...page }: Omit<FramePage, 'id'> & { id?: number }
-): Promise<FramePage> => {
-  const pages = `devices/${deviceId}/pages`;
-  return (await (id ? api.put(`${pages}/${id}`, page) : api.post(pages, page)))
-    .data;
+export const savePage = async ({
+  id,
+  ...page
+}: PageContent & { name: string; id?: number }): Promise<Page> =>
+  (await (id ? api.put(`pages/${id}`, page) : api.post('pages', page))).data;
+
+export const deletePage = async (id: number) => {
+  await api.delete(`pages/${id}`);
 };
 
-export const deletePage = async (deviceId: number, id: number) => {
-  await api.delete(`devices/${deviceId}/pages/${id}`);
-};
-
-// Has the frame show a page without a photo now.
+// Has the frame show a page now.
 export const showPage = async (deviceId: number, pageId: number) => {
   await api.post(`devices/${deviceId}/push`, { page_id: pageId });
 };
@@ -419,7 +466,7 @@ export interface ScheduleBinding {
   ai_prompt?: string;
   // Its own web addresses; empty when those are the frame's
   image_urls?: string[];
-  // Its page: null for the frame's, 0 for the standard photo page
+  // Its page with the source 'page', kept with another one
   page_id?: number | null;
 }
 
@@ -434,7 +481,8 @@ export const setScheduleBinding = async (
   rotationOrder = 'random',
   ai?: AiSettings,
   imageUrls?: string[],
-  pageId?: number | null
+  pageId?: number | null,
+  spots?: Spots
 ) => {
   const response = await api.put(
     `/devices/${deviceId}/schedules/${scheduleId}`,
@@ -449,6 +497,7 @@ export const setScheduleBinding = async (
       }),
       ...(imageUrls && { image_urls: imageUrls }),
       ...(pageId !== undefined && { page_id: pageId }),
+      ...(spots && { page_spots: spots }),
     }
   );
   return response.data;
@@ -574,9 +623,14 @@ export const previewLayout = async (
   // Base64, for cover to keep its faces in view
   photo?: string,
   // A page of widgets, in place of the layout settings
-  page?: Pick<FramePage, 'layout' | 'items'>
-): Promise<{ html: string; width: number; height: number }> =>
-  (await api.post('layout-preview', { ...settings, photo, page })).data;
+  page?: PageContent
+): Promise<{
+  html: string;
+  width: number;
+  height: number;
+  // Of a page, those below others first
+  boxes?: PageBox[];
+}> => (await api.post('layout-preview', { ...settings, photo, page })).data;
 
 // Where cover crops a photo (JPEG in base64) to a shape: the share of
 // what is cut off that is cut off at the left and at the top.

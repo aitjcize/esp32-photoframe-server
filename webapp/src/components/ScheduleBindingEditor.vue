@@ -1,13 +1,15 @@
 <script setup lang="ts">
-// A schedule's own photo source on this server.
-import { computed } from 'vue';
+// What a schedule shows from this server, or where a page has its photos from.
+import { computed, ref } from 'vue';
 import AiFields from './AiFields.vue';
 import AlbumPicker from './AlbumPicker.vue';
+import PageSetup from './PageSetup.vue';
 import WebAddressFields from './WebAddressFields.vue';
-import type { AiSettings, FramePage } from '../api';
+import type { AiSettings, LayoutSettings, PhotoChoice } from '../api';
 import { AI_PROVIDERS } from '../utils/deviceSettings';
 import type { DeviceSourceItem } from '../utils/deviceSettings';
-import { pageHasPhoto, schedulePage, schedulePageItems } from '../utils/pages';
+import type { FrameData } from '../utils/pageSetup';
+import { photoChoiceOf } from '../utils/photoChoice';
 import type { ScheduleBindingDraft } from '../utils/schedules';
 
 const props = defineProps<{
@@ -29,9 +31,11 @@ const props = defineProps<{
   frameAddresses: string;
   // The AI services this server has a key for
   aiServices: string[];
-  // The pages of the frame, and the one it shows
-  pages: FramePage[];
-  framePage?: number | null;
+  // The frame and what is known of it, for a page to be set up
+  panel?: LayoutSettings;
+  pageData?: FrameData;
+  // For the photos on a page: there is no frame to take anything from
+  onPage?: boolean;
 }>();
 
 const source = computed(() =>
@@ -39,13 +43,6 @@ const source = computed(() =>
 );
 const albums = computed(() =>
   props.albumOptions(props.binding.key, props.binding.album_ids || [])
-);
-
-const pageItems = computed(() =>
-  schedulePageItems(props.pages, props.framePage)
-);
-const page = computed(() =>
-  schedulePage(props.pages, props.binding.page_id, props.framePage)
 );
 
 // The schedule's own, or else the frame's
@@ -58,10 +55,19 @@ const aiProviders = computed(() =>
   )
 );
 
+// The photos it had so far, to start a page with
+const before = ref<PhotoChoice>();
+
 async function setKey(key: string) {
   const b = props.binding;
   const from = source.value;
   const to = key ? props.sourceOf(key) : '';
+  if (to === 'page' && from && from !== 'page') {
+    before.value = photoChoiceOf(b, from, {
+      ai: props.frameAi,
+      addresses: props.frameAddresses,
+    });
+  }
   b.key = key || '';
   if (to === from) return;
   // Each source keeps its own selection; one not seen yet is loaded first
@@ -83,114 +89,110 @@ async function setKey(key: string) {
 <template>
   <div>
     <v-select
-      v-if="pages.length"
-      v-model="binding.page_id"
-      :items="pageItems"
-      label="Page"
+      :model-value="binding.key"
+      :items="sourceItems"
+      item-title="title"
+      item-value="value"
+      :label="onPage ? 'Photos from' : 'Source on this server'"
       variant="outlined"
       density="compact"
-      :hint="pageHasPhoto(page) ? '' : 'Shows no photo'"
-      :persistent-hint="!pageHasPhoto(page)"
-      :hide-details="pageHasPhoto(page)"
-      class="mb-3"
+      hide-details
+      class="mb-2"
+      :menu-props="{ maxHeight: 420 }"
+      @update:model-value="setKey"
+    >
+      <template #item="{ props: itemProps, item }">
+        <v-list-item
+          v-bind="itemProps"
+          :title="item.raw.title"
+          :subtitle="item.raw.subtitle"
+          :prepend-icon="item.raw.icon"
+        />
+      </template>
+    </v-select>
+    <PageSetup
+      v-if="source === 'page' && panel"
+      v-model:page-id="binding.page_id"
+      v-model:setups="binding.setups"
+      :panel="panel"
+      :data="{ ...pageData, photos: before ?? pageData?.photos }"
+      class="mt-3"
     />
-    <template v-if="pageHasPhoto(page)">
+    <template v-if="orderedSources.includes(source)">
+      <div class="text-caption text-grey mb-1">
+        {{ onPage ? 'Albums:' : 'Albums for this schedule:' }}
+      </div>
+      <div
+        v-if="binding.album_ids === null"
+        class="text-caption text-error mb-2"
+      >
+        This schedule's albums could not be loaded; saving leaves them as they
+        are.
+      </div>
+      <AlbumPicker
+        v-else
+        v-model="binding.album_ids"
+        all-label="All photos of this source"
+        :albums="albums"
+        label-field="name"
+        :max-height="200"
+        empty-text="No synced albums for this source."
+      />
       <v-select
-        :model-value="binding.key"
-        :items="sourceItems"
+        v-model="binding.rotation_order"
+        :items="rotationOrderItems"
         item-title="title"
         item-value="value"
-        label="Source on this server"
+        label="Order"
         variant="outlined"
         density="compact"
         hide-details
-        class="mb-2"
-        :menu-props="{ maxHeight: 420 }"
-        @update:model-value="setKey"
-      >
-        <template #item="{ props: itemProps, item }">
-          <v-list-item
-            v-bind="itemProps"
-            :title="item.raw.title"
-            :subtitle="item.raw.subtitle"
-            :prepend-icon="item.raw.icon"
-          />
-        </template>
-      </v-select>
-      <template v-if="orderedSources.includes(source)">
-        <div class="text-caption text-grey mb-1">Albums for this schedule:</div>
-        <div
-          v-if="binding.album_ids === null"
-          class="text-caption text-error mb-2"
-        >
-          This schedule's albums could not be loaded; saving leaves them as they
-          are.
-        </div>
-        <AlbumPicker
-          v-else
-          v-model="binding.album_ids"
-          all-label="All photos of this source"
-          :albums="albums"
-          label-field="name"
-          :max-height="200"
-          empty-text="No synced albums for this source."
-        />
-        <v-select
-          v-model="binding.rotation_order"
-          :items="rotationOrderItems"
-          item-title="title"
-          item-value="value"
-          label="Order"
-          variant="outlined"
-          density="compact"
-          hide-details
-        />
-      </template>
-      <WebAddressFields
-        v-if="source === 'url_proxy'"
-        class="mt-3 mb-2"
-        :model-value="binding.addresses ?? frameAddresses"
-        @update:model-value="(own) => (binding.addresses = own)"
       />
-      <template v-if="source === 'ai_generation'">
-        <v-alert
-          v-if="!aiServices.length"
-          type="warning"
-          variant="tonal"
-          density="compact"
-          class="mb-3"
-        >
-          This server has no key for an AI service. Add one in
-          <b>Settings</b> → <b>General</b> → <b>AI generation</b>.
-        </v-alert>
-        <template v-if="aiProviders.length">
-          <AiFields
-            class="mt-3"
-            :model-value="ai"
-            :providers="aiProviders"
-            :prompt-error="
-              ai.prompt.trim() ? '' : 'Describe the pictures to make'
-            "
-            @update:model-value="(own) => (binding.ai = own)"
-          />
-          <div class="text-caption text-grey mt-1 mb-2">
-            <template v-if="!binding.ai">
-              As in the frame's AI generation tab. A change here is for this
-              schedule only.
-            </template>
-            <template v-else>
-              For this schedule only.
-              <v-btn
-                v-if="frameAi.provider && frameAi.prompt.trim()"
-                variant="text"
-                size="x-small"
-                color="primary"
-                @click="binding.ai = null"
-                >Use the frame's</v-btn
-              >
-            </template>
-          </div>
-        </template>
+    </template>
+    <WebAddressFields
+      v-if="source === 'url_proxy'"
+      class="mt-3 mb-2"
+      :model-value="binding.addresses ?? frameAddresses"
+      @update:model-value="(own) => (binding.addresses = own)"
+    />
+    <template v-if="source === 'ai_generation'">
+      <v-alert
+        v-if="!aiServices.length"
+        type="warning"
+        variant="tonal"
+        density="compact"
+        class="mb-3"
+      >
+        This server has no key for an AI service. Add one in
+        <b>Settings</b> → <b>General</b> → <b>AI generation</b>.
+      </v-alert>
+      <template v-if="aiProviders.length">
+        <AiFields
+          class="mt-3"
+          :model-value="ai"
+          :providers="aiProviders"
+          :prompt-error="
+            ai.prompt.trim() ? '' : 'Describe the pictures to make'
+          "
+          @update:model-value="(own) => (binding.ai = own)"
+        />
+        <div v-if="!onPage" class="text-caption text-grey mt-1 mb-2">
+          <template v-if="!binding.ai">
+            As in the frame's AI generation tab. A change here is for this
+            schedule only.
+          </template>
+          <template v-else>
+            For this schedule only.
+            <v-btn
+              v-if="frameAi.provider && frameAi.prompt.trim()"
+              variant="text"
+              size="x-small"
+              color="primary"
+              @click="binding.ai = null"
+              >Use the frame's</v-btn
+            >
+          </template>
+        </div>
       </template>
     </template>
   </div>

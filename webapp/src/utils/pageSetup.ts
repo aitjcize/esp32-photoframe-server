@@ -1,0 +1,194 @@
+// What a frame has on a page: the page says how it looks and what is where, a
+// setup which photos, calendar, … are there, or what else is in a place.
+import type {
+  Page,
+  PageItem,
+  PageLayout,
+  PageSetup,
+  PhotoChoice,
+  Spot,
+  Spots,
+  Widget,
+  WidgetSetting,
+} from '../api';
+import {
+  MAX_PAGE_PHOTOS,
+  PHOTO,
+  defaultSettings,
+  missingSettings,
+  photosOn,
+  widgetsFor,
+} from './pages';
+
+// The widget of a place left empty
+export const NO_WIDGET = 'none';
+
+const layoutOf = (page: Page, layouts: PageLayout[]) =>
+  layouts.find((l) => l.id === page.layout);
+
+// The widgets that can be in a place instead of the page's own, which is first
+export const widgetsForSpot = (
+  page: Page,
+  item: PageItem,
+  spots: Spots,
+  widgets: Widget[],
+  layouts: PageLayout[]
+): Widget[] => {
+  const own = widgets.filter((w) => w.id === item.widget);
+  const layout = layoutOf(page, layouts);
+  if (!layout || item.zone === 'photo') return own;
+  const others = page.items.filter((one) => one.id !== item.id);
+  const full =
+    photosOn(onPage({ ...page, items: others }, spots, widgets, layouts)) >=
+    MAX_PAGE_PHOTOS;
+  return [
+    ...own,
+    ...widgetsFor(widgets, layout, item.zone).filter(
+      (w) => w.id !== item.widget && !(full && w.id === PHOTO)
+    ),
+  ];
+};
+
+// An item as the frame has it, undefined where it left the place empty. Like
+// the server, it has the page's own where the other widget doesn't suit.
+export const onSpot = (
+  page: Page,
+  item: PageItem,
+  spot: Spot | undefined,
+  widgets: Widget[],
+  layouts: PageLayout[]
+): PageItem | undefined => {
+  const other = spot?.widget && spot.widget !== item.widget && spot.widget;
+  if (other && item.zone !== 'photo') {
+    if (other === NO_WIDGET) return undefined;
+    const layout = layoutOf(page, layouts);
+    const suits = layout && widgetsFor(widgets, layout, item.zone);
+    if (!suits?.some((w) => w.id === other)) return item;
+    return { ...item, widget: other, settings: { ...spot!.settings } };
+  }
+  return { ...item, settings: { ...item.settings, ...spot?.settings } };
+};
+
+export const onPage = (
+  page: Page,
+  spots: Spots,
+  widgets: Widget[],
+  layouts: PageLayout[]
+): PageItem[] =>
+  page.items.flatMap(
+    (item) => onSpot(page, item, spots[item.id ?? ''], widgets, layouts) ?? []
+  );
+
+// The spot for an item that is to have these settings: only what differs from
+// the page, so a change of the page still reaches the frame.
+export const spotWith = (
+  item: PageItem,
+  widget: string,
+  settings: Record<string, any>
+): Spot => {
+  if (widget !== item.widget) return { widget, settings };
+  const same = (key: string) =>
+    JSON.stringify(settings[key] ?? '') ===
+    JSON.stringify(item.settings[key] ?? '');
+  return {
+    settings: Object.fromEntries(
+      Object.entries(settings).filter(([key]) => !same(key))
+    ),
+  };
+};
+
+// What is known of a frame, for a page it hasn't shown yet
+export interface FrameData {
+  photos?: PhotoChoice;
+  place?: { lat: number; lon: number };
+  calendar?: { id: string; connection_id: number };
+}
+const known = (s: WidgetSetting, data: FrameData) => {
+  if (s.type === 'photos') return data.photos ?? { source: 'gallery' };
+  if (s.type === 'place') return data.place;
+  return s.type === 'calendar' ? data.calendar : undefined;
+};
+
+// The settings of a widget put on a page for a frame
+export const settingsFor = (
+  widget: Widget,
+  data: FrameData
+): Record<string, any> => ({
+  ...defaultSettings(widget),
+  ...Object.fromEntries(
+    widget.settings
+      .map((s) => [s.key, known(s, data)])
+      .filter(([, value]) => value !== undefined)
+  ),
+});
+
+// A first setup. Weather and events are left out as long as there is no place
+// or calendar for them; what to show of Home Assistant is up to the owner.
+export const firstSpots = (
+  page: Page,
+  widgets: Widget[],
+  data: FrameData
+): Spots =>
+  Object.fromEntries(
+    page.items.flatMap((item): [string, Spot][] => {
+      const widget = widgets.find((w) => w.id === item.widget);
+      if (!widget || !item.id) return [];
+      const off = widget.settings.some(
+        (s) =>
+          ['place', 'calendar'].includes(s.type) && known(s, data) === undefined
+      );
+      const own = widget.settings
+        .map((s) => [s.key, known(s, data)])
+        .filter(([, value]) => value !== undefined);
+      if (off) return [[item.id, { widget: NO_WIDGET }]];
+      return own.length
+        ? [[item.id, { settings: Object.fromEntries(own) }]]
+        : [];
+    })
+  );
+
+// The items that are still without something they need
+export const unfinishedOn = (
+  page: Page,
+  spots: Spots,
+  widgets: Widget[],
+  layouts: PageLayout[]
+): PageItem[] =>
+  onPage(page, spots, widgets, layouts).filter((item) => {
+    const widget = widgets.find((w) => w.id === item.widget);
+    return !!widget && missingSettings(widget, item).length > 0;
+  });
+
+// The setups of a frame ('') or a schedule, by page
+export const setupsOf = (
+  all: PageSetup[] | null | undefined,
+  schedule: string
+): Record<number, Spots> =>
+  Object.fromEntries(
+    (all ?? [])
+      .filter((s) => s.schedule_id === schedule)
+      .map((s) => [s.page_id, s.spots ?? {}])
+  );
+
+// The place and calendar a frame is likely to want: its own from before there
+// were pages, or what is on a page already.
+export const knownPlace = (
+  devices: {
+    weather_lat?: number;
+    weather_lon?: number;
+    page_setups?: PageSetup[] | null;
+  }[]
+): FrameData['place'] => {
+  for (const d of devices) {
+    if (d.weather_lat && d.weather_lon) {
+      return { lat: d.weather_lat, lon: d.weather_lon };
+    }
+    for (const setup of d.page_setups ?? []) {
+      for (const spot of Object.values(setup.spots ?? {})) {
+        const place = spot.settings?.place;
+        if (place?.lat && place?.lon) return place;
+      }
+    }
+  }
+  return undefined;
+};

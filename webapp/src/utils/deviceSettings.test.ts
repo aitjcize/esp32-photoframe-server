@@ -5,7 +5,6 @@ import {
   aiModelOptionsForProvider,
   albumOptionsForDevice,
   batteryIcon,
-  calendarEventCountOptions,
   connectionIdOfKey,
   defaultAiModel,
   deviceNameToHostname,
@@ -23,12 +22,12 @@ import {
   withoutMissingInks,
   isGrayscaleDisplay,
   isUpsideDown,
-  layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
   orientationOptions,
   parseStoredJSON,
   sourceOfKey,
+  sourceTitle,
 } from './deviceSettings';
 
 const conn = (
@@ -168,18 +167,6 @@ describe('sleep schedule times', () => {
 });
 
 describe('layouts', () => {
-  it('offers the layouts that fit the orientation', () => {
-    expect(layoutsForOrientation('landscape').map((o) => o.value)).toEqual([
-      'photo_overlay',
-      'side_panel',
-    ]);
-    expect(layoutsForOrientation('portrait').map((o) => o.value)).toEqual([
-      'photo_overlay',
-      'photo_info',
-    ]);
-    expect(layoutsForOrientation('sideways')).toEqual([]);
-  });
-
   it.each([
     ['photo_info', 'portrait', 'width="50" height="70"', 'height="42"'],
     ['photo_overlay', 'landscape', 'width="80" height="50"', 'url(#og)'],
@@ -354,7 +341,9 @@ describe('deviceSourceItems', () => {
     items.filter((i) => !i.type).map((i) => i.value);
 
   it('lists only the built-ins without connections', () => {
+    expect(values(deviceSourceItems([], 'gallery', false))[0]).toBe('gallery');
     expect(values(deviceSourceItems([], 'gallery'))).toEqual([
+      'page',
       'gallery',
       'url_proxy',
       'ai_generation',
@@ -373,7 +362,7 @@ describe('deviceSourceItems', () => {
       ],
       'gallery'
     );
-    expect(values(items).slice(5)).toEqual([
+    expect(values(items).slice(6)).toEqual([
       'conn:1',
       'conn:2',
       'any:immich',
@@ -473,15 +462,11 @@ describe('isGrayscaleDisplay', () => {
   });
 });
 
-describe('calendarEventCountOptions', () => {
-  it('offers Automatic, then 1 to 10', () => {
-    expect(calendarEventCountOptions[0]).toEqual({
-      title: 'Automatic',
-      value: 0,
-    });
-    expect(calendarEventCountOptions.slice(1).map((o) => o.value)).toEqual([
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
-    ]);
+describe('sourceTitle', () => {
+  it('names built-in and connected sources', () => {
+    expect(sourceTitle('url_proxy')).toBe('Web addresses');
+    expect(sourceTitle('immich')).toBe('Immich');
+    expect(sourceTitle('new')).toBe('new');
   });
 });
 

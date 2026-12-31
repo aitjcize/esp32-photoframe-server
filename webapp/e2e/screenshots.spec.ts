@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { dialog, expect, openTab, test } from './support/fixtures';
+import { choose, expect, openTab, test } from './support/fixtures';
 import {
   startFakeImmich,
   startFakeNextcloud,
@@ -178,17 +178,29 @@ test('screenshots', async ({ app, server, frame, track }) => {
   await expect(app.locator('.box img')).toHaveCount(5);
   await shoot('photos', 560);
 
-  await openTab(app, 'Frames');
-  await app.getByRole('button', { name: 'Edit Study' }).click();
-  const d = dialog(app);
-  await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await d.getByLabel("Today's date").check();
-  await d.getByLabel('Weather', { exact: true }).check();
-  await d.getByText('Side panel').click();
-  const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
+  const card = (widget: string, size = '', color = '') => ({
+    zone: 'cards',
+    widget: `core/${widget}`,
+    size,
+    color,
+    settings: {},
+  });
+  await server.api('POST', 'pages', {
+    name: 'Morning',
+    layout: 'dashboard',
+    items: [
+      card('photo', 'large'),
+      card('date'),
+      card('weather'),
+      card('calendar', 'tall'),
+      card('ha-todo', 'tall', 'yellow'),
+    ],
+  });
+  await openTab(app, 'Pages');
+  await app.getByRole('button', { name: 'Edit Morning' }).click();
+  await choose(app, app.getByLabel('Seen on'), 'Study');
   await expect(
-    preview.locator('.layout-side_panel img.widget').first()
-  ).toBeVisible();
-  await d.locator('.layout-preview-box').scrollIntoViewIfNeeded();
-  await shoot('picture-style', 760);
+    app.getByRole('button', { name: 'Edit To-do list' })
+  ).toBeVisible({ timeout: 30_000 });
+  await shoot('pages', 760);
 });

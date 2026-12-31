@@ -1,6 +1,6 @@
 <template>
   <div class="pa-1 pa-sm-4">
-    <!-- Icons above the names on phones, where all three have to fit -->
+    <!-- Icons above the names on phones, where all four have to fit -->
     <v-tabs
       v-model="activeMainTab"
       color="primary"
@@ -10,6 +10,7 @@
     >
       <v-tab value="frames" prepend-icon="mdi-image-frame">Frames</v-tab>
       <v-tab value="photos" prepend-icon="mdi-image-multiple">Photos</v-tab>
+      <v-tab value="pages" prepend-icon="mdi-view-dashboard">Pages</v-tab>
       <v-tab value="settings" prepend-icon="mdi-cog">Settings</v-tab>
     </v-tabs>
 
@@ -311,6 +312,20 @@
             </v-card-text>
           </v-card>
         </PhotosTab>
+      </v-window-item>
+
+      <v-window-item
+        value="pages"
+        :transition="false"
+        :reverse-transition="false"
+      >
+        <PagesTab
+          :active="activeMainTab === 'pages'"
+          :devices="availableDevices"
+          :confirm="confirmPrompt"
+          :inform="informPrompt"
+          :ask-password="askFramePassword"
+        />
       </v-window-item>
 
       <v-window-item
@@ -668,7 +683,6 @@
           <v-tab value="general">General</v-tab>
           <v-tab value="network">Network</v-tab>
           <v-tab value="autoRotate">Auto rotate</v-tab>
-          <v-tab value="pages">Pages</v-tab>
           <v-tab value="power">Power</v-tab>
           <v-tab value="processing">Image processing</v-tab>
           <v-tab value="ai">AI generation</v-tab>
@@ -1131,13 +1145,13 @@
                       :source-items="deviceSourceItems"
                       :source-of="scheduleSourceOf"
                       :album-options="scheduleAlbumOptions"
-                      :ordered-sources="orderedSources"
-                      :rotation-order-items="rotationOrderItems"
+                      :ordered-sources="ORDERED_SOURCES"
+                      :rotation-order-items="ROTATION_ORDERS"
                       :frame-ai="frameAi"
                       :frame-addresses="deviceAddresses"
                       :ai-services="aiServices"
-                      :pages="framePages || []"
-                      :frame-page="editingDevice.page_id"
+                      :panel="framePanel"
+                      :page-data="pageData"
                     />
                   </template>
                 </RotationSchedule>
@@ -1205,6 +1219,16 @@
                           </v-list-item>
                         </template>
                       </v-select>
+
+                      <PageSetup
+                        v-if="serverSource && selectedSource === 'page'"
+                        v-model:setups="deviceSetups"
+                        :page-id="editingDevice.page_id ?? null"
+                        :panel="framePanel"
+                        :data="{ ...pageData, photos: photosBefore }"
+                        class="mt-4 mb-2 ml-8"
+                        @update:page-id="(id) => (editingDevice.page_id = id)"
+                      />
 
                       <!-- Per-frame album selection for the chosen source -->
                       <div
@@ -1324,10 +1348,10 @@
                       <v-select
                         v-if="
                           serverSource &&
-                          orderedSources.includes(selectedSource)
+                          ORDERED_SOURCES.includes(selectedSource)
                         "
                         v-model="editingDevice.rotation_order"
-                        :items="rotationOrderItems"
+                        :items="ROTATION_ORDERS"
                         label="Order"
                         variant="outlined"
                         density="compact"
@@ -1413,19 +1437,25 @@
                 Picture style
               </div>
               <v-alert
-                v-if="framePage"
+                v-if="overlayLeft"
                 type="info"
                 variant="tonal"
                 density="compact"
                 class="mb-4"
               >
-                This frame shows its page <b>{{ framePage.name }}</b
-                >, set in the Pages tab. The overlay and layout below are for
-                the standard photo page.
+                This frame still puts {{ overlayLeft }} on its photos. Pages do
+                that now: choose one as the source above.
+                <template #append>
+                  <v-btn size="small" variant="text" @click="dropOverlay"
+                    >Remove</v-btn
+                  >
+                </template>
               </v-alert>
               <div class="picture-style">
                 <div
-                  v-if="editingDevice.id && editingDevice.width"
+                  v-if="
+                    editingDevice.id && editingDevice.width && !showsOnlyPages
+                  "
                   class="sticky-preview picture-preview"
                 >
                   <LayoutPreview
@@ -1434,197 +1464,24 @@
                     :frame="editingDevice.id"
                   ></LayoutPreview>
                 </div>
-                <div>
-                  <div class="ml-sm-10">
-                    <v-checkbox
-                      v-model="editingDevice.enable_collage"
-                      label="Collage"
-                      color="primary"
-                      hide-details
-                      class="mt-2 mb-1"
-                    ></v-checkbox>
-                  </div>
-
-                  <v-divider class="my-4" />
-
-                  <!-- Overlay section -->
-                  <div class="text-body-1 font-weight-medium mb-4">Overlay</div>
-                  <div class="ml-sm-10">
-                    <div class="d-flex ga-4 flex-wrap">
-                      <v-checkbox
-                        v-model="editingDevice.show_date"
-                        label="Today's date"
-                        color="primary"
-                        hide-details
-                      ></v-checkbox>
-                      <v-checkbox
-                        v-model="editingDevice.show_photo_date"
-                        label="When the photo was taken"
-                        color="primary"
-                        hide-details
-                      ></v-checkbox>
-                      <v-checkbox
-                        v-model="editingDevice.show_weather"
-                        label="Weather"
-                        color="primary"
-                        hide-details
-                      ></v-checkbox>
-                    </div>
-                    <!-- One format for today's date and the photo's date. -->
-                    <v-select
-                      v-if="
-                        editingDevice.show_date || editingDevice.show_photo_date
-                      "
-                      v-model="editingDevice.date_format"
-                      :items="DATE_FORMATS"
-                      item-title="label"
-                      item-value="value"
-                      label="Date format"
-                      variant="outlined"
-                      density="compact"
-                      :hint="
-                        editingDevice.show_photo_date &&
-                        !editingDevice.date_format
-                          ? 'With the default, the photo date is shown as Jan 02, 2006.'
-                          : ''
-                      "
-                      :persistent-hint="
-                        editingDevice.show_photo_date &&
-                        !editingDevice.date_format
-                      "
-                      :hide-details="
-                        !(
-                          editingDevice.show_photo_date &&
-                          !editingDevice.date_format
-                        )
-                      "
-                      class="mt-3"
-                    ></v-select>
-                    <WeatherPlace
-                      v-if="editingDevice.show_weather"
-                      v-model:latitude="editingDevice.weather_lat"
-                      v-model:longitude="editingDevice.weather_lon"
-                      class="mt-3"
-                    ></WeatherPlace>
-                    <v-tooltip
-                      :disabled="calendarAccounts.length > 0"
-                      location="top"
-                      text="Add a Google account under Settings → Calendar first"
-                    >
-                      <template #activator="{ props }">
-                        <div v-bind="props" class="d-inline-flex">
-                          <v-checkbox
-                            v-model="editingDevice.show_calendar"
-                            label="Calendar events"
-                            color="primary"
-                            hide-details
-                            class="mt-2 mb-1"
-                            :disabled="calendarAccounts.length === 0"
-                          ></v-checkbox>
-                        </div>
-                      </template>
-                    </v-tooltip>
-                    <template
-                      v-if="
-                        editingDevice.show_calendar &&
-                        calendarAccounts.length > 0
-                      "
-                    >
-                      <v-select
-                        v-model="editingDevice.calendar_connection_id"
-                        :items="calendarAccountOptions"
-                        item-title="title"
-                        item-value="value"
-                        label="Google account"
-                        variant="outlined"
-                        density="compact"
-                        class="mt-2"
-                        @update:model-value="editingDevice.calendar_id = ''"
-                      ></v-select>
-                      <v-select
-                        v-model="editingDevice.calendar_id"
-                        :items="deviceCalendars"
-                        item-title="summary"
-                        item-value="id"
-                        label="Select calendar"
-                        variant="outlined"
-                        density="compact"
-                        class="mt-2"
-                        :loading="deviceCalendarsLoading"
-                        :hint="deviceCalendarsHint"
-                        :persistent-hint="!!deviceCalendarsHint"
-                      ></v-select>
-                      <v-select
-                        v-model="editingDevice.max_calendar_events"
-                        :items="calendarEventCountOptions"
-                        item-title="title"
-                        item-value="value"
-                        label="Events to show"
-                        variant="outlined"
-                        density="compact"
-                        class="mt-2"
-                        hint="Automatic picks a number for the layout and screen size. Events that don't fit are left out."
-                        persistent-hint
-                      ></v-select>
-                    </template>
-                  </div>
-
-                  <v-divider class="my-4" />
-
-                  <!-- Layout section -->
-                  <div class="text-body-1 font-weight-medium mb-4">Layout</div>
-                  <div class="ml-sm-10">
-                    <div class="d-flex flex-wrap ga-3 mb-3">
-                      <v-card
-                        v-for="opt in filteredLayoutOptions"
-                        :key="opt.value"
-                        :variant="
-                          editingDevice.layout === opt.value
-                            ? 'outlined'
-                            : 'flat'
-                        "
-                        :color="
-                          editingDevice.layout === opt.value
-                            ? 'primary'
-                            : undefined
-                        "
-                        class="layout-preview-card pa-2 text-center"
-                        style="width: 100px; cursor: pointer"
-                        @click="editingDevice.layout = opt.value"
-                      >
-                        <div
-                          class="layout-preview mb-1"
-                          v-html="
-                            getLayoutPreviewSvg(
-                              opt.value,
-                              deviceConfig.display_orientation ||
-                                editingDevice.orientation ||
-                                'landscape'
-                            )
-                          "
-                        ></div>
-                        <div class="text-caption" style="line-height: 1.2">
-                          {{ opt.title }}
-                        </div>
-                      </v-card>
-                    </div>
-                  </div>
+                <div class="ml-sm-10">
+                  <v-checkbox
+                    v-model="editingDevice.enable_collage"
+                    label="Collage"
+                    color="primary"
+                    hint="Two photos side by side when they hang the other way than the frame"
+                    persistent-hint
+                    class="mt-2 mb-4"
+                  ></v-checkbox>
+                  <p
+                    v-if="!overlayLeft && !showsOnlyPages"
+                    class="text-body-2 text-medium-emphasis"
+                  >
+                    To have the date, the weather or your calendar with the
+                    photos, choose <b>Page</b> as the source above.
+                  </p>
                 </div>
               </div>
-            </v-tabs-window-item>
-
-            <v-tabs-window-item v-if="!isAddingDevice" value="pages">
-              <PagesTab
-                v-model="editingDevice.page_id"
-                v-model:pages="framePages"
-                :device="editingDevice"
-                :settings="layoutSettings"
-                :frames="availableDevices"
-                :confirm="(what) => confirmDialog.open(what)"
-                :ask-password="askFramePassword"
-                @deleted="pageDeleted"
-                @reload="loadPages"
-              />
             </v-tabs-window-item>
 
             <!-- Power Tab -->
@@ -2264,6 +2121,7 @@ import {
   type Connection,
 } from '../stores/connections';
 import { useGalleryStore } from '../stores/gallery';
+import { usePagesStore } from '../stores/pages';
 import { useAuthStore } from '../stores/auth';
 import { useSnackbar } from '../composables/useSnackbar';
 import { usePageLocation } from '../composables/usePageLocation';
@@ -2282,10 +2140,10 @@ import {
   wakeDevice,
   type AiSettings,
   type Device,
-  type FramePage,
   type LayoutSettings,
+  type PhotoChoice,
+  type Spots,
   getDeviceConfig,
-  getPages,
   updateDeviceConfig,
   getScheduleAlbums,
   setScheduleAlbums,
@@ -2302,7 +2160,13 @@ import CalendarConnectionCard from './CalendarConnectionCard.vue';
 import { cardComponentFor } from './connectionCards';
 import { newFramePasswordProblem } from '../utils/framePassword';
 import { getApiError } from '../utils/errors';
-import { pageHasPhoto, schedulePage } from '../utils/pages';
+import {
+  knownPlace,
+  setupsOf,
+  unfinishedOn,
+  type FrameData,
+} from '../utils/pageSetup';
+import { photoChoiceOf } from '../utils/photoChoice';
 import AlbumPicker from './AlbumPicker.vue';
 import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
@@ -2312,10 +2176,11 @@ import AiFields from './AiFields.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import PagesTab from './PagesTab.vue';
 import ProcessingPreview from './ProcessingPreview.vue';
-import WeatherPlace from './WeatherPlace.vue';
+import PageSetup from './PageSetup.vue';
 import type { Panel } from '../utils/processingPreview';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {
+  emptyBinding,
   fetchesFromServer,
   isServerImageUrl,
   flattenCron,
@@ -2331,14 +2196,13 @@ import {
 import {
   albumOptionsForDevice,
   AI_PROVIDERS,
-  calendarEventCountOptions,
+  ORDERED_SOURCES,
+  ROTATION_ORDERS,
   connectionIdOfKey,
   deviceURL,
   deviceNameToHostname,
   deviceSourceItems as buildDeviceSourceItems,
   deviceSourceKeyFor as sourceKeyFor,
-  DATE_FORMATS,
-  getLayoutPreviewSvg,
   hhmmToMinutes,
   imageUrlFor,
   statusUrlRule,
@@ -2348,7 +2212,6 @@ import {
   isUpsideDown,
   withoutMissingInks,
   usualRotation,
-  layoutsForOrientation,
   matchingPreset,
   minutesToHHMM,
   orientationOptions as panelOrientationOptions,
@@ -2370,6 +2233,7 @@ import {
 const { xs: phone, smAndDown } = useDisplay();
 const store = useSettingsStore();
 const connectionsStore = useConnectionsStore();
+const pagesStore = usePagesStore();
 // Whether a connection-backed source has at least one connection; drives the
 // per-frame album pickers.
 const hasConnections = (source: string) =>
@@ -2679,21 +2543,6 @@ async function turnOffFramePassword() {
 // ('any:<source>'). The device record stores it as source +
 // image_connection_id (null = any).
 const deviceSourceKey = ref('gallery');
-// Sources that step through synced photos in the frame's rotation order
-const orderedSources = [
-  'gallery',
-  'immich',
-  'nextcloud_memories',
-  'synology_photos',
-  'google_photos',
-  'unsplash',
-  'pexels',
-];
-const rotationOrderItems = [
-  { value: 'random', title: 'Random' },
-  { value: 'oldest_first', title: 'Oldest first' },
-  { value: 'newest_first', title: 'Newest first' },
-];
 const deviceSourceKeyFor = (
   source: string,
   connectionId: number | null | undefined
@@ -2765,16 +2614,10 @@ const scheduleAlbumOptions = (key: string, selected: number[]) => {
     !bound && connectionsStore.hasSeveral(source)
   );
 };
-const scheduleBindingLabel = (b: ScheduleBindingDraft) => {
-  const page = schedulePage(
-    framePages.value || [],
-    b.page_id,
-    editingDevice.page_id
-  );
-  const source = scheduleSourceLabel(b);
-  if (!page) return source;
-  return pageHasPhoto(page) ? `${page.name} · ${source}` : page.name;
-};
+const scheduleBindingLabel = (b: ScheduleBindingDraft) =>
+  b.key === 'page'
+    ? (pagesStore.byId(b.page_id)?.name ?? 'Page')
+    : scheduleSourceLabel(b);
 const scheduleSourceLabel = (b: ScheduleBindingDraft) => {
   const item = deviceSourceItems.value.find((i) => i.value === b.key);
   if (!item) return scheduleSourceOf(b.key) || b.key;
@@ -2798,16 +2641,63 @@ const deviceAddresses = ref('');
 const aiServices = computed(() =>
   AI_PROVIDERS.map((p) => p.value).filter((p) => hasSecret(`${p}_api_key`))
 );
-// AI Generation has nothing to make without a description, nor has a schedule
-// on web addresses anything to show without one
-const scheduleBindingReady = (b: ScheduleBindingDraft) => {
-  const page = schedulePage(
-    framePages.value || [],
-    b.page_id,
-    editingDevice.page_id
+// What a frame or schedule has on a page: complete, and changed since the server
+// had it. Only a change is sent: a page can have got more widgets since.
+const pageReady = (id: number | null, setups: Record<number, Spots>) => {
+  const page = pagesStore.byId(id);
+  const { widgets, layouts } = pagesStore;
+  return (
+    !!page &&
+    !unfinishedOn(page, setups[page.id] ?? {}, widgets, layouts).length
   );
-  if (!pageHasPhoto(page)) return true;
+};
+let storedSetups = new Map<string, string>();
+const setupKey = (schedule: string, page: number) => `${schedule}/${page}`;
+const changedSpots = (
+  schedule: string,
+  page: number | null | undefined,
+  setups: Record<number, Spots>
+): Spots | undefined => {
+  const spots = page ? setups[page] : undefined;
+  if (!spots || !page) return undefined;
+  const stored = storedSetups.get(setupKey(schedule, page));
+  return stored === JSON.stringify(spots) ? undefined : spots;
+};
+// Of a frame without schedules
+const deviceSetups = ref<Record<number, Spots>>({});
+const takeSetups = (device: Device) => {
+  deviceSetups.value = setupsOf(device.page_setups, '');
+  storedSetups = new Map(
+    (device.page_setups ?? []).map((s) => [
+      setupKey(s.schedule_id, s.page_id),
+      JSON.stringify(s.spots ?? {}),
+    ])
+  );
+};
+// The photos it had before a page was chosen, to start the page with
+const photosBefore = ref<PhotoChoice>();
+watch(deviceSourceKey, (key, from) => {
+  const source = scheduleSourceOf(from);
+  // Not while a frame's own are loaded
+  if (!scheduleSourcesReady.value || key !== 'page') return;
+  if (!source || source === 'page') return;
+  photosBefore.value = photoChoiceOf(
+    {
+      ...emptyBinding(),
+      key: from,
+      rotation_order: editingDevice.rotation_order || 'random',
+      album_ids: [...(frameAlbumIds[source]?.value ?? [])],
+    },
+    source,
+    { ai: frameAi.value, addresses: deviceAddresses.value }
+  );
+});
+
+// AI Generation has nothing to make without a description, nor has a schedule
+// on web addresses or a page anything to show without one
+const scheduleBindingReady = (b: ScheduleBindingDraft) => {
   const source = scheduleSourceOf(b.key);
+  if (source === 'page') return pageReady(b.page_id, b.setups);
   if (source === 'url_proxy') {
     return !addressProblem(b.addresses ?? deviceAddresses.value);
   }
@@ -2831,15 +2721,10 @@ const loadScheduleBindings = async (
     (deviceConfig.rotate_schedules as ScheduleItem[]).map(async (s) => {
       const b = bindings.find((x) => x.schedule_id === s.id);
       if (!s.id || !b) return;
-      if (!b.source) {
-        // Only a page of its own; its photos are the frame's (see below)
-        s.binding.page_id = b.page_id ?? null;
-        return;
-      }
       loadedScheduleBindings.add(s.id);
       // null when they can't be loaded, so a save leaves them alone
       let albumIds: number[] | null = [];
-      if (orderedSources.includes(b.source)) {
+      if (ORDERED_SOURCES.includes(b.source)) {
         try {
           albumIds = await getScheduleAlbums(device.id, s.id, b.source);
         } catch {
@@ -2851,7 +2736,7 @@ const loadScheduleBindings = async (
         key: deviceSourceKeyFor(b.source, b.image_connection_id),
         rotation_order: b.rotation_order || 'random',
         album_ids: albumIds,
-        albums: orderedSources.includes(b.source)
+        albums: ORDERED_SOURCES.includes(b.source)
           ? { [b.source]: albumIds }
           : {},
         ai: b.ai_prompt
@@ -2863,6 +2748,7 @@ const loadScheduleBindings = async (
           : null,
         addresses: b.image_urls?.length ? b.image_urls.join('\n') : null,
         page_id: b.page_id ?? null,
+        setups: setupsOf(device.page_setups, s.id),
       };
     })
   );
@@ -2897,7 +2783,7 @@ const deviceConfigState = ref<'loading' | 'ready' | 'failed'>('ready');
 const prefillUnboundSchedules = () => {
   if (!deviceSupportsSchedules.value || !editingDevice.source) return;
   const source = editingDevice.source;
-  const ordered = orderedSources.includes(source);
+  const ordered = ORDERED_SOURCES.includes(source);
   const unread =
     frameAlbumsUnread.has(source) ||
     (source !== 'gallery' && !hasConnections(source));
@@ -2917,7 +2803,8 @@ const prefillUnboundSchedules = () => {
       albums: ordered ? { [source]: ids && [...ids] } : {},
       ai: null,
       addresses: null,
-      page_id: s.binding.page_id,
+      page_id: editingDevice.page_id ?? null,
+      setups: { ...deviceSetups.value },
     };
   }
 };
@@ -2947,7 +2834,7 @@ const unresolvedCopiedAlbums = () =>
       scheduleFromServer(s) &&
       s.binding.key &&
       !loadedScheduleBindings.has(s.id) &&
-      orderedSources.includes(scheduleSourceOf(s.binding.key)) &&
+      ORDERED_SOURCES.includes(scheduleSourceOf(s.binding.key)) &&
       s.binding.album_ids === null
   );
 
@@ -2962,17 +2849,8 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
       if (!s.id || !scheduleFromServer(s)) continue;
       const b = s.binding;
       if (!b.key) {
-        if (loadedScheduleBindings.has(s.id) || b.page_id !== null) {
-          await setScheduleBinding(
-            deviceId,
-            s.id,
-            '',
-            null,
-            b.rotation_order,
-            undefined,
-            undefined,
-            b.page_id
-          );
+        if (loadedScheduleBindings.has(s.id)) {
+          await setScheduleBinding(deviceId, s.id, '');
           loadedScheduleBindings.delete(s.id);
         }
         continue;
@@ -2990,10 +2868,11 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
         source === 'url_proxy' && b.addresses !== null
           ? addressesIn(b.addresses)
           : undefined,
-        b.page_id
+        source === 'page' ? b.page_id : undefined,
+        source === 'page' ? changedSpots(s.id, b.page_id, b.setups) : undefined
       );
       loadedScheduleBindings.add(s.id);
-      if (orderedSources.includes(source) && b.album_ids !== null) {
+      if (ORDERED_SOURCES.includes(source) && b.album_ids !== null) {
         await setScheduleAlbums(deviceId, s.id, source, b.album_ids);
       }
     }
@@ -3026,44 +2905,6 @@ const calendarConnections = computed(() =>
 const calendarAccounts = computed(() =>
   calendarConnections.value.filter((c) => c.connected)
 );
-const calendarAccountOptions = computed(() =>
-  calendarAccounts.value.map((c) => ({
-    value: c.id,
-    title: c.config.email ? `${c.name} (${c.config.email})` : c.name,
-  }))
-);
-const deviceCalendars = ref<any[]>([]);
-const deviceCalendarsLoading = ref(false);
-const deviceCalendarsHint = ref('');
-// Only the latest request may fill the list: switching accounts while the
-// previous account's calendars are still loading must not leave those on
-// screen under the new account.
-let deviceCalendarsRequest = 0;
-const loadDeviceCalendars = async (accountId: number | null | undefined) => {
-  const request = ++deviceCalendarsRequest;
-  deviceCalendars.value = [];
-  deviceCalendarsHint.value = '';
-  if (!accountId) {
-    deviceCalendarsLoading.value = false;
-    return;
-  }
-  deviceCalendarsLoading.value = true;
-  try {
-    const calendars = await connectionsStore.calendars(accountId);
-    if (request !== deviceCalendarsRequest) return;
-    deviceCalendars.value = calendars;
-  } catch (e: any) {
-    if (request !== deviceCalendarsRequest) return;
-    deviceCalendarsHint.value =
-      e.response?.status === 403
-        ? 'This account was signed in without calendar access; sign in again under Settings → Calendar.'
-        : 'Could not load the calendars of this account.';
-  } finally {
-    if (request === deviceCalendarsRequest)
-      deviceCalendarsLoading.value = false;
-  }
-};
-
 // Edit Device State
 const showEditDeviceDialog = ref(false);
 const editingDevice = reactive<Partial<Device>>({});
@@ -3083,51 +2924,38 @@ const showsReleaseChannel = computed(
     !deviceHostMoved.value
 );
 const deviceDialogTab = ref('general');
-// The pages of the edited frame; null when they could not be loaded
-const framePages = ref<FramePage[] | null>([]);
-const framePage = computed(() =>
-  framePages.value?.find((p) => p.id === editingDevice.page_id)
-);
-const loadPages = async () => {
-  const id = editingDevice.id;
-  if (!id) return;
-  let pages: FramePage[] | null = null;
-  try {
-    pages = await getPages(id);
-  } catch {
-    // The Pages tab says so
-  }
-  if (id === editingDevice.id) framePages.value = pages;
+// What the frame's settings from before there were pages still put on a photo
+const overlayLeft = computed(() => {
+  const d = editingDevice;
+  const all = [
+    d.show_date && 'the date',
+    d.show_photo_date && 'when a photo was taken',
+    d.show_weather && 'the weather',
+    d.show_calendar && 'events',
+  ].filter(Boolean);
+  return all.join(', ').replace(/, ([^,]*)$/, ' and $1');
+});
+const dropOverlay = () => {
+  editingDevice.show_date = editingDevice.show_photo_date = false;
+  editingDevice.show_weather = editingDevice.show_calendar = false;
 };
-// The server has taken it off the frame and its schedules
-const pageDeleted = (id: number) => {
-  const without = (own?: number | null) => (own === id ? null : (own ?? null));
-  editingDevice.page_id = without(editingDevice.page_id);
-  for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
-    s.binding.page_id = without(s.binding.page_id);
-  }
-  const listed = availableDevices.value.find((d) => d.id === editingDevice.id);
-  if (listed) {
-    listed.page_id = without(listed.page_id);
-    for (const b of listed.schedule_bindings || []) {
-      b.page_id = without(b.page_id);
-    }
-  }
-  const loaded = loadedForm.value;
-  if (loaded) {
-    loaded.pages = JSON.stringify(JSON.parse(loaded.pages), (_, v) =>
-      v === id ? undefined : v
-    );
-  }
-};
-const askFramePassword = async () => {
-  if (editingDevice.id) await reflectFrameRefusal(editingDevice.id);
-  return (await promptForEditingDevice()).saved;
+// Whether there is a photo by itself to preview
+const showsOnlyPages = computed(() => {
+  if (!serverSource.value) return false;
+  if (!deviceSupportsSchedules.value) return selectedSource.value === 'page';
+  return (deviceConfig.rotate_schedules as ScheduleItem[]).every(
+    (s) => scheduleFromServer(s) && s.binding.key === 'page'
+  );
+});
+const askFramePassword = async (id: number) => {
+  await reflectFrameRefusal(id);
+  const device = availableDevices.value.find((d) => d.id === id);
+  return !!device && (await promptFramePassword(device)).saved;
 };
 // Taller for the previews above the picture settings
 const editDialogHeight = computed(() => {
   if (isAddingDevice.value || smAndDown.value) return undefined;
-  return ['autoRotate', 'pages', 'processing'].includes(deviceDialogTab.value)
+  return ['autoRotate', 'processing'].includes(deviceDialogTab.value)
     ? 'min(92vh, 860px)'
     : 'min(80vh, 540px)';
 });
@@ -3433,27 +3261,6 @@ watch(
   }
 );
 
-// Auto-fill weather coordinates from first device that has them
-watch(
-  () => editingDevice.show_weather,
-  (enabled) => {
-    if (!enabled) return;
-    // Only fill if lat/lon are empty
-    if (editingDevice.weather_lat && editingDevice.weather_lon) return;
-    const donor = availableDevices.value.find(
-      (d: Device) =>
-        d.show_weather &&
-        d.weather_lat &&
-        d.weather_lon &&
-        d.id !== editingDevice.id
-    );
-    if (donor) {
-      editingDevice.weather_lat = donor.weather_lat;
-      editingDevice.weather_lon = donor.weather_lon;
-    }
-  }
-);
-
 const orientationOptions = computed(() =>
   panelOrientationOptions(editingDevice.width, editingDevice.height)
 );
@@ -3660,11 +3467,14 @@ const loadDeviceConfig = async (
 
 // What a save stores, compared with what was loaded: Save works on a change.
 // Empty, missing and off are the same to the server; an angle of 0 isn't.
+// On a page they aren't: an empty setting there replaces the page's own
+const spotsText = (setups: Record<number, Spots>, page?: number | null) =>
+  JSON.stringify(setups[page ?? 0]);
 const formText = (value: unknown) =>
   JSON.stringify(value, (_, v) => (v === 0 ? v : v || undefined));
 const albumsText = (idsOf: (source: string) => number[] | undefined) =>
   formText(
-    orderedSources.map((source) =>
+    ORDERED_SOURCES.map((source) =>
       [...(idsOf(source) || [])].sort((a, b) => a - b)
     )
   );
@@ -3696,24 +3506,30 @@ const deviceForm = (device: Partial<Device> = editingDevice) => {
       config,
       deviceSupportsSchedules.value
         ? null
-        : [image_url, useThisServer.value, deviceSourceKey.value],
+        : [
+            image_url,
+            useThisServer.value,
+            deviceSourceKey.value,
+            deviceSourceKey.value === 'page' && [
+              device.page_id,
+              spotsText(deviceSetups.value, device.page_id),
+            ],
+          ],
       deviceProcessing,
       devicePalette,
       grayscaleCal,
     ]),
     schedules: formText(
       (rotate_schedules as ScheduleItem[]).map(({ raw, binding, ...s }) => {
-        const { albums, page_id, ...shown } = binding;
+        const { albums, page_id, setups, ...rest } = binding;
+        const shown =
+          rest.key === 'page'
+            ? { ...rest, page_id, spots: spotsText(setups, page_id) }
+            : rest;
         return [s, scheduleFromServer({ ...s, raw, binding }) && shown];
       })
     ),
     albums: albumsText((source) => frameAlbumIds[source]?.value),
-    pages: formText([
-      device.page_id,
-      (rotate_schedules as ScheduleItem[]).map(
-        (s) => scheduleFromServer(s) && [s.id, s.binding.page_id]
-      ),
-    ]),
   };
 };
 const loadedForm = ref<ReturnType<typeof deviceForm> | null>(null);
@@ -3771,7 +3587,10 @@ const syncFromDevice = async () => {
     const updated = availableDevices.value.find(
       (d: Device) => d.id === editingDevice.id
     );
-    if (updated) Object.assign(editingDevice, updated);
+    if (updated) {
+      Object.assign(editingDevice, updated);
+      takeSetups(updated);
+    }
     deviceAddresses.value = (editingDevice.image_urls || []).join('\n');
     // Reload device config to reflect synced values, and the schedules'
     // photo sources, which a save would otherwise clear
@@ -3787,7 +3606,6 @@ const syncFromDevice = async () => {
     loadedForm.value = {
       ...read,
       schedules: deviceForm().schedules,
-      pages: deviceForm({ page_id: updated?.page_id }).pages,
       ...(loadedForm.value && { albums: loadedForm.value.albums }),
     };
     reread = false;
@@ -3831,22 +3649,27 @@ const layoutSettings = computed<LayoutSettings>(() => ({
   display_type: editingDevice.display_type,
 }));
 
-const filteredLayoutOptions = computed(() =>
-  layoutsForOrientation(
-    deviceConfig.display_orientation || editingDevice.orientation || 'landscape'
-  )
-);
-
-// Auto-select first layout if current layout is not valid for orientation
-watch(
-  () => deviceConfig.display_orientation,
-  () => {
-    const valid = filteredLayoutOptions.value.map((o) => o.value);
-    if (editingDevice.layout && !valid.includes(editingDevice.layout)) {
-      editingDevice.layout = valid[0] || 'photo_overlay';
-    }
-  }
-);
+// What a page is previewed on, and what a first setup of one starts with
+const framePanel = computed<LayoutSettings>(() => ({
+  width: editingDevice.width || 800,
+  height: editingDevice.height || 480,
+  orientation: layoutSettings.value.orientation,
+  display_mode: deviceProcessing.scaleMode,
+  display_type: editingDevice.display_type,
+}));
+const pageData = computed<FrameData>(() => {
+  const account =
+    editingDevice.calendar_connection_id || calendarAccounts.value[0]?.id;
+  return {
+    place: knownPlace([editingDevice, ...availableDevices.value]),
+    ...(calendarAccounts.value.some((c) => c.id === account) && {
+      calendar: {
+        id: editingDevice.calendar_id || '',
+        connection_id: account!,
+      },
+    }),
+  };
+});
 
 // The gallery follows the open source. One that is not (or no longer) known
 // leads back to them all once the connections have loaded.
@@ -3884,28 +3707,6 @@ watch(
 const availableDevices = ref<Device[]>([]);
 const devicesLoaded = ref(false);
 const devicesFailed = ref(false);
-
-// The device dialog: a frame showing a calendar needs an account; one
-// without a stored choice gets the first connected account, which is also
-// what the server falls back to. The calendars follow the account, and a
-// calendar picked from one account is dropped when the user switches to
-// another (the select's update handler), since the new account may not be
-// able to read it.
-watch(
-  () => [
-    showEditDeviceDialog.value,
-    editingDevice.show_calendar,
-    editingDevice.calendar_connection_id,
-  ],
-  ([open, show, account]) => {
-    if (!open || !show) return;
-    if (!account && calendarAccounts.value.length > 0) {
-      editingDevice.calendar_connection_id = calendarAccounts.value[0].id;
-      return; // the watcher runs again with the account set
-    }
-    loadDeviceCalendars(account as number | null | undefined);
-  }
-);
 
 const isAddingDevice = ref(false);
 
@@ -3994,8 +3795,9 @@ const editDevice = async (device: Device) => {
   scheduleSourcesReady.value = false;
   loadedForm.value = null;
   editingDevice.page_id = device.page_id ?? null;
-  framePages.value = [];
-  void loadPages();
+  takeSetups(device);
+  photosBefore.value = undefined;
+  void pagesStore.fetch();
   const generation = ++editLoadGeneration;
   deviceConfigState.value = 'loading';
   deviceGalleryAlbumIds.value = [];
@@ -4074,7 +3876,6 @@ const editDevice = async (device: Device) => {
   loadedForm.value = {
     ...read,
     schedules: deviceForm().schedules,
-    pages: deviceForm({ page_id: device.page_id }).pages,
     albums: albumsText((source) => readAlbums[source]),
   };
   scheduleSourcesReady.value = true;
@@ -4102,13 +3903,6 @@ const saveDevice = async () => {
   if (tzProblem.value !== null) {
     showMessage(`Time zone: ${tzProblem.value}`, true);
     return;
-  }
-  if (editingDevice.show_weather) {
-    // 0 is none to the server
-    if (!editingDevice.weather_lat || !editingDevice.weather_lon) {
-      showMessage('Choose a place for the weather', true);
-      return;
-    }
   }
   savingDeviceConfig.value = true;
   // Set when the frame refused the direct config push: the prompt for its
@@ -4166,6 +3960,18 @@ const saveDevice = async () => {
           : null;
 
       const ownAddresses = !keepSource && deviceSource === 'url_proxy';
+      const ownPage = !keepSource && deviceSource === 'page';
+      if (ownPage && !editingDevice.page_id) {
+        showMessage('Choose a page', true);
+        return;
+      }
+      const spots = ownPage
+        ? changedSpots('', editingDevice.page_id, deviceSetups.value)
+        : undefined;
+      if (spots && !pageReady(editingDevice.page_id!, deviceSetups.value)) {
+        showMessage('Something on the page is still to be chosen', true);
+        return;
+      }
       if (ownAddresses && addressProblem(deviceAddresses.value)) {
         showMessage(
           `Web addresses: ${addressProblem(deviceAddresses.value)}`,
@@ -4279,7 +4085,8 @@ const saveDevice = async () => {
         editingDevice.max_calendar_events || 0,
         editingDevice.rotation_order,
         ownAddresses ? addressesIn(deviceAddresses.value) : undefined,
-        editingDevice.page_id ?? null
+        ownPage ? editingDevice.page_id : undefined,
+        spots
       );
 
       // Write-only: only send when the field was filled in. Blank leaves any

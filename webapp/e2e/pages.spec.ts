@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   addFrame,
   choose,
@@ -33,39 +33,33 @@ const connectHome = (server: Backend, url: string) =>
     settings: { home_assistant_url: url, home_assistant_token: HOME_TOKEN },
   });
 
-const zone = (page: Page, title: string) =>
-  dialog(page).locator('.zone').filter({ hasText: title });
-const addWidget = async (page: Page, to: string, widget: string) => {
-  await zone(page, to)
-    .getByRole('button', { name: /Add widget/ })
-    .click();
-  await page
+const editorOf = (page: Page) => page.locator('.page-editor');
+const pageTile = (page: Page, name: string) =>
+  page.locator('.page-tile').filter({ hasText: name });
+const menuItem = (page: Page, text: string) =>
+  page
     .locator('.v-overlay--active .v-list-item')
-    .filter({ hasText: widget })
-    .first()
-    .click();
+    .filter({ hasText: text })
+    .first();
+const addWidget = async (page: Page, widget: string) => {
+  await editorOf(page).getByRole('button', { name: 'Add widget' }).click();
+  await menuItem(page, widget).click();
 };
-const pickEntity = async (
-  page: Page,
-  to: string,
-  field: string,
-  typed: string
-) => {
-  await zone(page, to).getByLabel(field, { exact: true }).last().fill(typed);
-  await page
-    .locator('.v-overlay--active .v-list-item')
-    .filter({ hasText: typed })
-    .first()
-    .click();
-};
+const previewIn = (from: Locator) =>
+  from.frameLocator('iframe[title="How the picture is laid out"]');
 
-test('a dashboard with Home Assistant data is made, shown and put on a schedule', async ({
+test('a page is made once, and each frame has its own on it', async ({
   app,
   server,
   frame,
   track,
 }, testInfo) => {
   test.setTimeout(120_000);
+  const look = async (name: string) =>
+    testInfo.attach(name, {
+      body: await app.screenshot(),
+      contentType: 'image/png',
+    });
   const home = await track(startFakeHome());
   await connectHome(server, home.url);
   const f = await frame({
@@ -77,135 +71,193 @@ test('a dashboard with Home Assistant data is made, shown and put on a schedule'
     },
   });
   await addFrame(app, f.host);
-  await expect(dialog(app).locator('.v-card-title')).toHaveText('Kitchen');
-  await dialog(app).getByRole('tab', { name: 'Pages' }).click();
-  await dialog(app).getByRole('button', { name: 'Add page' }).click();
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
 
-  const editor = app.locator('.page-editor');
+  // Two come with the server
+  await app.getByRole('tab', { name: 'Pages' }).click();
+  await expect(app.locator('.page-tile')).toHaveCount(2);
+  await expect(
+    previewIn(pageTile(app, 'Full photo')).locator('img.widget').first()
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    previewIn(pageTile(app, 'Photo with info panel'))
+      .locator('img.widget')
+      .first()
+  ).toBeVisible({ timeout: 30_000 });
+  await look('pages');
+
+  await app.getByRole('button', { name: 'Add page' }).click();
+  await app.getByRole('button', { name: /^Photo and cards/ }).click();
+  const editor = editorOf(app);
   await editor.getByLabel('Name', { exact: true }).fill('Morning');
-  await addWidget(app, 'Cards', 'Value');
-  // Not without what it needs
+  await addWidget(app, 'To-do list');
+  await expect(
+    editor.getByText('Chosen on each frame that shows the page: list')
+  ).toBeVisible();
+  await editor.getByRole('button', { name: 'Tall' }).click();
+  await editor.getByTitle('Yellow').click();
+  await expect(
+    editor.getByRole('button', { name: 'Edit To-do list' })
+  ).toBeVisible({ timeout: 30_000 });
+  await look('editor-widget');
+  await editor.getByRole('button', { name: 'All widgets' }).click();
+  await addWidget(app, 'Value');
+  await editor.getByRole('button', { name: 'All widgets' }).click();
+  await look('editor');
   await editor.getByRole('button', { name: 'Save page' }).click();
-  await expect(editor.getByText('Not finished: Value')).toBeVisible();
-  await expect(editor.getByText('Needed for this widget')).toBeVisible();
+  await expect(editor).toBeHidden();
+  await expect(pageTile(app, 'Morning')).toContainText('Not on a frame yet');
 
-  await pickEntity(app, 'Cards', 'Entity', 'Living room');
-  await addWidget(app, 'Cards', 'To-do list');
-  await pickEntity(app, 'Cards', 'List', 'Shopping');
-  await addWidget(app, 'Cards', 'Chart');
-  await pickEntity(app, 'Cards', 'Entity', 'Living room');
-  await choose(
-    app,
-    zone(app, 'Cards').getByLabel('Size of the card').last(),
-    'Wide'
-  );
-
-  const preview = editor.frameLocator(
-    'iframe[title="How the picture is laid out"]'
-  );
-  // Each is a picture of the widget, with what it says as its text
-  await expect(preview.locator('img[alt*="21.4"]')).toHaveCount(2, {
+  // On a schedule, with what this frame is to show there
+  await app.getByRole('tab', { name: 'Frames' }).click();
+  await frameTile(app, 'Kitchen').click();
+  await dialog(app).getByRole('tab', { name: 'Auto rotate' }).click();
+  await dialog(app).getByTitle('Edit schedule 1').click();
+  const schedule = app.locator('.schedule-dialog');
+  await choose(app, schedule.getByLabel('Source'), 'This server');
+  await choose(app, schedule.getByLabel('Source on this server'), 'Page');
+  await choose(app, schedule.getByLabel('Page', { exact: true }), 'Morning');
+  const row = (name: string) =>
+    schedule.locator('.v-list-item').filter({ hasText: name });
+  await expect(row('Weather')).toContainText('Not shown');
+  await expect(row('To-do list')).toContainText('to be chosen');
+  const done = schedule.getByRole('button', { name: 'Done' });
+  await expect(done).toBeDisabled();
+  await row('To-do list').click();
+  await schedule.getByLabel('List', { exact: true }).fill('Shopping');
+  await menuItem(app, 'Shopping').click();
+  await schedule.getByRole('button', { name: 'All widgets' }).click();
+  // Another widget in the place of the value
+  await row('Value').click();
+  await choose(app, schedule.getByLabel('Shows'), 'Chart');
+  await schedule.getByLabel('Entity', { exact: true }).fill('Living room');
+  await menuItem(app, 'Living room').click();
+  await expect(previewIn(schedule).locator('img[alt*="Milk"]')).toHaveCount(1, {
     timeout: 30_000,
   });
-  await expect(preview.locator('img[alt*="Milk"]')).toHaveCount(1);
-  await testInfo.attach('editor', {
-    body: await app.screenshot(),
-    contentType: 'image/png',
-  });
-  await editor.getByRole('button', { name: 'Save page' }).click();
-  await expect(editor).toBeHidden();
-
-  const row = dialog(app).locator('.page-row').filter({ hasText: 'Morning' });
-  await expect(row).toContainText('Dashboard: Date, Value, To-do list, Chart');
-  await testInfo.attach('pages', {
-    body: await app.screenshot(),
-    contentType: 'image/png',
-  });
-  // Opened again it is as it was saved, also the date without settings
-  await row.getByTitle('Edit Morning').click();
-  await expect(zone(app, 'Heading, left')).toContainText('Date');
-  await expect(zone(app, 'Cards')).toContainText('todo.shopping');
-  await editor.getByRole('button', { name: 'Cancel' }).click();
-  await expect(editor).toBeHidden();
-  await row.getByTitle('Show Morning on the frame').click();
-  await expect(snackbar(app)).toHaveText('The frame shows the page.', {
-    timeout: 60_000,
-  });
-  expect(f.requests('/api/display-image', 'POST')).toHaveLength(1);
-
-  // The first schedule shows it, and needs no photo source
-  await dialog(app).getByRole('tab', { name: 'Auto rotate' }).click();
-  const schedule = app.locator('.schedule-dialog');
-  await dialog(app).getByTitle('Edit schedule 1').click();
-  await choose(app, schedule.getByLabel('Source'), 'This server');
-  await expect(schedule.getByLabel('Source on this server')).toBeVisible();
-  await choose(app, schedule.getByLabel('Page', { exact: true }), 'Morning');
-  await expect(schedule.getByLabel('Source on this server')).toHaveCount(0);
-  await testInfo.attach('schedule', {
-    body: await app.screenshot(),
-    contentType: 'image/png',
-  });
-  await schedule.getByRole('button', { name: 'Done' }).click();
+  await look('setup-widget');
+  await schedule.getByRole('button', { name: 'All widgets' }).click();
+  await expect(row('Chart')).toContainText('sensor.');
+  await look('setup');
+  await done.click();
   await expect(dialog(app).getByText('every day · Morning')).toBeVisible();
   await dialog(app).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(snackbar(app)).toHaveText('Frame saved and its settings sent.');
 
   const [device] = await server.api('GET', 'devices');
-  const [page] = await server.api('GET', `devices/${device.id}/pages`);
-  expect(device.page_id).toBeNull();
+  const page = (await server.api('GET', 'pages')).find(
+    (one: any) => one.name === 'Morning'
+  );
   expect(device.schedule_bindings).toEqual([
-    expect.objectContaining({ schedule_id: '0a1b2c30', page_id: page.id }),
+    expect.objectContaining({
+      schedule_id: '0a1b2c30',
+      source: 'page',
+      page_id: page.id,
+    }),
   ]);
-  expect(page.items.map((i: any) => [i.widget, i.zone, i.size ?? ''])).toEqual([
-    ['core/date', 'start', ''],
-    ['core/ha-value', 'cards', ''],
-    ['core/ha-todo', 'cards', ''],
-    ['core/ha-chart', 'cards', 'wide'],
-  ]);
+  const spots = device.page_setups[0].spots;
+  const spotOf = (widget: string) =>
+    spots[page.items.find((i: any) => i.widget === widget).id];
+  expect(spotOf('core/weather')).toEqual({ widget: 'none' });
+  expect(spotOf('core/ha-todo').settings).toEqual({
+    entity: 'todo.shopping',
+  });
+  expect(spotOf('core/ha-value').widget).toBe('core/ha-chart');
+  expect(page.items.map((i: any) => i.widget)).toContain('core/ha-value');
+  expect(JSON.stringify(page.items)).not.toContain('todo.shopping');
 
-  // Deleted, the schedule is back on the standard page
-  await frameTile(app, 'Kitchen').click();
-  await dialog(app).getByRole('tab', { name: 'Pages' }).click();
-  await dialog(app).getByTitle('Delete Morning').click();
+  // The page says who shows it, and can be shown there at once
+  await app.getByRole('tab', { name: 'Pages' }).click();
+  await expect(pageTile(app, 'Morning')).toContainText('On Kitchen');
+  await app.getByRole('button', { name: 'More for Morning' }).click();
+  await menuItem(app, 'Kitchen').click();
+  await expect(snackbar(app)).toHaveText('Kitchen shows the page.', {
+    timeout: 60_000,
+  });
+  expect(f.requests('/api/display-image', 'POST')).toHaveLength(1);
+
+  // It stays as long as a frame shows it
+  await app.getByRole('button', { name: 'More for Morning' }).click();
+  await menuItem(app, 'Delete').click();
   await confirm(app);
-  await expect(row).toHaveCount(0);
-  await dialog(app).getByRole('tab', { name: 'Auto rotate' }).click();
-  await expect(dialog(app).getByText('every day · Morning')).toHaveCount(0);
   await expect(
-    dialog(app).getByRole('button', { name: 'Save', exact: true })
-  ).toBeDisabled();
+    app.getByText('The page “Morning” is used by the frame Kitchen.')
+  ).toBeVisible();
 });
 
-test('the standard page is customized, and looks the same', async ({
+test('a frame without schedules moves its overlay to a page', async ({
   app,
   server,
   frame,
-}) => {
-  const f = await frame({ name: 'Hall' });
+}, testInfo) => {
+  const f = await frame({
+    name: 'Hall',
+    config: {
+      auto_rotate: true,
+      rotate_cron: ['0 8 *'],
+      rotation_mode: 'storage',
+    },
+  });
   await addFrame(app, f.host);
+  await expect(dialog(app).locator('.v-card-title')).toHaveText('Hall');
+  // As an older app sets it
+  const [added] = await server.api('GET', 'devices');
+  await server.api('PUT', `devices/${added.id}`, {
+    ...added,
+    show_date: true,
+    show_weather: true,
+    weather_lat: 25.5,
+    weather_lon: 121.5,
+  });
+  await app.reload();
+  await frameTile(app, 'Hall').click();
   const d = dialog(app);
-  await expect(d.locator('.v-card-title')).toHaveText('Hall');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await d.getByLabel("Today's date").check();
-  const frameOf = (from: ReturnType<typeof dialog>) =>
-    from.frameLocator('iframe[title="How the picture is laid out"]');
-  const date = frameOf(d).locator('img.widget');
-  await expect(date).toHaveCount(1, { timeout: 30_000 });
-  const before = await date.getAttribute('src');
-
-  await d.getByRole('tab', { name: 'Pages' }).click();
-  await d.getByRole('button', { name: 'Customize' }).click();
-  const editor = app.locator('.page-editor');
-  const own = editor
-    .frameLocator('iframe[title="How the picture is laid out"]')
-    .locator('img.widget');
-  await expect(own).toHaveCount(1, { timeout: 30_000 });
-  expect(await own.getAttribute('src')).toBe(before);
-  await editor.getByRole('button', { name: 'Save page' }).click();
-  await expect(d.getByText('Press Save below')).toBeVisible();
+  await expect(
+    d.getByText('still puts the date and the weather on its photos')
+  ).toBeVisible();
+  await testInfo.attach('old', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
+  await d.getByRole('button', { name: 'Remove' }).click();
+  await choose(app, d.getByLabel('Source', { exact: true }), 'This server');
+  await choose(app, d.getByLabel('Source on this server'), 'Page');
+  await choose(
+    app,
+    d.getByLabel('Page', { exact: true }),
+    'Photo with info panel'
+  );
+  const calendar = d.locator('.v-list-item').filter({ hasText: 'Calendar' });
+  await expect(calendar).toContainText('Not shown');
+  await expect(previewIn(d).locator('img.widget').first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await testInfo.attach('old-page', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
   await d.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(snackbar(app)).toHaveText('Frame saved and its settings sent.');
   const [device] = await server.api('GET', 'devices');
-  const [page] = await server.api('GET', `devices/${device.id}/pages`);
-  expect(device.page_id).toBe(page.id);
+  expect(device).toMatchObject({
+    source: 'page',
+    page_id: 2,
+    show_date: false,
+    show_weather: false,
+  });
+  expect(device.page_setups).toEqual([
+    {
+      device_id: device.id,
+      schedule_id: '',
+      page_id: 2,
+      spots: {
+        photo: {
+          settings: { photos: expect.objectContaining({ source: 'gallery' }) },
+        },
+        weather: { settings: { place: { lat: 25.5, lon: 121.5 } } },
+        calendar: { widget: 'none' },
+      },
+    },
+  ]);
 });

@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -15,7 +16,7 @@ import {
 import { startImageHost } from './support/fakes';
 import { FIXTURES_DIR } from './support/paths';
 
-const save = (page: import('@playwright/test').Page) =>
+const save = (page: Page) =>
   dialog(page).getByRole('button', { name: 'Save', exact: true }).click();
 
 test('adding a frame reads its name and model, and opens it for editing', async ({
@@ -815,6 +816,19 @@ test('the Home Assistant URL set here reaches the frame', async ({
   expect(f.state.config.ha_url).toBe('http://ha.local:8123');
 });
 
+const fromStorage = {
+  auto_rotate: true,
+  rotate_cron: ['0 8 *'],
+  rotation_mode: 'storage',
+};
+const showPage = async (app: Page, name: string) => {
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await choose(app, d.getByLabel('Source', { exact: true }), 'This server');
+  await choose(app, d.getByLabel('Source on this server'), 'Page');
+  await choose(app, d.getByLabel('Page', { exact: true }), name);
+};
+
 test('the weather is for a town found by name', async ({ app, frame }) => {
   // Not the real place search
   await app.route('**/api/weather/places?*', (route) =>
@@ -830,67 +844,56 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
       ],
     })
   );
-  const f = await frame({ name: 'Hall' });
+  const f = await frame({ name: 'Hall', config: fromStorage });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await d.getByLabel('Weather', { exact: true }).check();
+  const weather = d.locator('.v-list-item').filter({ hasText: 'Weather' });
+  await showPage(app, 'Full photo');
+  await weather.click();
+  await choose(app, d.getByLabel('Shows'), 'Weather');
   await d.getByLabel('Weather for').fill('taip');
   await app.getByRole('option', { name: 'Taipei, Taipei City' }).click();
   await expect(d.getByLabel('Weather for')).toHaveValue(/Taipei City, Taiwan/);
-  if (process.env.SHOTS) {
-    await app.screenshot({ path: `${process.env.SHOTS}/weather.png` });
-  }
   await save(app);
   await expect(d).toBeHidden();
   await frameTile(app, 'Hall').click();
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await weather.click();
   await expect(d.getByText('25.05, 121.53')).toBeVisible();
 });
 
-test('the picture style is previewed as the server lays it out', async ({
+test('a page is previewed as the server lays it out', async ({
   app,
   frame,
 }) => {
-  const f = await frame({ name: 'Hall' });
+  const f = await frame({ name: 'Hall', config: fromStorage });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('tab', { name: 'Auto rotate' }).click();
   const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
-  await expect(preview.locator('img.photo')).toBeVisible();
-  await expect(preview.locator('.overlay')).toHaveCount(0);
-
-  await d.getByLabel("Today's date").check();
+  await showPage(app, 'Full photo');
   await expect(preview.locator('.overlay')).toBeVisible();
-  await expect(preview.locator('img.widget')).toHaveCount(1);
-  await d.getByLabel('Weather', { exact: true }).check();
-  await expect(preview.getByAltText('21.5')).toBeVisible();
-  await d.getByText('Side panel').click();
+  await expect(preview.locator('img.widget').first()).toBeVisible();
+  await choose(
+    app,
+    d.getByLabel('Page', { exact: true }),
+    'Photo with info panel'
+  );
   await expect(preview.locator('.layout-side_panel .info-panel')).toBeVisible();
 
-  // Still in sight down here, all of it
-  await expect(d.locator('.layout-preview-box')).toBeInViewport({ ratio: 1 });
-  const box = (await d.locator('.layout-preview-box').boundingBox())!;
-  const page = (await d.locator('.layout-preview-box iframe').boundingBox())!;
-  expect(Math.abs(page.width - box.width)).toBeLessThan(2);
-  expect(Math.abs(page.height - box.height)).toBeLessThan(2);
-  // Beside the options, and larger than above them on a phone
-  const option = d.getByLabel('Date format');
-  const beside = (await option.boundingBox())!;
-  expect(box.x).toBeGreaterThan(beside.x + beside.width);
-  expect(box.width).toBeGreaterThan(380);
-  if (process.env.SHOTS) {
-    await app.screenshot({ path: `${process.env.SHOTS}/layout.png` });
-  }
+  // All of it, also on a phone
+  const whole = async () => {
+    const box = d.locator('.layout-preview-box');
+    await box.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await expect(box).toBeInViewport({ ratio: 0.99 });
+    const page = (await box.locator('iframe').boundingBox())!;
+    const { width, height } = (await box.boundingBox())!;
+    expect(Math.abs(page.width - width)).toBeLessThan(2);
+    expect(Math.abs(page.height - height)).toBeLessThan(2);
+    return width;
+  };
+  expect(await whole()).toBeGreaterThan(380);
   await app.setViewportSize({ width: 390, height: 700 });
-  await option.scrollIntoViewIfNeeded();
-  await expect(d.locator('.layout-preview-box')).toBeInViewport({ ratio: 1 });
-  const above = (await d.locator('.layout-preview-box').boundingBox())!;
-  expect(above.height).toBeLessThan(200);
-  expect(above.y + above.height).toBeLessThan((await option.boundingBox())!.y);
-  if (process.env.SHOTS) {
-    await app.screenshot({ path: `${process.env.SHOTS}/layout_390.png` });
-  }
+  await expect.poll(whole).toBeLessThan(390);
 });
 
 test('the picture style is previewed on a photo sent since the page was opened', async ({

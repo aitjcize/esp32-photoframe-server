@@ -142,13 +142,13 @@ describe('The page', () => {
   const selected = () =>
     document.querySelector('.v-tab[aria-selected="true"]')?.textContent?.trim();
 
-  it('opens on the frames, with Photos and Settings beside them', async () => {
+  it('opens on the frames, with Photos, Pages and Settings beside them', async () => {
     await mountSettings();
     expect(
       Array.from(document.querySelectorAll('.v-tab')).map((t) =>
         t.textContent?.trim()
       )
-    ).toEqual(['Frames', 'Photos', 'Settings']);
+    ).toEqual(['Frames', 'Photos', 'Pages', 'Settings']);
     expect(selected()).toBe('Frames');
     await click(tab('Settings')!);
     expect(document.body.textContent).toContain('Server URL for frames');
@@ -616,50 +616,24 @@ describe('Settings device dialog', () => {
     });
   });
 
-  it('refuses to save a weather overlay without coordinates', async () => {
-    await mountSettings();
-    await click(editButton(0));
-    await click(tab('Auto rotate')!);
-    await click(inputByLabel('Weather'));
-    await click(findButton('Save', '.v-dialog'));
-    expect(snackbar.message).toBe('Choose a place for the weather');
-    expect(backend.calls('PUT devices/1')).toHaveLength(0);
-  });
-
-  it('asks how many calendar events to show only while the calendar is on', async () => {
-    const calendarAccount = {
-      id: 5,
-      source: 'google_calendar',
-      name: 'Home',
-      enabled: true,
-      connected: true,
-      config: {},
-      created_at: '',
-    };
+  it('says what an older app left on the photos, and takes it off', async () => {
+    const left = { show_date: true, show_weather: true, show_calendar: true };
     await mountSettings({
-      'GET devices': { data: [{ ...colorFrame, max_calendar_events: 7 }] },
-      'GET connections': { data: [calendarAccount] },
-      'GET connections/5/calendars': { data: [] },
+      'GET devices': { data: [{ ...colorFrame, ...left }] },
     });
     await click(editButton(0));
     await click(tab('Auto rotate')!);
-    const label = 'Events to show';
-    expect(() => inputByLabel(label)).toThrow();
-    await click(inputByLabel('Calendar events'));
-    const shown = () =>
-      inputByLabel(label)
-        .closest('.v-field')!
-        .querySelector('.v-select__selection-text')?.textContent;
-    expect(shown()).toBe('7');
-
-    const vm = wrapper.vm as any;
-    vm.$.setupState.editingDevice.max_calendar_events = 0;
-    await flushPromises();
-    expect(shown()).toBe('Automatic');
+    expect(bodyText()).toContain(
+      'still puts the date, the weather and events on its photos'
+    );
+    await click(findButton('Remove', '.v-dialog'));
+    expect(bodyText()).not.toContain('still puts');
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
-      show_calendar: true,
-      max_calendar_events: 0,
+      show_date: false,
+      show_photo_date: false,
+      show_weather: false,
+      show_calendar: false,
     });
   });
 
@@ -1379,6 +1353,7 @@ describe('Settings frame schedules', () => {
       ai: null,
       addresses: null,
       page_id: null,
+      setups: {},
     });
     await click(tab('Auto rotate')!);
     expect(document.body.textContent).toContain(
@@ -1390,7 +1365,6 @@ describe('Settings frame schedules', () => {
       source: 'gallery',
       image_connection_id: null,
       rotation_order: 'newest_first',
-      page_id: null,
     });
     expect(
       backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
@@ -1404,10 +1378,31 @@ describe('Settings frame schedules', () => {
   });
 
   describe('pages', () => {
-    const pages = [
-      { id: 3, name: 'Morning', layout: 'dashboard', items: [] },
-      { id: 4, name: 'Evening', layout: 'side_panel', items: [] },
+    const value = {
+      id: 'core/ha-value',
+      name: 'Value',
+      description: '',
+      sizes: ['card'],
+      settings: [
+        { key: 'entity', type: 'ha_entity', label: 'Entity', required: true },
+      ],
+    };
+    const layouts = [
+      {
+        id: 'dashboard',
+        photo: false,
+        zones: ['cards'],
+        sizes: { cards: 'card' },
+      },
     ];
+    const items = [
+      { id: 'a', zone: 'cards', widget: 'core/ha-value', settings: {} },
+    ];
+    const pages = [
+      { id: 3, name: 'Morning', layout: 'dashboard', items, devices: [] },
+      { id: 4, name: 'Empty', layout: 'dashboard', items: [], devices: [] },
+    ];
+    const on = (entity: string) => ({ a: { settings: { entity } } });
     const open = async (device: object, binding: object = {}) => {
       const bound = { ...boundFrame.schedule_bindings[0], ...binding };
       await mountSettings({
@@ -1415,86 +1410,184 @@ describe('Settings frame schedules', () => {
         'GET devices': {
           data: [{ ...boundFrame, schedule_bindings: [bound], ...device }],
         },
-        'GET devices/1/pages': { data: pages },
-        'GET widgets': { data: { widgets: [], layouts: [] } },
-        'DELETE devices/1/pages/3': { data: {} },
+        'GET pages': { data: pages },
+        'GET widgets': { data: { widgets: [value], layouts } },
       });
       await click(editButton(0));
+      await flushPromises();
     };
-    const rows = () => {
-      const text = document.querySelectorAll('.schedule-summary');
-      return [...text].map((r) => r.textContent!.trim());
-    };
+    const setup = (schedule_id: string, page_id: number, entity: string) => ({
+      schedule_id,
+      page_id,
+      spots: on(entity),
+    });
+    const summary = () =>
+      document.querySelector('.schedule-summary')!.textContent!.trim();
     const save = () => click(findButton('Save', '.v-dialog'));
-    const canSave = () => !findButton('Save', '.v-dialog').disabled;
+    const sent = () =>
+      backend.calls('PUT devices/1/schedules/0a1b2c3d').at(-1)!.body;
 
-    it("shows a schedule's own page, and saves it with its photo source", async () => {
-      await open({ page_id: 3 }, { page_id: 4 });
+    it('shows the page of a schedule, and sends what is on it only when changed', async () => {
+      await open(
+        { page_setups: [setup('0a1b2c3d', 3, 'sensor.a'), setup('', 3, 'x')] },
+        { source: 'page', page_id: 3 }
+      );
       await click(tab('Auto rotate')!);
-      expect(rows()[0]).toContain('Evening · Gallery');
-      expect(bodyText()).toContain('This frame shows its page Morning');
+      expect(summary()).toMatch(/· Morning$/);
+      const { binding } = schedules()[0];
+      expect(binding.setups).toEqual({ 3: on('sensor.a') });
       await save();
-      expect(backend.calls('PUT devices/1')[0].body.page_id).toBe(3);
-      expect(
-        backend.calls('PUT devices/1/schedules/0a1b2c3d')[0].body
-      ).toMatchObject({ source: 'gallery', page_id: 4 });
+      expect(sent()).toMatchObject({ source: 'page', page_id: 3 });
+      expect(sent()).not.toHaveProperty('page_spots');
+
+      await click(editButton(0));
+      await flushPromises();
+      const again = schedules()[0].binding;
+      again.setups = { ...again.setups, 3: on('sensor.b') };
+      await flushPromises();
+      await save();
+      expect(sent().page_spots).toEqual(on('sensor.b'));
     });
 
-    it('asks for no photo source on a page without a photo', async () => {
-      await open({}, { page_id: 3 });
+    it('saves a setting emptied on a frame', async () => {
+      const titled = (title: string) => ({
+        a: { settings: { entity: 'sensor.a', title } },
+      });
+      await open(
+        {
+          page_setups: [
+            { schedule_id: '0a1b2c3d', page_id: 3, spots: on('sensor.a') },
+          ],
+        },
+        { source: 'page', page_id: 3 }
+      );
+      const state = (wrapper.vm as any).$.setupState;
+      state.saveDue = '';
+      await flushPromises();
+      expect(findButton('Save', '.v-dialog').disabled).toBe(true);
+      // The page has a title, and this frame none
+      const { binding } = schedules()[0];
+      binding.setups = { 3: titled('') };
+      await flushPromises();
+      expect(findButton('Save', '.v-dialog').disabled).toBe(false);
+      await save();
+      expect(sent().page_spots).toEqual(titled(''));
+    });
+
+    it('takes what is on the page from the server on a sync', async () => {
+      const frame = {
+        ...boundFrame,
+        source: 'page',
+        page_id: 3,
+        page_setups: [setup('', 3, 'sensor.a')],
+      };
+      await mountSettings({
+        'GET devices': { data: [frame] },
+        'GET devices/1/config': {
+          data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
+        },
+        'POST devices/1/refresh': { data: frame },
+        'GET pages': { data: pages },
+        'GET widgets': { data: { widgets: [value], layouts } },
+      });
+      await click(editButton(0));
+      await flushPromises();
+      const state = (wrapper.vm as any).$.setupState;
+      state.deviceSetups = { 3: on('sensor.b') };
+      await flushPromises();
+      await click(findButton('Sync from frame', '.v-dialog'));
+      await flushPromises();
+      expect(state.deviceSetups).toEqual({ 3: on('sensor.a') });
+      state.saveDue = '';
+      await flushPromises();
+      expect(findButton('Save', '.v-dialog').disabled).toBe(true);
+    });
+
+    it('is done with a schedule once its page has all it needs', async () => {
+      await open({}, { source: 'page', page_id: 3 });
       await click(tab('Auto rotate')!);
-      expect(rows()[0]).toMatch(/· Morning$/);
       await click(document.querySelector('button[title="Edit schedule 1"]')!);
-      expect(bodyText()).toContain('Shows no photo');
-      expect(bodyText()).not.toContain('Source on this server');
-      expect(bodyText()).not.toContain('Albums for this schedule');
+      expect(bodyText()).toContain('Entity: to be chosen');
+      expect(findButton('Done').disabled).toBe(true);
+      wrapper
+        .findComponent({ name: 'PageSetup' })
+        .vm.$emit('update:setups', { 3: on('sensor.a') });
+      await flushPromises();
+      expect(findButton('Done').disabled).toBe(false);
+      await click(findButton('Done'));
+      await save();
+      expect(sent().page_spots).toEqual(on('sensor.a'));
     });
 
-    it("shows a schedule with only a page the frame's photo source", async () => {
-      await open({}, { source: '', page_id: 4 });
-      const [first] = schedules();
-      expect(first.binding).toMatchObject({ key: 'fractal', page_id: 4 });
+    it('gives a schedule without a source the page of the frame', async () => {
+      await open({
+        source: 'page',
+        page_id: 3,
+        schedule_bindings: [],
+        page_setups: [setup('', 3, 'sensor.a')],
+      });
+      expect(schedules()[0].binding).toMatchObject({
+        key: 'page',
+        page_id: 3,
+        setups: { 3: on('sensor.a') },
+      });
+      await save();
+      expect(sent().page_spots).toEqual(on('sensor.a'));
+      expect(backend.calls('PUT devices/1')[0].body).not.toHaveProperty(
+        'page_spots'
+      );
+    });
+
+    it('shows on a frame without schedules what was its photo source', async () => {
+      await mountSettings({
+        'GET devices': {
+          data: [
+            {
+              ...colorFrame,
+              source: 'gallery',
+              rotation_order: 'oldest_first',
+            },
+          ],
+        },
+        'GET devices/1/albums': { data: { album_ids: [7] } },
+        'GET devices/1/config': {
+          data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
+        },
+        'GET pages': { data: pages },
+        'GET widgets': { data: { widgets: [value], layouts } },
+      });
+      await click(editButton(0));
+      await flushPromises();
+      const state = (wrapper.vm as any).$.setupState;
+      state.useThisServer = true;
+      state.deviceSourceKey = 'page';
       await click(tab('Auto rotate')!);
-      expect(rows()[0]).toContain('Evening · Fractal');
-    });
-
-    it("gives a schedule that had only a page the frame's page back", async () => {
-      await open({ source: '' }, { source: '', page_id: 3 });
-      schedules()[0].binding.page_id = null;
+      await flushPromises();
+      const page = wrapper.findComponent({ name: 'PageSetup' });
+      expect(page.props('data').photos).toEqual({
+        source: 'gallery',
+        connection_id: null,
+        album_ids: [7],
+        rotation_order: 'oldest_first',
+      });
+      await save();
+      expect(snackbar.message).toBe('Choose a page');
+      page.vm.$emit('update:pageId', 3);
+      page.vm.$emit('update:setups', { 3: {} });
       await flushPromises();
       await save();
-      const sent = backend.calls('PUT devices/1/schedules/0a1b2c3d');
-      expect(sent.map((c) => c.body)).toMatchObject([
-        { source: 'gallery', page_id: null },
-      ]);
-    });
-
-    it('clears the page along with the photo source', async () => {
-      await open({ source: '' }, { page_id: 3 });
-      Object.assign(schedules()[0].binding, { key: '', page_id: null });
+      expect(snackbar.message).toBe(
+        'Something on the page is still to be chosen'
+      );
+      expect(backend.calls('PUT devices/1')).toHaveLength(0);
+      page.vm.$emit('update:setups', { 3: on('sensor.a') });
       await flushPromises();
       await save();
-      const sent = backend.calls('PUT devices/1/schedules/0a1b2c3d');
-      expect(sent.map((c) => c.body)).toMatchObject([
-        { source: '', page_id: null },
-      ]);
-    });
-
-    it('takes a deleted page off the frame and its schedules', async () => {
-      await open({ page_id: 3 }, { page_id: 3 });
-      await click(tab('Pages')!);
-      await flushPromises();
-      await click(document.querySelector('button[title="Delete Morning"]')!);
-      await click(findButton('Confirm', '.v-dialog'));
-      await flushPromises();
-      expect(backend.calls('DELETE devices/1/pages/3')).toHaveLength(1);
-      expect(schedules()[0].binding.page_id).toBeNull();
-      const { editingDevice, loadedForm, deviceForm } = (wrapper.vm as any).$
-        .setupState;
-      expect(editingDevice.page_id).toBeNull();
-      // The server did it too, so there is nothing to save
-      expect(loadedForm.pages).toBe(deviceForm().pages);
-      expect(canSave()).toBe(true); // For the settings the frame never got
+      expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
+        source: 'page',
+        page_id: 3,
+        page_spots: on('sensor.a'),
+      });
     });
   });
 

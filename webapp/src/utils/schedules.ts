@@ -2,7 +2,7 @@
 // builder with a stable id, its own source settings and, on this server, its
 // own photo source binding.
 
-import type { AiSettings } from '../api';
+import type { AiSettings, Spots } from '../api';
 import {
   cardFromCron,
   compileCard,
@@ -46,8 +46,10 @@ export interface ScheduleBindingDraft {
   ai: AiSettings | null;
   // Its web addresses, one on each line; null for the frame's
   addresses: string | null;
-  // The page it shows: null for the frame's, 0 for the standard photo page
+  // The page it shows with the key 'page'
   page_id: number | null;
+  // What it has on that and the others it showed, by page
+  setups: Record<number, Spots>;
 }
 
 // Where a schedule's pictures come from, as the frame keeps them.
@@ -122,6 +124,7 @@ export const emptyBinding = (): ScheduleBindingDraft => ({
   ai: null,
   addresses: null,
   page_id: null,
+  setups: {},
 });
 
 export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({
@@ -131,6 +134,8 @@ export const copyBinding = (b: ScheduleBindingDraft): ScheduleBindingDraft => ({
     Object.entries(b.albums || {}).map(([k, v]) => [k, v && [...v]])
   ),
   ai: b.ai && { ...b.ai },
+  // Replaced by a change, never changed inside
+  setups: { ...b.setups },
 });
 
 // A fresh id, so a binding can be saved before the frame has seen the schedule.

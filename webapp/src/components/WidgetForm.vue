@@ -58,6 +58,12 @@
         :error="problemOf(s)"
         @update:model-value="(to) => set(s.key, to)"
       />
+      <PhotosPicker
+        v-else-if="s.type === 'photos'"
+        :model-value="modelValue[s.key]"
+        :error="problemOf(s)"
+        @update:model-value="(to) => set(s.key, to)"
+      />
       <v-text-field
         v-else
         :model-value="modelValue[s.key]"
@@ -65,9 +71,6 @@
         @update:model-value="(to: any) => set(s.key, to)"
       />
     </template>
-    <div v-if="!widget.settings.length" class="text-body-2 text-grey">
-      Nothing to set.
-    </div>
   </div>
 </template>
 
@@ -78,6 +81,7 @@ import type { Widget, WidgetSetting } from '../api';
 import { DATE_FORMATS } from '../utils/deviceSettings';
 import CalendarPicker from './CalendarPicker.vue';
 import EntityPicker from './EntityPicker.vue';
+import PhotosPicker from './PhotosPicker.vue';
 import WeatherPlace from './WeatherPlace.vue';
 
 const props = defineProps<{

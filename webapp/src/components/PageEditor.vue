@@ -1,188 +1,271 @@
 <template>
   <v-dialog
     v-model="open"
-    max-width="1100px"
-    :height="smAndDown ? undefined : 'min(92vh, 860px)'"
+    max-width="1240px"
+    :height="smAndDown ? undefined : 'min(94vh, 900px)'"
     :fullscreen="smAndDown"
     persistent
     scrollable
   >
     <v-card v-if="draft" class="page-editor">
-      <v-card-title>{{ draft.id ? 'Edit page' : 'New page' }}</v-card-title>
-      <v-card-text>
+      <v-card-text class="pa-0">
         <div class="columns">
-          <div class="preview">
-            <LayoutPreview
-              :settings="settings"
-              :collage="false"
-              :frame="device.id!"
-              :page="shown"
-              @problem="(text) => (previewProblem = text)"
-            />
-            <v-alert
-              v-if="previewProblem"
-              type="warning"
-              variant="tonal"
-              density="compact"
-              class="mt-3"
-              >{{ previewProblem }}</v-alert
-            >
-          </div>
-          <div>
-            <v-text-field
-              v-model="draft.name"
-              label="Name"
+          <div class="stage">
+            <v-select
+              v-model="panelKey"
+              :items="panels"
+              item-title="title"
+              item-value="key"
+              label="Seen on"
               variant="outlined"
               density="compact"
-              maxlength="60"
-              :error-messages="
-                tried && !draft.name.trim() ? 'Give the page a name' : ''
-              "
-              class="mt-2"
+              hide-details
+              class="seen-on"
             />
-            <div class="text-body-1 font-weight-medium mb-3">Layout</div>
-            <div class="d-flex flex-wrap ga-3 mb-4">
-              <v-card
-                v-for="opt in layoutOptions"
-                :key="opt.value"
-                :variant="draft.layout === opt.value ? 'outlined' : 'flat'"
-                :color="draft.layout === opt.value ? 'primary' : undefined"
-                class="layout pa-2 text-center"
-                @click="setLayout(opt.value)"
+            <div class="center">
+              <LayoutPreview
+                :settings="panel.settings"
+                :page="shown"
+                @problem="(text) => (previewProblem = text)"
               >
-                <div
-                  class="mb-1"
-                  v-html="getLayoutPreviewSvg(opt.value, orientation)"
-                ></div>
-                <div class="text-caption">{{ opt.title }}</div>
-              </v-card>
+                <template #default="{ boxes }">
+                  <button
+                    v-for="{ item, style } in boxes"
+                    :key="(item as Item).key"
+                    type="button"
+                    class="spot"
+                    :class="{ picked: picked?.key === (item as Item).key }"
+                    :style="style"
+                    :aria-label="`Edit ${nameOf(item)}`"
+                    @click="pick((item as Item).key)"
+                  ></button>
+                </template>
+              </LayoutPreview>
             </div>
-            <v-alert
-              v-if="lost.length"
-              type="info"
-              variant="tonal"
-              density="compact"
-              class="mb-4"
-            >
-              This layout has no place for
-              {{ lost.map((item) => nameOf(item)).join(', ') }}.
-            </v-alert>
+            <div class="text-body-2 text-medium-emphasis text-center">
+              <span v-if="previewProblem" class="text-error">{{
+                previewProblem
+              }}</span>
+              <template v-else>Click a widget to change it</template>
+            </div>
+          </div>
 
-            <div v-for="zone in layout.zones" :key="zone" class="zone mb-5">
-              <div class="d-flex align-center mb-1">
-                <div class="text-body-1 font-weight-medium">
-                  {{ zoneTitle(layout.id, zone) }}
-                </div>
-                <v-spacer />
-                <v-menu :max-height="420">
-                  <template #activator="{ props: menu }">
+          <div class="options">
+            <!-- One widget -->
+            <template v-if="picked">
+              <v-btn
+                variant="text"
+                size="small"
+                class="px-1 mb-3"
+                prepend-icon="mdi-arrow-left"
+                @click="pickedKey = 0"
+                >All widgets</v-btn
+              >
+              <div class="d-flex align-center ga-3 mb-1">
+                <v-icon :icon="widgetIcon(picked.widget)" />
+                <div class="text-h6">{{ nameOf(picked) }}</div>
+              </div>
+              <p class="text-body-2 text-medium-emphasis mb-4">
+                {{
+                  pickedWidget?.description ??
+                  'This server no longer has this widget.'
+                }}
+              </p>
+              <template v-if="pickedWidget">
+                <v-select
+                  v-if="places.length > 1"
+                  :model-value="picked.zone"
+                  :items="places"
+                  label="Place"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="mb-4"
+                  @update:model-value="place"
+                />
+                <template v-if="picked.zone === 'cards'">
+                  <div id="card-size" class="text-body-2 mb-1">Card size</div>
+                  <v-btn-toggle
+                    :model-value="picked.size || ''"
+                    mandatory
+                    divided
+                    variant="outlined"
+                    density="compact"
+                    color="primary"
+                    class="mb-4 sizes"
+                    aria-labelledby="card-size"
+                    @update:model-value="(size: string) => change({ size })"
+                  >
                     <v-btn
-                      v-bind="menu"
+                      v-for="size in CARD_SIZES"
+                      :key="size.value"
+                      :value="size.value"
                       size="small"
-                      variant="text"
-                      color="primary"
-                      prepend-icon="mdi-plus"
-                      :disabled="draft.items.length >= MAX_PAGE_ITEMS"
-                      :aria-label="`Add widget: ${zoneTitle(layout.id, zone)}`"
-                      >Add widget</v-btn
+                      >{{ size.title }}</v-btn
                     >
+                  </v-btn-toggle>
+                  <template v-if="!pickedWidget.edge">
+                    <div class="text-body-2 mb-1">Card color</div>
+                    <div class="d-flex flex-wrap ga-2 mb-4">
+                      <button
+                        v-for="color in CARD_COLORS"
+                        :key="color.value"
+                        type="button"
+                        class="swatch"
+                        :style="{ background: color.paint }"
+                        :title="color.title"
+                        :aria-pressed="colorOf(picked) === color.value"
+                        @click="change({ color: color.value })"
+                      ></button>
+                    </div>
                   </template>
-                  <v-list max-width="420">
+                </template>
+                <WidgetForm
+                  :key="picked.key"
+                  :model-value="picked.settings"
+                  :widget="lookOf(pickedWidget)"
+                  :missing="tried ? missingIn(picked) : []"
+                  @update:model-value="(settings) => change({ settings })"
+                />
+                <p
+                  v-if="ofFrame.length"
+                  class="text-body-2 text-medium-emphasis mt-3"
+                >
+                  Chosen on each frame that shows the page:
+                  {{ ofFrame.map((s) => s.label.toLowerCase()).join(', ') }}.
+                </p>
+              </template>
+              <div class="d-flex align-center mt-4">
+                <template v-if="inZone(picked.zone).length > 1">
+                  <v-btn
+                    icon="mdi-arrow-up"
+                    size="small"
+                    variant="text"
+                    title="Move forward"
+                    :disabled="inZone(picked.zone)[0] === picked"
+                    @click="move(-1)"
+                  />
+                  <v-btn
+                    icon="mdi-arrow-down"
+                    size="small"
+                    variant="text"
+                    title="Move back"
+                    :disabled="inZone(picked.zone).at(-1) === picked"
+                    @click="move(1)"
+                  />
+                </template>
+                <v-spacer />
+                <v-btn
+                  v-if="picked.zone !== 'photo'"
+                  size="small"
+                  variant="text"
+                  color="error"
+                  prepend-icon="mdi-delete"
+                  @click="remove"
+                  >Remove</v-btn
+                >
+              </div>
+            </template>
+
+            <!-- The page -->
+            <template v-else>
+              <div class="text-h6 mb-4">
+                {{ draft.id ? 'Edit page' : 'New page' }}
+              </div>
+              <v-text-field
+                v-model="draft.name"
+                label="Name"
+                variant="outlined"
+                density="compact"
+                maxlength="60"
+                :error-messages="
+                  tried && !draft.name.trim() ? 'Give the page a name' : ''
+                "
+                class="mb-2"
+              />
+              <div class="layouts mb-5" role="group" aria-label="Layout">
+                <button
+                  v-for="one in layouts"
+                  :key="one.id"
+                  type="button"
+                  class="layout"
+                  :aria-pressed="draft.layout === one.id"
+                  @click="setLayout(one.id)"
+                >
+                  <span
+                    class="d-flex justify-center"
+                    v-html="getLayoutPreviewSvg(one.id, 'landscape')"
+                  ></span>
+                  <span class="text-caption">{{ PAGE_LAYOUTS[one.id] }}</span>
+                </button>
+              </div>
+              <v-alert
+                v-if="lost.length"
+                type="info"
+                variant="tonal"
+                density="compact"
+                class="mb-4"
+              >
+                This layout has no place for
+                {{ lost.map((item) => nameOf(item)).join(', ') }}.
+              </v-alert>
+
+              <template v-for="zone in layout.zones" :key="zone">
+                <template v-if="inZone(zone).length">
+                  <div class="text-body-2 text-medium-emphasis">
+                    {{ zoneTitle(layout.id, zone) }}
+                  </div>
+                  <v-list density="compact" class="mb-2 py-0 bg-transparent">
                     <v-list-item
-                      v-for="w in widgetsFor(widgets, layout, zone)"
-                      :key="w.id"
-                      :title="w.name"
-                      :subtitle="w.description"
-                      @click="add(w, zone)"
+                      v-for="item in inZone(zone)"
+                      :key="item.key"
+                      class="item px-2"
+                      rounded
+                      :prepend-icon="widgetIcon(item.widget)"
+                      append-icon="mdi-chevron-right"
+                      :title="nameOf(item)"
+                      :subtitle="
+                        tried && missingIn(item).length
+                          ? 'Not finished'
+                          : itemAbout(item)
+                      "
+                      :base-color="
+                        tried && missingIn(item).length ? 'error' : undefined
+                      "
+                      @click="pick(item.key)"
                     />
                   </v-list>
-                </v-menu>
-              </div>
-              <v-expansion-panels
-                v-if="inZone(zone).length"
-                v-model="opened"
-                multiple
-                variant="accordion"
-              >
-                <v-expansion-panel
-                  v-for="item in inZone(zone)"
-                  :key="item.key"
-                  :value="item.key"
-                  elevation="0"
-                  class="item"
-                >
-                  <v-expansion-panel-title class="py-2">
-                    <div class="text-truncate">
-                      {{ nameOf(item) }}
-                      <span
-                        v-if="summaryOf(item)"
-                        class="text-body-2 text-grey ml-2"
-                        >{{ summaryOf(item) }}</span
-                      >
-                    </div>
-                  </v-expansion-panel-title>
-                  <v-expansion-panel-text>
-                    <v-select
-                      v-if="zone === 'cards'"
-                      :model-value="item.size || ''"
-                      :items="CARD_SIZES"
-                      label="Size of the card"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      class="mt-1 mb-3"
-                      @update:model-value="
-                        (size: string) => change(item, { size })
-                      "
-                    />
-                    <WidgetForm
-                      v-if="widgetOf(item)"
-                      :model-value="item.settings"
-                      :widget="widgetOf(item)!"
-                      :missing="tried ? missingIn(item) : []"
-                      class="mt-1"
-                      @update:model-value="
-                        (settings) => change(item, { settings })
-                      "
-                    />
-                    <div v-else class="text-body-2 text-grey">
-                      This server no longer has this widget.
-                    </div>
-                    <div class="d-flex align-center mt-2">
-                      <v-btn
-                        icon="mdi-arrow-up"
-                        size="small"
-                        variant="text"
-                        title="Move up"
-                        :disabled="inZone(zone)[0] === item"
-                        @click="move(item, -1)"
-                      />
-                      <v-btn
-                        icon="mdi-arrow-down"
-                        size="small"
-                        variant="text"
-                        title="Move down"
-                        :disabled="inZone(zone).at(-1) === item"
-                        @click="move(item, 1)"
-                      />
-                      <v-spacer />
-                      <v-btn
-                        size="small"
-                        variant="text"
-                        color="error"
-                        prepend-icon="mdi-delete"
-                        @click="remove(item)"
-                        >Remove</v-btn
-                      >
-                    </div>
-                  </v-expansion-panel-text>
-                </v-expansion-panel>
-              </v-expansion-panels>
-              <div v-else class="text-body-2 text-grey">Nothing here yet.</div>
-            </div>
+                </template>
+              </template>
+              <v-menu :max-height="460" location="top">
+                <template #activator="{ props: menu }">
+                  <v-btn
+                    v-bind="menu"
+                    variant="tonal"
+                    color="primary"
+                    block
+                    class="mt-2"
+                    prepend-icon="mdi-plus"
+                    :disabled="!choices.length"
+                    >Add widget</v-btn
+                  >
+                </template>
+                <v-list max-width="380">
+                  <v-list-item
+                    v-for="{ widget, zone } in choices"
+                    :key="widget.id"
+                    :prepend-icon="widgetIcon(widget.id)"
+                    :title="widget.name"
+                    :subtitle="widget.description"
+                    @click="add(widget, zone)"
+                  />
+                </v-list>
+              </v-menu>
+            </template>
           </div>
         </div>
       </v-card-text>
+      <v-divider />
       <v-card-actions>
         <span v-if="problem" class="text-body-2 text-error ml-2">{{
           problem
@@ -196,14 +279,12 @@
 </template>
 
 <script setup lang="ts">
-// A page of a frame: its name, layout and the widgets on it.
+// A page, edited on a preview of it: a click on a widget opens its settings.
 import { computed, ref } from 'vue';
 import { useDisplay } from 'vuetify';
 import {
   savePage,
-  type Device,
-  type FramePage,
-  type LayoutSettings,
+  type Page,
   type PageItem,
   type PageLayout,
   type Widget,
@@ -211,35 +292,43 @@ import {
 import { getLayoutPreviewSvg } from '../utils/deviceSettings';
 import { getApiError } from '../utils/errors';
 import {
+  CARD_COLORS,
   CARD_SIZES,
-  MAX_PAGE_ITEMS,
+  PAGE_LAYOUTS,
+  addable,
   defaultSettings,
   fitToLayout,
+  isOfFrame,
+  itemAbout,
+  lookOf,
   missingSettings,
   moveItem,
-  pageLayoutsFor,
-  widgetsFor,
+  panelFor,
+  widgetIcon,
   zoneTitle,
+  type Panel,
 } from '../utils/pages';
 import LayoutPreview from './LayoutPreview.vue';
 import WidgetForm from './WidgetForm.vue';
 
 const props = defineProps<{
-  device: Partial<Device>;
-  settings: LayoutSettings;
   widgets: Widget[];
   layouts: PageLayout[];
+  // What the page can be looked at on
+  panels: Panel[];
 }>();
-const emit = defineEmits<{ saved: [FramePage] }>();
+const emit = defineEmits<{ saved: [Page] }>();
 const { smAndDown } = useDisplay();
 
 // key tells two of the same widget apart
 type Item = PageItem & { key: number };
-type Draft = Omit<FramePage, 'id' | 'items'> & { id?: number; items: Item[] };
+type Edited = Omit<Page, 'id'> & { id?: number };
+type Draft = Omit<Edited, 'items'> & { items: Item[] };
 
 const open = ref(false);
 const draft = ref<Draft>();
-const opened = ref<number[]>([]);
+const pickedKey = ref(0);
+const panelKey = ref('');
 const lost = ref<Item[]>([]);
 const tried = ref(false);
 const saving = ref(false);
@@ -247,20 +336,18 @@ const problem = ref('');
 const previewProblem = ref('');
 // What to fit to another layout: the page as it was last edited, so going
 // through the layouts loses nothing
-let edited: Item[] = [];
+let edited: { layout: string; items: Item[] } = { layout: '', items: [] };
 let keys = 0;
+const keyed = (item: PageItem | Item): Item =>
+  'key' in item
+    ? item
+    : { ...item, settings: item.settings ?? {}, key: ++keys };
 
-const edit = (page: Omit<FramePage, 'id'> & { id?: number }) => {
-  draft.value = {
-    ...page,
-    items: page.items.map((item) => ({
-      ...item,
-      settings: item.settings ?? {},
-      key: ++keys,
-    })),
-  };
-  edited = draft.value.items;
-  opened.value = [];
+const edit = (page: Edited) => {
+  draft.value = { ...page, items: page.items.map((item) => keyed(item)) };
+  edited = { layout: page.layout, items: draft.value.items };
+  panelKey.value = panelFor(props.panels, page.devices).key;
+  pickedKey.value = 0;
   lost.value = [];
   tried.value = false;
   problem.value = '';
@@ -269,12 +356,8 @@ const edit = (page: Omit<FramePage, 'id'> & { id?: number }) => {
 };
 defineExpose({ edit });
 
-const orientation = computed(() => {
-  const { orientation, width, height } = props.settings;
-  return orientation || (height > width ? 'portrait' : 'landscape');
-});
-const layoutOptions = computed(() =>
-  pageLayoutsFor(orientation.value, draft.value?.layout)
+const panel = computed(
+  () => props.panels.find((p) => p.key === panelKey.value) ?? props.panels[0]
 );
 const layoutCalled = (id?: string) =>
   props.layouts.find((l) => l.id === id) ?? props.layouts[0];
@@ -283,66 +366,87 @@ const layout = computed(() => layoutCalled(draft.value?.layout));
 const widgetOf = (item: PageItem) =>
   props.widgets.find((w) => w.id === item.widget);
 const nameOf = (item: PageItem) => widgetOf(item)?.name ?? item.widget;
-const summaryOf = ({ settings }: PageItem) => {
-  const what = settings.title || settings.entity || settings.entities;
-  return Array.isArray(what) ? what.join(', ') : what;
-};
 const missingIn = (item: PageItem) => {
   const widget = widgetOf(item);
-  return widget ? missingSettings(widget, item).map((s) => s.key) : [];
+  return widget ? missingSettings(lookOf(widget), item).map((s) => s.key) : [];
 };
+const colorOf = (item: PageItem) =>
+  item.color || widgetOf(item)?.color || 'white';
 const inZone = (zone: string) =>
   draft.value!.items.filter((item) => item.zone === zone);
 
-// What the server takes: without the widgets it no longer has
-const items = computed<PageItem[]>(() =>
-  (draft.value?.items ?? [])
-    .filter(widgetOf)
-    .map(({ zone, widget, size, settings }) => ({
-      zone,
-      widget,
-      size: size || '',
-      settings,
-    }))
+const picked = computed(() =>
+  draft.value?.items.find((item) => item.key === pickedKey.value)
 );
+const pickedWidget = computed(() => picked.value && widgetOf(picked.value));
+const ofFrame = computed(
+  () => pickedWidget.value?.settings.filter(isOfFrame) ?? []
+);
+const pick = (key: number) => {
+  pickedKey.value = key;
+};
+// Where else on the page it can go
+const places = computed(() =>
+  layout.value.zones
+    .filter((zone) =>
+      pickedWidget.value?.sizes.includes(layout.value.sizes[zone])
+    )
+    .map((zone) => ({ title: zoneTitle(layout.value.id, zone), value: zone }))
+);
+
+// Without the widgets the server no longer has, which it would refuse. The
+// preview hands the keys back with the places.
+const items = computed(() => (draft.value?.items ?? []).filter(widgetOf));
 const shown = computed(() => ({
   layout: draft.value?.layout ?? '',
   items: items.value,
 }));
 
 const setItems = (next: Item[]) => {
-  draft.value!.items = edited = next;
+  draft.value!.items = next;
+  edited = { layout: draft.value!.layout, items: next };
   lost.value = [];
   problem.value = '';
 };
-const change = (item: Item, to: Partial<Item>) =>
+const change = (to: Partial<Item>) =>
   setItems(
     draft.value!.items.map((one) =>
-      one.key === item.key ? { ...one, ...to } : one
+      one.key === pickedKey.value ? { ...one, ...to } : one
     )
   );
+const place = (zone: string) =>
+  change(zone === 'cards' ? { zone } : { zone, size: '', color: '' });
+const choices = computed(() =>
+  draft.value ? addable(props.widgets, layout.value, draft.value.items) : []
+);
 const add = (widget: Widget, zone: string) => {
-  const key = ++keys;
-  setItems([
-    ...draft.value!.items,
-    { key, zone, widget: widget.id, settings: defaultSettings(widget) },
-  ]);
-  opened.value = [key];
+  const item = keyed({
+    zone,
+    widget: widget.id,
+    settings: defaultSettings(widget),
+  });
+  setItems([...draft.value!.items, item]);
+  pick(item.key);
 };
-const remove = (item: Item) =>
-  setItems(draft.value!.items.filter((one) => one.key !== item.key));
-const move = (item: Item, by: -1 | 1) =>
+const remove = () => {
+  setItems(draft.value!.items.filter((one) => one.key !== pickedKey.value));
+  pickedKey.value = 0;
+};
+const move = (by: -1 | 1) =>
   setItems(
     moveItem(
       draft.value!.items,
-      draft.value!.items.findIndex((one) => one.key === item.key),
+      draft.value!.items.findIndex((one) => one.key === pickedKey.value),
       by
     )
   );
 const setLayout = (id: string) => {
-  const fitted = fitToLayout(edited, layoutCalled(id), props.widgets);
+  const fitted =
+    id === edited.layout
+      ? { items: edited.items, lost: [] }
+      : fitToLayout(edited.items, layoutCalled(id), props.widgets);
   draft.value!.layout = id;
-  draft.value!.items = fitted.items;
+  draft.value!.items = fitted.items.map((item) => keyed(item));
   lost.value = fitted.lost;
 };
 
@@ -351,18 +455,22 @@ const save = async () => {
   tried.value = true;
   const unfinished = page.items.filter((item) => missingIn(item).length);
   if (unfinished.length) {
-    opened.value = unfinished.map((item) => item.key);
+    pick(unfinished[0]!.key);
     problem.value = `Not finished: ${unfinished.map(nameOf).join(', ')}`;
     return;
   }
-  if (!page.name.trim()) return;
+  if (!page.name.trim()) {
+    pickedKey.value = 0;
+    return;
+  }
   saving.value = true;
   problem.value = '';
   try {
-    const saved = await savePage(props.device.id!, {
+    const saved = await savePage({
       id: page.id,
       name: page.name.trim(),
-      ...shown.value,
+      layout: page.layout,
+      items: items.value.map(({ key: _key, ...item }) => item),
     });
     emit('saved', saved);
     open.value = false;
@@ -375,31 +483,103 @@ const save = async () => {
 </script>
 
 <style scoped>
-.layout {
-  width: 100px;
+.columns {
+  display: flex;
+  flex-direction: column;
 }
-.item {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-/* As large a preview as there is room for beside the options, or above them */
-.preview {
+.stage {
   position: sticky;
-  top: -16px;
+  top: 0;
   z-index: 2;
-  padding-block: 16px 12px;
-  background: rgb(var(--v-theme-surface));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  background: #e6e9e6;
+}
+.center {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-height: 0;
+}
+.seen-on {
+  flex: none;
+  width: 240px;
+  max-width: 100%;
+}
+.options {
+  padding: 16px;
 }
 @media (min-width: 960px) {
   .columns {
     display: grid;
-    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
-    column-gap: 32px;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    height: 100%;
   }
-  .preview {
-    --tall: min(560px, 100vh - 260px);
-    order: 1;
-    align-self: start;
-    padding-inline: 12px;
+  .stage {
+    --tall: min(720px, 94vh - 220px);
+    position: static;
+    padding: 16px 32px;
   }
+  .options {
+    overflow-y: auto;
+    padding: 20px 24px;
+  }
+}
+/* A widget on the preview */
+.spot {
+  position: absolute;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+.spot:hover {
+  box-shadow: inset 0 0 0 2px rgba(var(--v-theme-primary), 0.5);
+}
+.spot:focus-visible,
+.spot.picked {
+  outline: none;
+  box-shadow: inset 0 0 0 3px rgb(var(--v-theme-primary));
+}
+.sizes {
+  width: 100%;
+}
+.sizes > .v-btn {
+  flex: 1;
+}
+.swatch {
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatch[aria-pressed='true'],
+.swatch:focus-visible {
+  outline: 3px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+.layouts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.layout {
+  padding: 8px 4px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 6px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.layout :deep(svg) {
+  max-width: 100%;
+  height: auto;
+}
+.layout[aria-pressed='true'],
+.layout:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  border-color: transparent;
 }
 </style>

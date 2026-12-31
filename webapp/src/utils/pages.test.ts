@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { FramePage, PageLayout, Widget } from '../api';
+import type { Device, PageItem, PageLayout, Widget } from '../api';
 import {
+  PHOTO,
+  addable,
   defaultSettings,
   fitToLayout,
+  itemAbout,
   missingSettings,
   moveItem,
-  pageHasPhoto,
-  pageLayoutsFor,
-  schedulePage,
-  schedulePageItems,
-  standardAsPage,
+  panelFor,
+  panelsOf,
   widgetsFor,
 } from './pages';
 
@@ -22,14 +22,14 @@ const dashboard: PageLayout = {
 const overlay: PageLayout = {
   id: 'photo_overlay',
   photo: true,
-  zones: ['start', 'end'],
-  sizes: { start: 'overlay', end: 'overlay' },
+  zones: ['photo', 'start', 'end'],
+  sizes: { photo: 'photo', start: 'overlay', end: 'overlay' },
 };
 const panel: PageLayout = {
   id: 'side_panel',
   photo: true,
-  zones: ['start', 'body'],
-  sizes: { start: 'panel', body: 'panel' },
+  zones: ['photo', 'start', 'body'],
+  sizes: { photo: 'photo', start: 'panel', body: 'panel' },
 };
 const widget = (id: string, sizes: string[]): Widget => ({
   id,
@@ -42,6 +42,16 @@ const widgets = [
   widget('date', ['strip', 'overlay', 'panel', 'card']),
   widget('chart', ['panel', 'card']),
 ];
+const all: Widget[] = [
+  ...widgets,
+  {
+    ...widget(PHOTO, ['photo', 'card']),
+    settings: [
+      { key: 'photos', type: 'photos', label: 'Photos', required: true },
+    ],
+  },
+];
+const photo: PageItem = { zone: 'cards', widget: PHOTO, settings: {} };
 const item = (id: string, zone: string, size = '') => ({
   zone,
   widget: id,
@@ -50,17 +60,6 @@ const item = (id: string, zone: string, size = '') => ({
 });
 
 describe('pages', () => {
-  it('offers the layouts for how the frame hangs, and the one it has', () => {
-    const values = (...args: Parameters<typeof pageLayoutsFor>) =>
-      pageLayoutsFor(...args).map((o) => o.value);
-    expect(values('portrait')).toEqual([
-      'dashboard',
-      'photo_overlay',
-      'photo_info',
-    ]);
-    expect(values('portrait', 'side_panel')).toContain('side_panel');
-  });
-
   it('offers the widgets made for a zone', () => {
     const ids = (l: PageLayout, zone: string) =>
       widgetsFor(widgets, l, zone).map((w) => w.id);
@@ -70,15 +69,15 @@ describe('pages', () => {
 
   it('moves the widgets to where they fit on another layout', () => {
     const items = [item('date', 'start'), item('chart', 'cards', 'wide')];
-    expect(fitToLayout(items, panel, widgets)).toEqual({
+    expect(fitToLayout(items, panel, widgets)).toMatchObject({
       items: [item('date', 'start'), item('chart', 'body')],
       lost: [],
     });
-    expect(fitToLayout(items, overlay, widgets)).toEqual({
+    expect(fitToLayout(items, overlay, widgets)).toMatchObject({
       items: [item('date', 'start')],
       lost: [items[1]],
     });
-    expect(fitToLayout(items, dashboard, widgets).items).toEqual(items);
+    expect(fitToLayout(items, dashboard, widgets).items).toMatchObject(items);
   });
 
   it('moves a widget past those of other zones', () => {
@@ -111,85 +110,80 @@ describe('pages', () => {
     expect(missing('sensor.a')).toEqual([]);
   });
 
-  it("gives a schedule the frame's page unless it has its own", () => {
-    const pages = [
-      { id: 3, name: 'Morning', layout: 'dashboard', items: [] },
-      { id: 4, name: 'Evening', layout: 'side_panel', items: [] },
-    ] as FramePage[];
-    expect(schedulePage(pages, null, 3)?.name).toBe('Morning');
-    expect(schedulePage(pages, 4, 3)?.name).toBe('Evening');
-    // 0 is the standard one, whatever the frame's is
-    expect(schedulePage(pages, 0, 3)).toBeUndefined();
-    expect(schedulePage(pages, null, null)).toBeUndefined();
-    expect(schedulePageItems(pages, 3)).toEqual([
-      { title: 'As the frame (Morning)', value: null },
-      { title: 'Standard photo page', value: 0 },
-      { title: 'Morning', value: 3 },
-      { title: 'Evening', value: 4 },
+  it('keeps the photo of a layout, as the large card of a dashboard', () => {
+    const main = { ...photo, zone: 'photo' };
+    const cards = fitToLayout([main, item('date', 'start')], dashboard, all);
+    expect(cards.items).toEqual([
+      { ...photo, zone: 'cards', size: 'large', color: undefined },
+      { ...item('date', 'start'), color: '' },
     ]);
-    expect(pageHasPhoto(undefined)).toBe(true);
-    expect(pageHasPhoto(pages[0])).toBe(false);
+    // Back, and a photo is added where there is none
+    expect(fitToLayout(cards.items, panel, all).items[0]).toMatchObject({
+      zone: 'photo',
+      size: '',
+    });
+    expect(fitToLayout([], panel, all).items).toEqual([
+      { zone: 'photo', widget: PHOTO, settings: {} },
+    ]);
+    // There is one place for it
+    const two = [photo, photo].map((one) => ({ ...one, zone: 'cards' }));
+    expect(fitToLayout(two, panel, all).lost).toHaveLength(1);
   });
 
-  it('makes a page of the standard one, with what is on it', () => {
-    const device = {
-      layout: 'side_panel',
-      date_format: '02.01.2006',
-      show_date: true,
-      show_weather: true,
-      weather_lat: 25,
-      weather_lon: 121,
-      show_calendar: true,
-      calendar_id: 'team@x',
-      calendar_connection_id: 8,
-      max_calendar_events: 3,
-    };
-    const zones = (layout: string) =>
-      standardAsPage({ ...device, layout, show_photo_date: true }).items.map(
-        (i) => [i.widget, i.zone]
-      );
-    expect(standardAsPage(device)).toEqual({
-      name: 'Photo',
-      layout: 'side_panel',
-      items: [
-        {
-          zone: 'start',
-          widget: 'core/date',
-          settings: { format: '02.01.2006' },
-        },
-        {
-          zone: 'start',
-          widget: 'core/weather',
-          settings: { place: { lat: 25, lon: 121 } },
-        },
-        {
-          zone: 'body',
-          widget: 'core/calendar',
-          settings: { calendar: { id: 'team@x', connection_id: 8 }, max: 3 },
-        },
-      ],
-    });
-    expect(zones('photo_info').slice(1)).toEqual([
-      ['core/photo-date', 'start'],
-      ['core/weather', 'end'],
-      ['core/calendar', 'body'],
+  it('offers widgets up to the limits of a page', () => {
+    const ids = (items: PageItem[]) =>
+      addable(all, dashboard, items).map(({ widget, zone }) => [
+        widget.id,
+        zone,
+      ]);
+    expect(ids([])).toEqual([
+      ['date', 'cards'],
+      ['chart', 'cards'],
+      [PHOTO, 'cards'],
     ]);
-    // An overlay has nothing below its heading
-    expect(zones('')).toEqual([
-      ['core/date', 'start'],
-      ['core/photo-date', 'start'],
-      ['core/weather', 'end'],
-      ['core/calendar', 'start'],
+    expect(ids(Array(4).fill(photo))).toHaveLength(2);
+    expect(ids(Array(12).fill(item('date', 'cards')))).toEqual([]);
+  });
+
+  it('says what an item shows', () => {
+    const about = (settings: object, widget?: Widget) =>
+      itemAbout({ ...item('x', 'cards'), settings }, widget);
+    expect(about({ title: 'Attic', entity: 'sensor.a' })).toBe('Attic');
+    expect(about({ entities: ['sensor.a', 'sensor.b'] })).toBe(
+      'sensor.a, sensor.b'
+    );
+    expect(about({ photos: { source: 'gallery' } }, all[2])).toBe('Gallery');
+    expect(about({})).toBeUndefined();
+  });
+
+  it('knows when photos lack a prompt or an address', () => {
+    const lacks = (photos: object | undefined) =>
+      missingSettings(all[2], { ...photo, settings: { photos } }).length > 0;
+    expect(lacks(undefined)).toBe(true);
+    expect(lacks({ source: 'gallery' })).toBe(false);
+    expect(lacks({ source: 'ai_generation', ai_prompt: ' ' })).toBe(true);
+    expect(lacks({ source: 'ai_generation', ai_prompt: 'A fox' })).toBe(false);
+    expect(lacks({ source: 'url_proxy', image_urls: [] })).toBe(true);
+    expect(lacks({ source: 'url_proxy', image_urls: ['http://a/b'] })).toBe(
+      false
+    );
+  });
+
+  it('looks at a page on a frame that shows it', () => {
+    const frames = [
+      { id: 1, name: 'Hall', width: 800, height: 480 },
+      { id: 2, name: 'New' },
+      { id: 3, name: 'Study', width: 480, height: 800 },
+    ] as Device[];
+    const panels = panelsOf(frames);
+    expect(panels.map((p) => p.title)).toEqual([
+      'Hall',
+      'Study',
+      'Any lying frame',
+      'Any upright frame',
     ]);
-    expect(standardAsPage({}).items).toEqual([]);
-    // No place yet, and more events than a page can have
-    const old = {
-      show_weather: true,
-      show_calendar: true,
-      max_calendar_events: 25,
-    };
-    const [weather, calendar] = standardAsPage(old).items;
-    expect(weather!.settings).toEqual({});
-    expect(calendar!.settings.max).toBe(10);
+    expect(panelFor(panels, [{ id: 3 }]).title).toBe('Study');
+    expect(panelFor(panels, [{ id: 2 }]).title).toBe('Hall');
+    expect(panelFor(panelsOf([])).title).toBe('Any lying frame');
   });
 });

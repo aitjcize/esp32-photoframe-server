@@ -1,20 +1,32 @@
-// What the page editor does to a page, apart from how it looks.
-import type { Device, FramePage, PageItem, PageLayout, Widget } from '../api';
-import { ALL_LAYOUT_OPTIONS, MAX_CALENDAR_EVENTS } from './deviceSettings';
+// What the Pages tab does to a page, apart from how it looks.
+import type {
+  Device,
+  LayoutSettings,
+  PageContent,
+  PageItem,
+  PageLayout,
+  PhotoChoice,
+  Widget,
+  WidgetSetting,
+} from '../api';
+import { sourceTitle } from './deviceSettings';
+import { addressProblem } from './webAddresses';
 
-// The server's limit on widgets on a page
+// The server's limits on widgets, and on photos, on a page
 export const MAX_PAGE_ITEMS = 12;
+export const MAX_PAGE_PHOTOS = 4;
 
-export const STANDARD_PAGE = 'Standard photo page';
+export const PHOTO = 'core/photo';
 
-export const pageLayoutsFor = (orientation: string, current?: string) => [
-  { title: 'Dashboard', value: 'dashboard' },
-  ...ALL_LAYOUT_OPTIONS.filter(
-    (o) => o.orientations.includes(orientation) || o.value === current
-  ).map(({ title, value }) => ({ title, value })),
-];
+export const PAGE_LAYOUTS: Record<string, string> = {
+  dashboard: 'Cards',
+  side_panel: 'Photo and side panel',
+  photo_info: 'Photo with a strip below',
+  photo_overlay: 'Full photo',
+};
 
 export const zoneTitle = (layout: string, zone: string) => {
+  if (zone === 'photo') return 'Photo';
   if (zone === 'cards') return 'Cards';
   if (zone === 'body') return 'Below the heading';
   if (layout === 'side_panel') return 'Heading';
@@ -25,11 +37,34 @@ export const zoneTitle = (layout: string, zone: string) => {
 };
 
 export const CARD_SIZES = [
-  { title: 'Normal', value: '' },
+  { title: 'Small', value: '' },
   { title: 'Wide', value: 'wide' },
   { title: 'Tall', value: 'tall' },
   { title: 'Large', value: 'large' },
 ];
+export const CARD_COLORS = [
+  { title: 'White', value: 'white', paint: '#fff' },
+  { title: 'Black', value: 'black', paint: '#222' },
+  { title: 'Red', value: 'red', paint: '#b3261e' },
+  { title: 'Yellow', value: 'yellow', paint: '#f2c318' },
+  { title: 'Blue', value: 'blue', paint: '#2a5db0' },
+  { title: 'Green', value: 'green', paint: '#3d7a4a' },
+];
+
+const ICONS: Record<string, string> = {
+  [PHOTO]: 'mdi-image',
+  'core/date': 'mdi-calendar-today',
+  'core/photo-date': 'mdi-camera-outline',
+  'core/weather': 'mdi-weather-partly-cloudy',
+  'core/calendar': 'mdi-calendar-text',
+  'core/ha-calendar': 'mdi-calendar-text',
+  'core/ha-camera': 'mdi-cctv',
+  'core/ha-chart': 'mdi-chart-line',
+  'core/ha-todo': 'mdi-format-list-checks',
+  'core/ha-value': 'mdi-gauge',
+  'core/ha-values': 'mdi-format-list-bulleted',
+};
+export const widgetIcon = (id: string) => ICONS[id] ?? 'mdi-puzzle';
 
 // The widgets made for the space a zone is
 export const widgetsFor = (
@@ -38,13 +73,52 @@ export const widgetsFor = (
   zone: string
 ) => widgets.filter((w) => w.sizes.includes(layout.sizes[zone]));
 
+export const photosOn = (items: PageItem[]) =>
+  items.filter((item) => item.widget === PHOTO).length;
+
+// The widgets that can still be added, each with the zone it goes to: the
+// largest it is made for
+export const addable = (
+  widgets: Widget[],
+  layout: PageLayout,
+  items: PageItem[]
+): { widget: Widget; zone: string }[] => {
+  if (items.length >= MAX_PAGE_ITEMS) return [];
+  return widgets.flatMap((widget) => {
+    if (widget.id === PHOTO && photosOn(items) >= MAX_PAGE_PHOTOS) return [];
+    const zone = ['cards', 'body', 'end', 'start'].find(
+      (z) => layout.zones.includes(z) && widget.sizes.includes(layout.sizes[z])
+    );
+    return zone ? [{ widget, zone }] : [];
+  });
+};
+
+// What each frame has of its own on a page: a page has only how it looks
+const OF_FRAME = ['photos', 'place', 'calendar', 'ha_entity'];
+export const isOfFrame = (s: WidgetSetting) => OF_FRAME.includes(s.type);
+export const lookOf = (widget: Widget): Widget => ({
+  ...widget,
+  settings: widget.settings.filter((s) => !isOfFrame(s)),
+});
+
 // What a new widget starts with
-export const defaultSettings = (widget: Widget) =>
+export const defaultSettings = (widget: Widget): Record<string, any> =>
   Object.fromEntries(
     widget.settings
       .filter((s) => s.default !== undefined)
       .map((s) => [s.key, s.default])
   );
+
+// What an item shows, in a word or two
+export const itemAbout = (
+  { settings }: PageItem,
+  widget?: Widget
+): string | undefined => {
+  const what = settings.title || settings.entity || settings.entities;
+  if (what) return Array.isArray(what) ? what.join(', ') : what;
+  const source = widget?.id === PHOTO && settings.photos?.source;
+  return source ? sourceTitle(source) : undefined;
+};
 
 const missing = (value: unknown) =>
   value === undefined ||
@@ -52,26 +126,60 @@ const missing = (value: unknown) =>
   value === '' ||
   (Array.isArray(value) && !value.length);
 
+// Photos that are made or fetched need to know what, or from where
+const missingPhotos = (choice?: PhotoChoice) =>
+  !choice?.source ||
+  (choice.source === 'ai_generation' && !choice.ai_prompt?.trim()) ||
+  (choice.source === 'url_proxy' &&
+    !!addressProblem((choice.image_urls ?? []).join('\n')));
+
 // The settings a widget can't do without, still to be entered
 export const missingSettings = (widget: Widget, item: PageItem) =>
-  widget.settings.filter((s) => s.required && missing(item.settings[s.key]));
+  widget.settings.filter(
+    (s) =>
+      s.required &&
+      (s.type === 'photos'
+        ? missingPhotos(item.settings[s.key])
+        : missing(item.settings[s.key]))
+  );
 
 // The widgets moved to another layout: each to its zone there, or else the
-// first one it is made for. lost are those with no such zone.
+// first one it is made for. lost are those with no such zone. A layout around
+// a photo gets one if there is none.
 export const fitToLayout = <T extends PageItem>(
   items: T[],
   layout: PageLayout,
   widgets: Widget[]
-): { items: T[]; lost: T[] } => {
-  const moved: T[] = [];
+): { items: (T | PageItem)[]; lost: T[] } => {
+  const moved: (T | PageItem)[] = [];
   const lost: T[] = [];
+  let photos = layout.zones.includes('photo') ? 1 : 0;
   for (const item of items) {
     const sizes = widgets.find((w) => w.id === item.widget)?.sizes ?? [];
-    const zone = [item.zone, 'body', 'cards', ...layout.zones].find(
-      (z) => layout.zones.includes(z) && sizes.includes(layout.sizes[z])
+    const zone = [item.zone, 'photo', 'body', 'cards', ...layout.zones].find(
+      (z) =>
+        layout.zones.includes(z) &&
+        sizes.includes(layout.sizes[z]) &&
+        (z !== 'photo' || photos > 0)
     );
-    if (!zone) lost.push(item);
-    else moved.push({ ...item, zone, size: zone === 'cards' ? item.size : '' });
+    if (!zone) {
+      lost.push(item);
+      continue;
+    }
+    if (zone === 'photo') photos--;
+    const card = zone === 'cards';
+    moved.push({
+      ...item,
+      zone,
+      // The photo of another layout stays the main thing
+      size: !card ? '' : item.zone === 'photo' ? 'large' : item.size,
+      color: card ? item.color : '',
+    });
+  }
+  const photo = widgets.find((w) => w.id === PHOTO);
+  if (photos > 0 && photo) {
+    const settings = defaultSettings(photo);
+    moved.unshift({ zone: 'photo', widget: PHOTO, settings });
   }
   return { items: moved, lost };
 };
@@ -90,61 +198,88 @@ export const moveItem = <T extends PageItem>(
   return next;
 };
 
-export const pageHasPhoto = (page?: Pick<FramePage, 'layout'>) =>
-  page?.layout !== 'dashboard';
-
-// The pages a schedule can have: null is the frame's, 0 the standard one.
-export const schedulePageItems = (
-  pages: FramePage[],
-  framePage: number | null | undefined
-) => [
-  {
-    title: `As the frame (${pages.find((p) => p.id === framePage)?.name ?? STANDARD_PAGE})`,
-    value: null as number | null,
-  },
-  { title: STANDARD_PAGE, value: 0 },
-  ...pages.map((p) => ({ title: p.name, value: p.id })),
+// The panels a page can be looked at on: those of the frames, or else a common
+// one, lying and upright.
+export type Panel = { key: string; title: string; settings: LayoutSettings };
+const common = (orientation: string): Panel => ({
+  key: orientation,
+  title: orientation === 'portrait' ? 'Any upright frame' : 'Any lying frame',
+  settings: { width: 800, height: 480, orientation, display_type: 'spectra6' },
+});
+export const panelsOf = (devices: Device[]): Panel[] => [
+  ...devices
+    .filter((d) => d.width && d.height)
+    .map((d) => ({
+      key: String(d.id),
+      title: d.name,
+      settings: {
+        width: d.width,
+        height: d.height,
+        orientation: d.orientation,
+        display_type: d.display_type,
+      },
+    })),
+  common('landscape'),
+  common('portrait'),
 ];
+// The one to start with: a frame that shows the page, or else the first
+export const panelFor = (
+  panels: Panel[],
+  devices: { id: number }[] = []
+): Panel =>
+  panels.find((p) => devices.some((d) => String(d.id) === p.key)) ?? panels[0];
 
-// The page a schedule shows; undefined for the standard one
-export const schedulePage = (
-  pages: FramePage[],
-  own: number | null | undefined,
-  framePage: number | null | undefined
-) => pages.find((p) => p.id === (own ?? framePage));
-
-// The standard photo page as a page to edit: ClassicPage on the server.
-export const standardAsPage = (device: Partial<Device>) => {
-  const layout = ['photo_info', 'side_panel'].includes(device.layout ?? '')
-    ? device.layout!
-    : 'photo_overlay';
-  const items: PageItem[] = [];
-  const add = (
-    shown: boolean | undefined,
-    zone: string,
-    widget: string,
-    settings: Record<string, any>
-  ) => {
-    if (shown) items.push({ zone, widget, settings });
-  };
-  const beside = layout === 'side_panel' ? 'start' : 'end';
-  const below = layout === 'photo_overlay' ? 'start' : 'body';
-  const date = { format: device.date_format || '' };
-  add(device.show_date, 'start', 'core/date', date);
-  add(device.show_photo_date, 'start', 'core/photo-date', date);
-  add(device.show_weather, beside, 'core/weather', {
-    // None yet is for the editor to ask for
-    ...(device.weather_lat &&
-      device.weather_lon && {
-        place: { lat: device.weather_lat, lon: device.weather_lon },
-      }),
-  });
-  add(device.show_calendar, below, 'core/calendar', {
-    calendar: {
-      id: device.calendar_id || '',
-      connection_id: device.calendar_connection_id || 0,
-    },
-    max: Math.min(device.max_calendar_events || 0, MAX_CALENDAR_EVENTS),
-  });
-  return { name: 'Photo', layout, items };
-};
+// What a new page can start from.
+export type PageTemplate = PageContent & { title: string; about: string };
+const item = (zone: string, id: string, size = ''): PageItem => ({
+  zone,
+  widget: `core/${id}`,
+  size,
+  settings: {},
+});
+export const PAGE_TEMPLATES: PageTemplate[] = [
+  {
+    title: 'Photo and cards',
+    about: 'A large photo with cards beside it',
+    layout: 'dashboard',
+    items: [
+      item('cards', 'photo', 'large'),
+      item('cards', 'date'),
+      item('cards', 'weather'),
+      item('cards', 'calendar'),
+    ],
+  },
+  {
+    title: 'Photo and side panel',
+    about: 'The date and what is on today, next to a photo',
+    layout: 'side_panel',
+    items: [
+      item('photo', 'photo'),
+      item('start', 'date'),
+      item('start', 'weather'),
+      item('body', 'calendar'),
+    ],
+  },
+  {
+    title: 'Full photo',
+    about: 'The date and the weather in the corners of the photo',
+    layout: 'photo_overlay',
+    items: [
+      item('photo', 'photo'),
+      item('start', 'date'),
+      item('end', 'weather'),
+    ],
+  },
+  {
+    title: 'Four photos',
+    about: 'Four at a time, also from different sources',
+    layout: 'dashboard',
+    items: [1, 2, 3, 4].map(() => item('cards', 'photo')),
+  },
+  {
+    title: 'Empty page',
+    about: 'Add the widgets you want',
+    layout: 'dashboard',
+    items: [],
+  },
+];

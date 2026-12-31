@@ -160,23 +160,6 @@ export const DATE_FORMATS = [
   { label: 'YYYY.MM.DD', value: '2006.01.02' },
 ];
 
-export const ALL_LAYOUT_OPTIONS = [
-  {
-    title: 'Overlay',
-    value: 'photo_overlay',
-    orientations: ['portrait', 'landscape'],
-  },
-  {
-    title: 'Info strip',
-    value: 'photo_info',
-    orientations: ['portrait'],
-  },
-  { title: 'Side panel', value: 'side_panel', orientations: ['landscape'] },
-];
-
-export const layoutsForOrientation = (orientation: string) =>
-  ALL_LAYOUT_OPTIONS.filter((opt) => opt.orientations.includes(orientation));
-
 export const getLayoutPreviewSvg = (layout: string, orientation: string) => {
   const isPortrait = orientation === 'portrait';
   const w = isPortrait ? 50 : 80;
@@ -358,6 +341,12 @@ export type DeviceSourceItem = {
   type?: 'subheader' | 'divider';
 };
 
+export const PAGE_SOURCE: DeviceSourceItem = {
+  value: 'page',
+  title: 'Page',
+  subtitle: 'One of the pages you made, with widgets and photos',
+  icon: 'mdi-view-dashboard',
+};
 export const BUILT_IN_DEVICE_SOURCES: DeviceSourceItem[] = [
   { value: 'gallery', title: 'Gallery', icon: 'mdi-image-multiple' },
   { value: 'url_proxy', title: 'Web addresses', icon: 'mdi-link-variant' },
@@ -374,14 +363,22 @@ export const BUILT_IN_DEVICE_SOURCES: DeviceSourceItem[] = [
   },
 ];
 
+export const sourceTitle = (source: string) =>
+  BUILT_IN_DEVICE_SOURCES.find((s) => s.value === source)?.title ??
+  SOURCE_LABELS[source as keyof typeof SOURCE_LABELS] ??
+  source;
+
 // Built-ins first, then one group per provider that has connections. A
 // provider with several also offers 'Any', which is what a frame bound
 // before connections were plural still has.
 export const deviceSourceItems = (
   connections: readonly Connection[],
-  currentKey: string
+  currentKey: string,
+  // Without for the photos on a page
+  withPage = true
 ): DeviceSourceItem[] => {
   const out: DeviceSourceItem[] = [
+    ...(withPage ? [PAGE_SOURCE] : []),
     { type: 'subheader', title: 'Built-in', value: '' },
     ...BUILT_IN_DEVICE_SOURCES,
   ];
@@ -442,15 +439,18 @@ export const albumOptionsForDevice = (
           : a.name) + (a.sync_enabled ? '' : ' (not synced)'),
     }));
 
-// The server's cap on a frame's calendar event count.
-export const MAX_CALENDAR_EVENTS = 10;
-
-// Choices for how many calendar events a frame shows; 0 is the layout's own
-// default for the panel.
-export const calendarEventCountOptions = [
-  { title: 'Automatic', value: 0 },
-  ...Array.from({ length: MAX_CALENDAR_EVENTS }, (_, i) => ({
-    title: String(i + 1),
-    value: i + 1,
-  })),
+// Sources that step through synced photos in an order of the owner's choice
+export const ORDERED_SOURCES = [
+  'gallery',
+  'immich',
+  'nextcloud_memories',
+  'synology_photos',
+  'google_photos',
+  'unsplash',
+  'pexels',
+];
+export const ROTATION_ORDERS = [
+  { value: 'random', title: 'Random' },
+  { value: 'oldest_first', title: 'Oldest first' },
+  { value: 'newest_first', title: 'Newest first' },
 ];

@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
-import type { FramePage } from '../api';
+import type { Page } from '../api';
 import { useSnackbar } from '../composables/useSnackbar';
-import { useConnectionsStore } from '../stores/connections';
 import {
   bodyText,
   click,
@@ -43,12 +42,13 @@ const answer = {
       'core/value',
       'Value',
       ['card'],
-      setting('entity', 'ha_entity', { required: true, domain: ['sensor'] }),
-      setting('hours', 'number', { min: 1, max: 9, default: 5 }),
-      setting('calendar', 'calendar'),
-      setting('mood', 'choice', { options: ['calm', 'loud'] }),
-      setting('big', 'switch')
+      setting('entity', 'ha_entity', { required: true }),
+      setting('unit', 'choice', { required: true, options: ['C', 'F'] }),
+      setting('hours', 'number', { min: 1, max: 9, default: 5 })
     ),
+    widget('core/photo', 'Photo', ['photo', 'card'], {
+      ...setting('photos', 'photos', { required: true }),
+    }),
   ],
   layouts: [
     {
@@ -60,37 +60,53 @@ const answer = {
     {
       id: 'photo_overlay',
       photo: true,
-      zones: ['start', 'end'],
-      sizes: { start: 'overlay', end: 'overlay' },
+      zones: ['photo', 'start', 'end'],
+      sizes: { photo: 'photo', start: 'overlay', end: 'overlay' },
     },
   ],
 };
-const morning: FramePage = {
+const date = {
+  id: 'a',
+  zone: 'start',
+  widget: 'core/date',
+  size: '',
+  settings: {},
+};
+const value = {
+  id: 'b',
+  zone: 'cards',
+  widget: 'core/value',
+  size: 'wide',
+  settings: { unit: 'C' },
+};
+const morning: Page = {
   id: 3,
   name: 'Morning',
   layout: 'dashboard',
-  items: [
-    { zone: 'start', widget: 'core/date', size: '', settings: {} },
-    {
-      zone: 'cards',
-      widget: 'core/value',
-      size: 'wide',
-      settings: { entity: 'sensor.gone' },
-    },
-  ],
+  items: [date, value],
+  devices: [{ id: 1, name: 'Hall' }],
 };
-const evening = { ...morning, id: 4, name: 'Evening', layout: 'photo_overlay' };
-const frame = { id: 1, name: 'Hall', width: 800, height: 480 } as any;
+const evening: Page = { ...morning, id: 4, name: 'Evening', devices: [] };
+const hall = {
+  id: 1,
+  name: 'Hall',
+  width: 800,
+  height: 480,
+  page_setups: [{ schedule_id: '', page_id: 3, spots: {} }],
+} as any;
+const study = { ...hall, id: 2, name: 'Study', page_setups: null };
 
 let wrapper: ReturnType<typeof mountWithVuetify>;
 let backend: ReturnType<typeof fakeBackend>;
 const { snackbar } = useSnackbar();
 const confirm = vi.fn();
+const inform = vi.fn();
 const askPassword = vi.fn();
 
 beforeEach(() => {
   snackbar.message = '';
   confirm.mockReset().mockResolvedValue(true);
+  inform.mockReset().mockResolvedValue(undefined);
   askPassword.mockReset().mockResolvedValue(false);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -101,72 +117,93 @@ afterEach(() => {
 
 async function mountTab(over: Record<string, any> = {}, props: object = {}) {
   backend = fakeBackend({
+    'GET pages': { data: [morning, evening] },
     'GET widgets': { data: answer },
-    'GET home-assistant/entities': {
-      data: {
-        connected: true,
-        entities: [{ id: 'sensor.a', name: 'Living room' }],
-      },
-    },
     'POST layout-preview': { data: { html: '', width: 800, height: 480 } },
     ...over,
   });
-  const pinia = freshPinia();
-  useConnectionsStore().connections = [
-    { id: 8, source: 'google_calendar', name: 'Me', connected: true } as any,
-  ];
   wrapper = mountWithVuetify(PagesTab, {
-    pinia,
+    pinia: freshPinia(),
     props: {
-      pages: [morning, evening],
-      device: frame,
-      settings: { width: 800, height: 480, orientation: 'landscape' } as any,
-      frames: [frame, { ...frame, id: 2, name: 'Study' }],
+      active: true,
+      devices: [hall, study],
       confirm,
+      inform,
       askPassword,
-      'onUpdate:pages': (pages: FramePage[]) => wrapper.setProps({ pages }),
       ...props,
     },
   });
   await flushPromises();
 }
-const titled = (title: string) =>
-  document.querySelector<HTMLElement>(`button[title="${title}"]`)!;
+const labelled = (label: string) =>
+  document.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!;
 const editor = '.page-editor';
-const zone = (title: string) =>
-  [...document.querySelectorAll<HTMLElement>('.zone')].find((z) =>
-    z.textContent!.includes(title)
-  )!;
+const inMenu = () => [
+  ...document.querySelectorAll<HTMLElement>('.v-overlay--active .v-list-item'),
+];
+// The menu opened last is the last one
 const pick = async (text: string) => {
-  const items = [
-    ...document.querySelectorAll<HTMLElement>('.v-overlay .v-list-item'),
-  ];
-  await click(items.filter((i) => i.textContent!.includes(text)).at(-1)!);
+  // A menu can take a moment to open on a busy machine
+  const item = await vi.waitFor(() => {
+    const found = inMenu().filter((i) => i.textContent!.includes(text));
+    expect(found).not.toHaveLength(0);
+    return found.at(-1)!;
+  });
+  await click(item);
   await flushPromises();
 };
-const addTo = async (title: string, name: string) => {
-  await click(zone(title).querySelector('button')!);
+const more = async (name: string) => {
+  await click(labelled(`More for ${name}`));
   await flushPromises();
-  await pick(name);
 };
+const start = async (template: string) => {
+  await click(findButton('Add page'));
+  await flushPromises();
+  await click(
+    [...document.querySelectorAll<HTMLElement>('.template')].find((t) =>
+      t.textContent!.includes(template)
+    )!
+  );
+  await flushPromises();
+};
+const row = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>(`${editor} .item`)].find((i) =>
+    i.textContent!.includes(name)
+  )!;
 const form = () => wrapper.findComponent({ name: 'WidgetForm' });
 
 describe('PagesTab', () => {
-  it('lists the pages, and has one without a photo shown on the frame', async () => {
-    await mountTab({ 'POST devices/1/push': { data: {} } });
-    expect(bodyText()).toContain('Dashboard: Date, Value');
-    expect(bodyText()).toContain('Overlay: Date, Value');
-    // Only the one that needs no photo
-    const show = [...document.querySelectorAll('button')].filter(
-      (b) => b.textContent!.trim() === 'Show on frame'
-    );
-    expect(show).toHaveLength(1);
-    await click(show[0]);
+  it('lists the pages with the frames that show them', async () => {
+    const devices = [
+      { id: 1, name: 'Hall', unfinished: true },
+      { id: 2, name: 'Study' },
+    ];
+    await mountTab({
+      'GET pages': { data: [{ ...morning, devices }, evening] },
+    });
+    expect(bodyText()).toContain('On Hall, Study');
+    expect(bodyText()).toContain('Not all set up on Hall');
+    expect(bodyText()).toContain('Not on a frame yet');
+    // Asked again when the tab is opened again
+    await wrapper.setProps({ active: false });
+    await wrapper.setProps({ active: true });
     await flushPromises();
+    expect(backend.calls('GET pages')).toHaveLength(2);
+    expect(backend.calls('GET widgets')).toHaveLength(1);
+  });
+
+  it('shows a page on a frame that has it set up', async () => {
+    await mountTab({ 'POST devices/1/push': { data: {} } });
+    await more('Evening');
+    expect(bodyText()).not.toContain('Show now on');
+    await click(labelled('More for Evening'));
+    await more('Morning');
+    expect(inMenu().map((i) => i.textContent!.trim())).not.toContain('Study');
+    await pick('Hall');
     expect(backend.calls('POST devices/1/push')[0].body).toEqual({
       page_id: 3,
     });
-    expect(snackbar.message).toBe('The frame shows the page.');
+    expect(snackbar.message).toBe('Hall shows the page.');
   });
 
   it('asks for the password the frame wants, then shows the page', async () => {
@@ -181,166 +218,173 @@ describe('PagesTab', () => {
       refused = false;
       return true;
     });
-    await click(findButton('Show on frame'));
-    await flushPromises();
-    expect(askPassword).toHaveBeenCalledTimes(1);
-    expect(snackbar.message).toBe('The frame shows the page.');
+    await more('Morning');
+    await pick('Hall');
+    expect(askPassword).toHaveBeenCalledWith(1);
+    expect(snackbar.message).toBe('Hall shows the page.');
   });
 
-  it('copies a page to another frame', async () => {
-    await mountTab({ 'POST devices/2/pages': { data: morning } });
-    await click(titled('Copy Morning to another frame'));
-    await flushPromises();
-    await pick('Study');
-    const { id: _, ...page } = morning;
-    expect(backend.calls('POST devices/2/pages')[0].body).toEqual(page);
-    expect(snackbar.message).toBe('Copied to Study.');
+  it('makes a copy of a page', async () => {
+    await mountTab({ 'POST pages': { data: morning } });
+    await more('Morning');
+    await pick('Duplicate');
+    expect(backend.calls('POST pages')[0].body).toEqual({
+      name: 'Morning copy',
+      layout: 'dashboard',
+      items: morning.items,
+    });
+    expect(backend.calls('GET pages')).toHaveLength(2);
   });
 
-  it('deletes a page only when that is confirmed', async () => {
-    await mountTab({ 'DELETE devices/1/pages/3': { data: {} } });
+  it('deletes a page when that is confirmed, and says who still shows it', async () => {
+    let inUse = true;
+    await mountTab({
+      'DELETE pages/3': () =>
+        inUse
+          ? {
+              status: 409,
+              data: { code: 'in_use', devices: [{ id: 1, name: 'Hall' }] },
+            }
+          : { data: {} },
+    });
     confirm.mockResolvedValueOnce(false);
-    await click(titled('Delete Morning'));
-    await flushPromises();
-    expect(backend.calls('DELETE devices/1/pages/3')).toHaveLength(0);
-    await click(titled('Delete Morning'));
-    await flushPromises();
-    expect(backend.calls('DELETE devices/1/pages/3')).toHaveLength(1);
-    expect(wrapper.emitted('deleted')).toEqual([[3]]);
-    expect(bodyText()).not.toContain('Morning');
+    await more('Morning');
+    await pick('Delete');
+    expect(backend.calls('DELETE pages/3')).toHaveLength(0);
+    await more('Morning');
+    await pick('Delete');
+    expect(inform.mock.calls[0][0]).toContain('is used by the frame Hall');
+    inUse = false;
+    await more('Morning');
+    await pick('Delete');
+    expect(backend.calls('GET pages')).toHaveLength(2);
   });
 
   it('says when the pages could not be loaded, and tries again', async () => {
-    await mountTab({}, { pages: null });
+    await mountTab({ 'GET pages': { status: 500, data: {} } });
     expect(bodyText()).toContain("Couldn't load the pages");
+    backend.routes['GET pages'] = { data: [] };
     await click(findButton('Try again'));
-    expect(wrapper.emitted('reload')).toHaveLength(1);
+    await flushPromises();
+    expect(bodyText()).not.toContain("Couldn't load the pages");
+    expect(bodyText()).toContain('No pages yet');
   });
 });
 
 describe('PageEditor', () => {
-  it('starts a page with the date, and the weather where the frame has it', async () => {
-    await mountTab(
-      {
-        'POST devices/1/pages': (req: any) => ({
-          data: { id: 9, ...req.body },
-        }),
-      },
-      { device: { ...frame, weather_lat: 25, weather_lon: 121 } }
-    );
-    await click(findButton('Add page'));
+  it('starts a page from a template, and wants a name for it', async () => {
+    await mountTab({ 'POST pages': { data: morning } });
+    await start('Full photo');
     await click(findButton('Save page', editor));
     expect(bodyText()).toContain('Give the page a name');
-    expect(backend.calls('POST devices/1/pages')).toHaveLength(0);
+    expect(backend.calls('POST pages')).toHaveLength(0);
     await typeInto(inputByLabel('Name'), ' Noon ');
     await click(findButton('Save page', editor));
     await flushPromises();
-    expect(backend.calls('POST devices/1/pages')[0].body).toEqual({
+    const item = (zone: string, id: string) => ({
+      zone,
+      widget: `core/${id}`,
+      size: '',
+      settings: {},
+    });
+    expect(backend.calls('POST pages')[0].body).toEqual({
       name: 'Noon',
-      layout: 'dashboard',
+      layout: 'photo_overlay',
       items: [
-        { zone: 'start', widget: 'core/date', size: '', settings: {} },
-        {
-          zone: 'end',
-          widget: 'core/weather',
-          size: '',
-          settings: { place: { lat: 25, lon: 121 } },
-        },
+        item('photo', 'photo'),
+        item('start', 'date'),
+        item('end', 'weather'),
       ],
     });
-    expect(bodyText()).toContain('Noon');
+    expect(backend.calls('GET pages')).toHaveLength(2);
   });
 
-  it('customizes the standard page, which the frame then shows', async () => {
-    await mountTab(
-      {
-        'POST devices/1/pages': (req: any) => ({
-          data: { id: 9, ...req.body },
-        }),
-      },
-      { device: { ...frame, show_date: true }, modelValue: null }
+  it('asks for how a widget looks, and leaves the rest to the frames', async () => {
+    await mountTab({ 'PUT pages/3': { data: morning } });
+    await click(labelled('Edit Morning'));
+    await click(findButton('Add widget', editor));
+    await flushPromises();
+    await pick('Value');
+    expect(
+      form()
+        .props('widget')
+        .settings.map((s: any) => s.key)
+    ).toEqual(['unit', 'hours']);
+    expect(bodyText()).toContain(
+      'Chosen on each frame that shows the page: entity.'
     );
-    await click(findButton('Customize'));
-    await click(findButton('Save page', editor));
-    await flushPromises();
-    expect(backend.calls('POST devices/1/pages')[0].body).toMatchObject({
-      name: 'Photo',
-      layout: 'photo_overlay',
-      items: [{ zone: 'start', widget: 'core/date' }],
-    });
-    expect(wrapper.emitted('update:modelValue')).toEqual([[9]]);
-    expect(bodyText()).toContain('Press Save below');
-    // Not so a page added next to it
-    await click(findButton('Add page'));
-    await typeInto(inputByLabel('Name'), 'Noon');
-    await click(findButton('Save page', editor));
-    await flushPromises();
-    expect(wrapper.emitted('update:modelValue')).toHaveLength(1);
-  });
-
-  it('adds a widget with its defaults, and saves it once it has what it needs', async () => {
-    await mountTab({
-      'PUT devices/1/pages/3': (req: any) => ({ data: { id: 3, ...req.body } }),
-    });
-    await click(titled('Edit Morning'));
-    await addTo('Cards', 'Value');
     await click(findButton('Save page', editor));
     await flushPromises();
     expect(bodyText()).toContain('Not finished: Value');
     expect(bodyText()).toContain('Needed for this widget');
-    expect(backend.calls('PUT devices/1/pages/3')).toHaveLength(0);
-    const settings = form().props('modelValue');
-    expect(settings).toEqual({ hours: 5 });
-    form().vm.$emit('update:modelValue', { ...settings, entity: 'sensor.a' });
+    expect(backend.calls('PUT pages/3')).toHaveLength(0);
+    form().vm.$emit('update:modelValue', { hours: 5, unit: 'F' });
     await nextTick();
+    await click(findButton('Tall', editor));
+    await click(document.querySelector<HTMLElement>('[title="Blue"]')!);
     await click(findButton('Save page', editor));
     await flushPromises();
-    const { items } = backend.calls('PUT devices/1/pages/3')[0].body;
+    const { items } = backend.calls('PUT pages/3')[0].body;
+    // Those there were are the same ones, so frames keep what they have there
     expect(items.slice(0, 2)).toEqual(morning.items);
     expect(items[2]).toEqual({
       zone: 'cards',
       widget: 'core/value',
-      size: '',
-      settings: { hours: 5, entity: 'sensor.a' },
+      size: 'tall',
+      color: 'blue',
+      settings: { hours: 5, unit: 'F' },
     });
   });
 
-  it('opens a page with a widget that has no settings', async () => {
-    const [date] = morning.items;
-    const { settings: _, ...bare } = date;
-    await mountTab({}, { pages: [{ ...morning, items: [bare] }] });
-    await click(titled('Edit Morning'));
-    expect(zone('Heading, left').textContent).toContain('Date');
+  it('moves and removes a widget', async () => {
+    const second = { ...value, id: 'c' };
+    const page = { ...morning, items: [date, value, second] };
+    await mountTab({
+      'GET pages': { data: [page] },
+      'PUT pages/3': { data: page },
+    });
+    await click(labelled('Edit Morning'));
+    await click(row('Value'));
+    await click(document.querySelector<HTMLElement>('[title="Move back"]')!);
+    await click(findButton('All widgets', editor));
+    await click(row('Date'));
+    await click(findButton('Remove', editor));
+    await click(findButton('Save page', editor));
+    await flushPromises();
+    const { items } = backend.calls('PUT pages/3')[0].body;
+    expect(items.map((i: any) => i.id)).toEqual(['c', 'b']);
   });
 
   it('loses nothing going through the layouts', async () => {
     await mountTab();
-    await click(titled('Edit Morning'));
+    await click(labelled('Edit Morning'));
     const layout = (name: string) =>
       click(
         [...document.querySelectorAll<HTMLElement>('.layout')].find((l) =>
           l.textContent!.includes(name)
         )!
       );
-    await layout('Overlay');
+    await layout('Full photo');
     expect(bodyText()).toContain('This layout has no place for Value');
     expect(bodyText()).toContain('Bottom left');
-    await layout('Dashboard');
+    expect(row('Photo')).toBeTruthy();
+    await layout('Cards');
     expect(bodyText()).not.toContain('This layout has no place');
-    expect(zone('Cards').textContent).toContain('Value');
+    expect(row('Value')).toBeTruthy();
+    expect(row('Photo')).toBeUndefined();
   });
 
   it('keeps the page open with what the server says against it', async () => {
     await mountTab({
-      'PUT devices/1/pages/3': {
+      'PUT pages/3': {
         status: 400,
         data: { error: 'invalid page: enter a name' },
       },
     });
-    await click(titled('Edit Morning'));
+    await click(labelled('Edit Morning'));
     await click(findButton('Save page', editor));
     await flushPromises();
     expect(bodyText()).toContain('invalid page: enter a name');
-    expect(wrapper.emitted('update:pages')).toBeUndefined();
+    expect(backend.calls('GET pages')).toHaveLength(1);
   });
 });

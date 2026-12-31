@@ -1,3 +1,4 @@
+import { h } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBackend, flushPromises, mountWithVuetify } from '../test/helpers';
 import LayoutPreview from './LayoutPreview.vue';
@@ -70,12 +71,16 @@ const settle = async () => {
   await vi.advanceTimersByTimeAsync(150);
   await flushPromises();
 };
-async function mountPreview(props: Record<string, any> = {}) {
+async function mountPreview(
+  props: Record<string, any> = {},
+  slots: Record<string, any> = {}
+) {
   const backend = fakeBackend({
     'POST layout-preview': { data: { html, width: 480, height: 800 } },
   });
   wrapper = mountWithVuetify(LayoutPreview, {
     props: { settings, collage: false, frame: 4, ...props },
+    slots,
   });
   await settle();
   return backend;
@@ -195,11 +200,35 @@ describe('LayoutPreview', () => {
       ...settings,
       page: dashboard,
     });
+    // Its photos are up to the server
     expect(loaded).toEqual([]);
-    await wrapper.setProps({ page: { layout: 'side_panel', items: [] } });
-    await vi.advanceTimersByTimeAsync(300);
+  });
+
+  it('says where each widget is, in the size it is shown', async () => {
+    const date = { zone: 'start', widget: 'core/date', settings: {} };
+    const page = { layout: 'dashboard', items: [date] };
+    const backend = await mountPreview(
+      { page },
+      {
+        default: ({ boxes }: any) =>
+          boxes.map((b: any) => h('i', { style: b.style }, b.item.widget)),
+      }
+    );
+    backend.routes['POST layout-preview'] = {
+      data: {
+        html,
+        width: 600,
+        height: 360,
+        boxes: [{ item: 0, x: 20, y: 40, width: 100, height: 60 }],
+      },
+    };
+    await vi.advanceTimersByTimeAsync(400);
     await settle();
-    expect(backend.calls('POST layout-preview')[1].body.photo).toBe('PHOTO');
+    const box = document.querySelector('i')!;
+    expect(box.textContent).toBe('core/date');
+    expect(box.getAttribute('style')).toBe(
+      'left: 10px; top: 20px; width: 50px; height: 30px;'
+    );
   });
 
   it('tells what is wrong with a page, until it is right', async () => {

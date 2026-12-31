@@ -18,5 +18,9 @@ describe('useSnackbar', () => {
       message: 'Failed',
       color: 'error',
     });
+    // A new one each time, which stays for its full time
+    const { shown } = a.snackbar;
+    a.showMessage('Failed', true);
+    expect(a.snackbar.shown).toBe(shown + 1);
   });
 });

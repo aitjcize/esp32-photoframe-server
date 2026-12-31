@@ -17,6 +17,8 @@
       sandbox="allow-scripts"
       tabindex="-1"
     ></iframe>
+    <!-- What is where on a page, for the editor -->
+    <slot v-if="html" :boxes="boxes"></slot>
   </div>
 </template>
 
@@ -25,26 +27,40 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   api,
   previewLayout,
-  type FramePage,
   type LayoutSettings,
+  type PageBox,
+  type PageContent,
 } from '../api';
 import sample from '../assets/sample.jpg';
 import { useAuthStore } from '../stores/auth';
 import { getApiError } from '../utils/errors';
-import { pageHasPhoto } from '../utils/pages';
 
 const props = defineProps<{
   settings: LayoutSettings;
-  collage: boolean;
-  frame: number;
-  // A page of widgets, in place of the layout settings
-  page?: Pick<FramePage, 'layout' | 'items'>;
+  collage?: boolean;
+  // Whose photo to show
+  frame?: number;
+  // In place of the layout settings and the photo
+  page?: PageContent;
 }>();
 const emit = defineEmits<{ problem: [string] }>();
 
 const box = ref<HTMLElement>();
 const html = ref('');
 const size = ref({ width: 1, height: 1 });
+const drawn = ref<{ page: PageContent; boxes: PageBox[] }>();
+// Each item with its place on the preview
+const boxes = computed(() =>
+  (drawn.value?.boxes ?? []).map((box) => ({
+    item: drawn.value!.page.items[box.item],
+    style: {
+      left: `${box.x * scale.value}px`,
+      top: `${box.y * scale.value}px`,
+      width: `${box.width * scale.value}px`,
+      height: `${box.height * scale.value}px`,
+    },
+  }))
+);
 const wide = ref(0);
 const scale = computed(() => wide.value / size.value.width);
 // As it will hang, before the server has answered too
@@ -110,24 +126,22 @@ const update = async () => {
   if (late) return;
   const mine = ++asked;
   try {
-    const loaded = pageHasPhoto(props.page)
-      ? await (photo ??= loadPhoto())
-      : undefined;
+    const { page } = props;
+    const loaded = page ? undefined : await (photo ??= loadPhoto());
     if (mine !== asked) return;
-    const drawn = draw(loaded);
+    const jpeg = draw(loaded);
     const cover = props.settings.display_mode !== 'fit';
     const made = await previewLayout(
       props.settings,
-      (cover && drawn) || undefined,
-      props.page
+      (cover && jpeg) || undefined,
+      page
     );
     if (mine !== asked) return;
     emit('problem', '');
     const empty = 'data:image/jpeg;base64,"';
-    html.value = made.html
-      .split(empty)
-      .join(`data:image/jpeg;base64,${drawn}"`);
+    html.value = made.html.split(empty).join(`data:image/jpeg;base64,${jpeg}"`);
     size.value = { width: made.width, height: made.height };
+    drawn.value = page && { page, boxes: made.boxes ?? [] };
   } catch (e) {
     // Only a preview: the settings work without it
     console.error('Failed to preview the layout', e);
@@ -167,6 +181,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .layout-preview-box {
+  position: relative;
   width: min(100%, calc(var(--tall, min(220px, 28vh)) * var(--shape)));
   margin-inline: auto;
   overflow: hidden;

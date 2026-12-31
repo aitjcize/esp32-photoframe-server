@@ -139,12 +139,15 @@ describe('schedules', () => {
       albums: { gallery: [7], immich: null },
       ai: { provider: 'openai', model: 'm', prompt: 'A fox' },
       addresses: 'http://a/1.jpg',
-      page_id: null,
+      page_id: 3,
+      setups: { 3: { a: { widget: 'none' } } },
     };
     const copy = copyBinding(from.binding);
     expect(copy).toEqual(from.binding);
     copy.ai!.prompt = 'A hen';
     expect(from.binding.ai!.prompt).toBe('A fox');
+    copy.setups[4] = {};
+    expect(from.binding.setups[4]).toBeUndefined();
     const added = newSchedule(true, from);
     expect(added).toMatchObject({ source: 'url', access_token: 't', raw: {} });
     expect(added.id).not.toBe(from.id);
@@ -158,6 +161,7 @@ describe('schedules', () => {
       ai: null,
       addresses: null,
       page_id: null,
+      setups: {},
     });
     expect(newSchedule(false)).toMatchObject(SCHEDULE_DEFAULTS);
     expect(newSchedule(false).binding.key).toBe('gallery');

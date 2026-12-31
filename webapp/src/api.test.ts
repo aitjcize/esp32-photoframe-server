@@ -272,14 +272,14 @@ describe('api endpoint wrappers', () => {
     ],
     [
       'savePage of a new page',
-      () => savePage(2, { name: 'A', layout: 'dashboard', items: [] }),
-      'POST devices/2/pages',
+      () => savePage({ name: 'A', layout: 'dashboard', items: [] }),
+      'POST pages',
       { name: 'A', layout: 'dashboard', items: [] },
     ],
     [
       'savePage of one there is',
-      () => savePage(2, { id: 5, name: 'A', layout: 'dashboard', items: [] }),
-      'PUT devices/2/pages/5',
+      () => savePage({ id: 5, name: 'A', layout: 'dashboard', items: [] }),
+      'PUT pages/5',
       { name: 'A', layout: 'dashboard', items: [] },
     ],
     [
@@ -325,11 +325,11 @@ describe('api endpoint wrappers', () => {
     const entities = [{ id: 'todo.a', name: 'A' }];
     backend = fakeBackend({
       'POST devices/2/push': { data: {} },
-      'DELETE devices/2/pages/5': { data: {} },
+      'DELETE pages/5': { data: {} },
       'GET home-assistant/entities': { data: { connected: true, entities } },
     });
     await showPage(2, 5);
-    await deletePage(2, 5);
+    await deletePage(5);
     await getHomeEntities(['todo', 'calendar']);
     await expect(getHomeEntities()).resolves.toEqual({
       connected: true,
@@ -337,7 +337,7 @@ describe('api endpoint wrappers', () => {
     });
     expect(backend.seen.map((r) => [r.method, r.path])).toEqual([
       ['POST', 'devices/2/push'],
-      ['DELETE', 'devices/2/pages/5'],
+      ['DELETE', 'pages/5'],
       ['GET', 'home-assistant/entities'],
       ['GET', 'home-assistant/entities'],
     ]);

@@ -1,6 +1,6 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 
-export type PageTab = 'frames' | 'photos' | 'settings';
+export type PageTab = 'frames' | 'photos' | 'pages' | 'settings';
 
 export interface PageLocation {
   tab: PageTab;
@@ -17,7 +17,7 @@ const FRAMES: PageLocation = { tab: 'frames', source: '' };
 const sourceOr = (key = '') => (/^(gallery|conn:\d+)$/.test(key) ? key : '');
 
 export function parsePageHash(hash: string): PageLocation {
-  const page = /^#(frames|settings|photos)(?:\/([\w:-]+))?$/.exec(hash);
+  const page = /^#(frames|settings|pages|photos)(?:\/([\w:-]+))?$/.exec(hash);
   if (page) {
     const tab = page[1] as PageTab;
     return { tab, source: tab === 'photos' ? sourceOr(page[2]) : '' };

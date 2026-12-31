@@ -68,6 +68,7 @@
 
     <!-- Global snackbar shared via useSnackbar() -->
     <v-snackbar
+      :key="snackbar.shown"
       v-model="snackbar.show"
       :color="snackbar.color"
       :timeout="3000"
