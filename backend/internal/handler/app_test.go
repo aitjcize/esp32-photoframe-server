@@ -30,6 +30,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
@@ -80,11 +81,12 @@ func newTestApp(t *testing.T) *testApp {
 	auth := service.NewAuthService(database, "test-jwt-secret")
 	processor := service.NewProcessorService()
 	weatherClient := weather.NewClient()
-	renderer, err := service.NewRendererService()
-	require.NoError(t, err)
 	picker := service.NewPickerService(database, dataDir)
 	conns := service.NewConnectionManager(database, settings, service.NewCalendarConfigProvider(settings), picker)
 	conns.Start()
+	painter := widget.NewPainter()
+	t.Cleanup(painter.Close)
+	pages := service.NewPagePainter(painter, weatherClient, conns)
 	generative := service.NewGenerativeService(database)
 
 	sources := imagesource.NewRegistry()
@@ -106,14 +108,14 @@ func newTestApp(t *testing.T) *testApp {
 	waker.ProbeLimit, waker.OnlineLimit = 50*time.Millisecond, 2*time.Second
 	pictures := service.NewFramePictures(dataDir)
 	devices := service.NewDeviceService(service.DeviceServiceDeps{
-		DB: database, Settings: settings, Processor: processor, Renderer: renderer,
-		Weather: weatherClient, Connections: conns, Waker: waker, Pictures: pictures,
+		DB: database, Settings: settings, Processor: processor, Pages: pages,
+		Waker: waker, Pictures: pictures,
 	})
 	telegram := service.NewTelegramService(database, dataDir, settings, devices)
 
 	images := NewImageHandler(ImageHandlerDeps{
-		Settings: settings, Renderer: renderer, Processor: processor,
-		Connections: conns, Sources: sources, Weather: weatherClient,
+		Settings: settings, Pages: pages, Processor: processor,
+		Sources: sources, Weather: weatherClient,
 		Auth: auth, Waker: waker, DB: database, DataDir: dataDir, Pictures: pictures,
 	})
 	deviceHandler := NewDeviceHandler(devices, conns, database)

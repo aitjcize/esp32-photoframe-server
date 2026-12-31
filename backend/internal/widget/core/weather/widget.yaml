@@ -1,0 +1,10 @@
+api: 1
+id: core/weather
+name: Weather
+description: Temperature, humidity and sky right now
+version: 1.0.0
+sizes: [strip, overlay, panel]
+settings:
+  place: { type: place, label: Weather for, required: true }
+data:
+  now: { from: weather, place: $place }

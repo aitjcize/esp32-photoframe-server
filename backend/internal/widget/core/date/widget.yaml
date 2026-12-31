@@ -1,0 +1,10 @@
+api: 1
+id: core/date
+name: Date
+description: Today's date
+version: 1.0.0
+sizes: [strip, overlay, panel]
+settings:
+  format: { type: text, label: Date format }
+data:
+  today: { from: time, format: $format }

@@ -1,0 +1,142 @@
+package widget
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestTextSizesGrowWithThePanel(t *testing.T) {
+	size := func(layout string, w, h int, name string) string {
+		s := Scene{Page: Page{Layout: layout}, Width: w, Height: h}
+		for _, one := range s.textSizes() {
+			if one[0] == name {
+				return one[1]
+			}
+		}
+		return ""
+	}
+	// What the overlay had before there were widgets
+	assert.Equal(t, "33px", size(LayoutOverlay, 800, 480, "heading-size"))
+	assert.Equal(t, "22px", size(LayoutStrip, 480, 800, "heading-size"))
+	assert.Equal(t, "37px", size(LayoutPanel, 1600, 1200, "heading-size"))
+	assert.Equal(t, "58px", size(LayoutOverlay, 1200, 1600, "heading-size"))
+}
+
+func TestPageCheck(t *testing.T) {
+	date := Item{Zone: ZoneStart, Widget: Find(Date)}
+	assert.NoError(t, (&Page{Layout: LayoutPanel, Items: []Item{date}}).check())
+	assert.ErrorContains(t, (&Page{Layout: "grid"}).check(), "unknown layout")
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: []Item{{Zone: ZoneStart}}}).check(), "missing")
+	date.Zone = ZoneBody
+	assert.ErrorContains(t, (&Page{Layout: LayoutOverlay, Items: []Item{date}}).check(), "no zone")
+	date.Zone = ZoneStart
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: make([]Item, maxItems+1)}).check(), "more than")
+}
+
+func fetch(t *testing.T, s *Scene, id string, settings map[string]any) map[string]any {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	return s.data(ctx, Item{Widget: Find(id), Settings: settings})
+}
+
+func TestDates(t *testing.T) {
+	taipei, err := time.LoadLocation("Asia/Taipei")
+	require.NoError(t, err)
+	now := time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC).In(taipei)
+	taken := time.Date(2019, 7, 4, 23, 30, 0, 0, time.UTC)
+	today := func(format string) any {
+		return fetch(t, &Scene{Now: now}, Date, map[string]any{"format": format})["today"].(map[string]string)["text"]
+	}
+	assert.Equal(t, "Fri, Jan 01", today(""), "the default")
+	assert.Equal(t, "2027-01-01", today("2006-01-02"))
+	photo := func(s Scene, format string) any {
+		s.Now = now
+		return fetch(t, &s, PhotoDate, map[string]any{"format": format})["photo"].(map[string]string)["taken"]
+	}
+	assert.Equal(t, "", photo(Scene{}, ""))
+	assert.Equal(t, "Jul 05, 2019", photo(Scene{Taken: &taken}, ""), "the default has the year")
+	assert.Equal(t, "2019-07-05", photo(Scene{Taken: &taken}, "2006-01-02"))
+	assert.Equal(t, "2019-07-04", photo(Scene{Taken: &taken, TakenLocal: true}, "2006-01-02"), "its own day everywhere")
+}
+
+// A local wall-clock date shows its own day in every time zone; an instant is
+// converted to the frame's.
+func TestPhotoDateInEveryZone(t *testing.T) {
+	for zone, want := range map[string]string{
+		"America/New_York": "2024-03-05", "Pacific/Auckland": "2024-03-06",
+		"Pacific/Kiritimati": "2024-03-06", "Pacific/Pago_Pago": "2024-03-05", "UTC": "2024-03-05",
+	} {
+		at, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		taken := time.Date(2024, 3, 5, 23, 30, 0, 0, time.UTC)
+		s := Scene{Now: time.Now().In(at), Taken: &taken}
+		format := map[string]any{"format": "2006-01-02"}
+		assert.Equal(t, map[string]string{"taken": want}, fetch(t, &s, PhotoDate, format)["photo"], zone)
+		for _, local := range []time.Time{
+			time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC), taken, time.Date(1965, 7, 1, 0, 0, 0, 0, time.UTC),
+		} {
+			s := Scene{Now: time.Now().In(at), Taken: &local, TakenLocal: true}
+			assert.Equal(t, map[string]string{"taken": local.Format("2006-01-02")}, fetch(t, &s, PhotoDate, format)["photo"], zone)
+		}
+	}
+}
+
+func TestDataFromOutside(t *testing.T) {
+	var asked map[string]any
+	place := map[string]any{"lat": 25.0, "lon": 121.0}
+	s := &Scene{Sources: map[string]Source{"weather": func(_ context.Context, args map[string]any, _ time.Time) (any, error) {
+		asked = args
+		return "sunny", nil
+	}}}
+	assert.Equal(t, map[string]any{"now": "sunny"}, fetch(t, s, Weather, map[string]any{"place": place}))
+	assert.Equal(t, map[string]any{"place": place}, asked, "the setting's value")
+
+	// The widget learns that there is none, not why
+	s.Sources["weather"] = func(context.Context, map[string]any, time.Time) (any, error) {
+		return nil, errors.New("http://user:secret@somewhere")
+	}
+	assert.Equal(t, map[string]any{"now": failed}, fetch(t, s, Weather, nil))
+	assert.Equal(t, map[string]any{"now": failed}, fetch(t, &Scene{}, Weather, nil), "no such source here")
+	stuck := make(chan struct{})
+	defer close(stuck)
+	s.Sources["weather"] = func(context.Context, map[string]any, time.Time) (any, error) { <-stuck; return nil, nil }
+	assert.Equal(t, map[string]any{"now": failed}, fetch(t, s, Weather, nil), "one that never answers")
+}
+
+func TestSettingDefaults(t *testing.T) {
+	m, err := ParseManifest([]byte(goodManifest))
+	require.NoError(t, err)
+	item := Item{Widget: &Widget{Manifest: m}, Settings: map[string]any{"tone": "dark", "gone": 1}}
+	assert.Equal(t, map[string]any{"tone": "dark", "format": "15:04"}, item.values())
+}
+
+func TestFontPathsTryTheOverrideFirst(t *testing.T) {
+	docker := "/usr/share/fonts/material/MaterialSymbolsOutlined.ttf"
+	assert.Equal(t, docker, fontPaths("")[0])
+	assert.Equal(t, []string{"/dev/fonts/icons.ttf", docker}, fontPaths("/dev/fonts/icons.ttf")[:2])
+}
+
+// #71: make dev keeps the font outside the Docker paths
+func TestLoadFontReadsTheFirstThatExists(t *testing.T) {
+	dir := t.TempDir()
+	font := filepath.Join(dir, "MaterialSymbolsOutlined.ttf")
+	require.NoError(t, os.WriteFile(font, []byte("font bytes"), 0o644))
+	missing := filepath.Join(dir, "missing.ttf")
+	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("font bytes")), loadFont([]string{missing, font}))
+	assert.Empty(t, loadFont([]string{missing}))
+}
+
+// Chrome gets none of the server's secrets.
+func TestEnvironment(t *testing.T) {
+	assert.Equal(t, []string{"PATH=/bin", "LC_ALL=C", "HOME=/root"}, environment([]string{
+		"SUPERVISOR_TOKEN=secret", "PATH=/bin", "LC_ALL=C", "JWT_SECRET=secret", "HOME=/root", "DB_PATH=/data/x"}))
+}

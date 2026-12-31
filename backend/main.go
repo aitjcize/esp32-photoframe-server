@@ -19,6 +19,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/labstack/echo/v4"
 	echoMiddleware "github.com/labstack/echo/v4/middleware"
@@ -123,12 +124,6 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	// Initialize Processor
 	processorService := service.NewProcessorService()
 	weatherClient := weather.NewClient()
-	// Initialize Renderer (HTML/CSS → image via headless Chrome)
-	// Chrome is launched lazily on first render request to save memory.
-	rendererService, err := service.NewRendererService()
-	if err != nil {
-		log.Fatalf("Failed to initialize renderer: %v", err)
-	}
 	// Connection-backed sources (Immich servers, Synology accounts, Google
 	// accounts): one service per configured connection, built from the
 	// connections table. settingsService supplies the global Google OAuth app
@@ -136,6 +131,8 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	pickerService := service.NewPickerService(database, dataDir)
 	connections := service.NewConnectionManager(database, settingsService, calendarConfigProvider, pickerService)
 	connections.Start()
+	// Draws what a frame shows next to its photo, with headless Chrome
+	pages := service.NewPagePainter(widget.NewPainter(), weatherClient, connections)
 	// Initialize AI Generation Service
 	aiGenerationService := service.NewAIGenerationService(settingsService)
 	// Initialize Generative (procedural) Service — fractal / DLA / …
@@ -171,14 +168,12 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	// Initialize Device Service
 	framePictures := service.NewFramePictures(dataDir)
 	deviceService := service.NewDeviceService(service.DeviceServiceDeps{
-		DB:          database,
-		Settings:    settingsService,
-		Processor:   processorService,
-		Renderer:    rendererService,
-		Weather:     weatherClient,
-		Connections: connections,
-		Waker:       waker,
-		Pictures:    framePictures,
+		DB:        database,
+		Settings:  settingsService,
+		Processor: processorService,
+		Pages:     pages,
+		Waker:     waker,
+		Pictures:  framePictures,
 	})
 	deviceHandler := handler.NewDeviceHandler(deviceService, connections, database)
 
@@ -202,17 +197,16 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	// across the settings-backed sources.
 	gh := handler.NewGalleryHandler(database, connections, dataDir)
 	ih := handler.NewImageHandler(handler.ImageHandlerDeps{
-		Settings:    settingsService,
-		Renderer:    rendererService,
-		Processor:   processorService,
-		Connections: connections,
-		Sources:     sourceRegistry,
-		Weather:     weatherClient,
-		Auth:        authService,
-		Waker:       waker,
-		DB:          database,
-		DataDir:     dataDir,
-		Pictures:    framePictures,
+		Settings:  settingsService,
+		Pages:     pages,
+		Processor: processorService,
+		Sources:   sourceRegistry,
+		Weather:   weatherClient,
+		Auth:      authService,
+		Waker:     waker,
+		DB:        database,
+		DataDir:   dataDir,
+		Pictures:  framePictures,
 	})
 	ah := handler.NewAuthHandler(authService, settingsService)
 

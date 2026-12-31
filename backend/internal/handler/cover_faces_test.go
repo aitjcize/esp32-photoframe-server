@@ -79,6 +79,7 @@ func TestCropPosition(t *testing.T) {
 }
 
 func TestLayoutPreviewKeepsFaces(t *testing.T) {
+	needsChrome(t)
 	a := newTestApp(t)
 	at := func(mode, layout string) string {
 		rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{

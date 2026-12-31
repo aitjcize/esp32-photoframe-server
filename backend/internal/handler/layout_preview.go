@@ -17,7 +17,7 @@ import (
 )
 
 // LayoutPreview lays out a picture with settings not saved yet, with made up
-// weather and events. See RendererService.PreviewHTML for where the photo
+// weather and events. See widget.Painter.PreviewHTML for where the photo
 // goes.
 // POST /api/layout-preview  body: the frame's size, orientation and layout
 // settings, named as in /api/devices -> {html, width, height}
@@ -51,10 +51,15 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	if (req.Orientation == "portrait" && w > hgt) || (req.Orientation == "landscape" && w < hgt) {
 		w, hgt = hgt, w
 	}
+	device := &model.Device{
+		Layout: req.Layout, DateFormat: req.DateFormat, MaxCalendarEvents: req.MaxCalendarEvents,
+		ShowDate: req.ShowDate, ShowPhotoDate: req.ShowPhotoDate,
+		ShowWeather: req.ShowWeather, ShowCalendar: req.ShowCalendar,
+	}
 	bars := ""
-	if !req.ShowDate && !req.ShowPhotoDate && !req.ShowWeather && !req.ShowCalendar {
+	if !service.HasOverlay(device) {
 		// Nothing to show: the converter makes the picture from the photo alone
-		req.Layout = model.LayoutPhotoOverlay
+		device.Layout = model.LayoutPhotoOverlay
 		bars = "white"
 		if req.BackgroundColor == "black" {
 			bars = "black"
@@ -66,26 +71,10 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	now := time.Now()
 	taken := now.AddDate(-1, -2, -3)
-	html, err := h.renderer.PreviewHTML(service.RenderOptions{
-		Layout:         req.Layout,
-		DisplayMode:    req.DisplayMode,
-		Bars:           bars,
-		Width:          w,
-		Height:         hgt,
-		NativeWidth:    req.Width,
-		NativeHeight:   req.Height,
-		Photo:          photo,
-		ShowDate:       req.ShowDate,
-		ShowPhotoDate:  req.ShowPhotoDate,
-		PhotoDate:      &taken,
-		PhotoDateLocal: true,
-		ShowWeather:    req.ShowWeather,
-		Weather:        &weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48},
-		ShowCalendar:   req.ShowCalendar,
-		Events:         sampleEvents(now),
-		MaxEvents:      req.MaxCalendarEvents,
-		DateFormat:     req.DateFormat,
-	})
+	html, err := h.pages.Preview(c.Request().Context(), device, service.PagePicture{
+		Photo: photo, Taken: service.PhotoTaken{At: &taken, Local: true},
+		DisplayMode: req.DisplayMode, Width: w, Height: hgt,
+	}, bars, weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}

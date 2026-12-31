@@ -1,0 +1,12 @@
+api: 1
+id: core/calendar
+name: Calendar
+description: What is left of today's events
+version: 1.0.0
+sizes: [strip, overlay, panel]
+fills: true
+settings:
+  calendar: { type: calendar, label: Calendar }
+  max: { type: number, label: Events to show, min: 0, max: 10 }
+data:
+  today: { from: calendar, calendar: $calendar }

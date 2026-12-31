@@ -22,7 +22,6 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/telegram"
-	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
 const (
@@ -81,7 +80,7 @@ func wakeable(id uint, host string) *model.Device {
 func wakingPushService(t *testing.T, w *FrameWaker) (*DeviceService, *gorm.DB) {
 	db := setupGoogleDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Setting{}))
-	return NewDeviceService(DeviceServiceDeps{DB: db, Processor: NewProcessorService(), Weather: weather.NewClient(), Waker: w}), db
+	return NewDeviceService(DeviceServiceDeps{DB: db, Processor: NewProcessorService(), Waker: w}), db
 }
 
 func TestPushWakesASleepingFrame(t *testing.T) {

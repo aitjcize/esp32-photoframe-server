@@ -24,7 +24,6 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
-	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/labstack/echo/v4"
@@ -34,18 +33,17 @@ import (
 // ImageHandlerDeps is the dependency bundle the handler needs at construction.
 // Photo-library backends (synology, immich, google, on-disk gallery) live
 // inside their respective imagesource plugins now — the handler itself
-// only needs DB access for device lookup / history, the renderer for
-// overlays, the processor for dithering, the weather/calendar clients for
-// overlay data, the auth service, and the registered source registry.
+// only needs DB access for device lookup / history, the page painter for
+// overlays, the processor for dithering, the auth service, and the
+// registered source registry.
 type ImageHandlerDeps struct {
 	Settings  *service.SettingsService
-	Renderer  *service.RendererService
+	Pages     *service.PagePainter
 	Processor *service.ProcessorService
-	// Connections resolves the Google Calendar account a frame shows.
-	Connections *service.ConnectionManager
-	Sources     *imagesource.Registry
-	Weather     *weather.Client
-	Auth        *service.AuthService
+	Sources   *imagesource.Registry
+	// Weather finds places by name.
+	Weather *weather.Client
+	Auth    *service.AuthService
 	// Waker wakes a sleeping frame before a push.
 	Waker   *service.FrameWaker
 	DB      *gorm.DB
@@ -64,32 +62,30 @@ type ImageHandler struct {
 	// The frames a pull is running for: one at a time
 	pulling map[uint]bool
 
-	settings    *service.SettingsService
-	renderer    *service.RendererService
-	processor   *service.ProcessorService
-	connections *service.ConnectionManager
-	sources     *imagesource.Registry
-	weather     *weather.Client
-	auth        *service.AuthService
-	waker       *service.FrameWaker
-	db          *gorm.DB
-	dataDir     string
-	pictures    *service.FramePictures
+	settings  *service.SettingsService
+	pages     *service.PagePainter
+	processor *service.ProcessorService
+	sources   *imagesource.Registry
+	weather   *weather.Client
+	auth      *service.AuthService
+	waker     *service.FrameWaker
+	db        *gorm.DB
+	dataDir   string
+	pictures  *service.FramePictures
 }
 
 func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
 	return &ImageHandler{
-		settings:    deps.Settings,
-		renderer:    deps.Renderer,
-		processor:   deps.Processor,
-		connections: deps.Connections,
-		sources:     deps.Sources,
-		weather:     deps.Weather,
-		auth:        deps.Auth,
-		waker:       deps.Waker,
-		db:          deps.DB,
-		dataDir:     deps.DataDir,
-		pictures:    deps.Pictures,
+		settings:  deps.Settings,
+		pages:     deps.Pages,
+		processor: deps.Processor,
+		sources:   deps.Sources,
+		weather:   deps.Weather,
+		auth:      deps.Auth,
+		waker:     deps.Waker,
+		db:        deps.DB,
+		dataDir:   deps.DataDir,
+		pictures:  deps.Pictures,
 	}
 }
 
@@ -195,21 +191,10 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// Logical resolution for image generation (respects orientation)
 	logicalW, logicalH := 800, 480
 
-	showDate := false
-	showPhotoDate := false
-	showWeather := false
-	var lat, lon float64
-
 	if deviceFound {
 		nativeW = device.Width
 		nativeH = device.Height
 		logicalW, logicalH = nativeW, nativeH
-
-		showDate = device.ShowDate
-		showPhotoDate = device.ShowPhotoDate
-		showWeather = device.ShowWeather
-		lat = device.WeatherLat
-		lon = device.WeatherLon
 	}
 
 	// ALWAYS overrides logical resolution/orientation from Headers if present
@@ -259,7 +244,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 
 	// Parse X-Processing-Settings early: the firmware's synced scaleMode
-	// decides the layout for both the overlay renderer and the converter.
+	// decides the layout for both the overlay and the converter.
 	var settings *photoframe.ProcessingSettings
 	if settingsStr := c.Request().Header.Get("X-Processing-Settings"); settingsStr != "" {
 		settings = &photoframe.ProcessingSettings{}
@@ -286,22 +271,16 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 	}
 
-	layout := model.LayoutPhotoOverlay
 	displayMode := "cover"
 	backgroundColor := ""
-	showCalendar := false
 
 	if deviceFound {
-		if device.Layout != "" {
-			layout = device.Layout
-		}
 		// Legacy server-side fields double as the fallback for firmware that
 		// predates the device-synced scaleMode
 		if device.DisplayMode != "" {
 			displayMode = device.DisplayMode
 		}
 		backgroundColor = device.BackgroundColor
-		showCalendar = device.ShowCalendar
 	}
 	if settings != nil && settings.ScaleMode != "" {
 		displayMode = settings.ScaleMode
@@ -312,7 +291,6 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	var img image.Image
 	var err error
-	var photoTakenAt *time.Time
 
 	// 1.5. Get Device History for Exclusion
 	var excludeIDs []uint
@@ -374,14 +352,10 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	}
 	sourceResp.First = nil // Not needed in full any more
 	servedImageIDs := sourceResp.ImageIDs
-	photoDateLocal := false
-	if sourceResp.PhotoTakenAt != nil {
-		photoTakenAt = sourceResp.PhotoTakenAt
-		photoDateLocal = sourceResp.PhotoDateLocal
-	}
+	taken := service.PhotoTaken{At: sourceResp.PhotoTakenAt, Local: sourceResp.PhotoDateLocal}
 
 	// If the source asked to bypass post-processing, encode straight to PNG
-	// and ship it. The renderer overlay and epaper-image-convert pipeline
+	// and ship it. The overlay and the epaper-image-convert pipeline
 	// are skipped — the source already produced a panel-ready image, and
 	// CDR / preprocessing would shift its flat color regions.
 	if sourceResp.SkipPostProcessing {
@@ -409,58 +383,14 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		go service.RecordServedWithCursor(h.db, device.ID, device.ScheduleID, servedImageIDs, sourceResp.CursorID)
 	}
 
-	// 2. Render layout (photo + overlay + calendar)
-	needsOverlay := showDate || showPhotoDate || showWeather || showCalendar
+	// 2. Draw the frame's page around the photo
 	var imgWithOverlay image.Image
-
-	if needsOverlay {
-		var weatherData *weather.CurrentWeather
-		var deviceTimezone string
-		if showWeather && lat != 0 && lon != 0 {
-			latStr := fmt.Sprintf("%f", lat)
-			lonStr := fmt.Sprintf("%f", lon)
-			var weatherErr error
-			weatherData, weatherErr = h.weather.GetWeather(latStr, lonStr)
-			if weatherErr != nil {
-				log.Printf("Failed to fetch weather data: %v", weatherErr)
-			}
-			if weatherData != nil {
-				deviceTimezone = weatherData.Timezone
-			}
-		}
-
-		var events []gcalendar.Event
-		if showCalendar && deviceFound && h.connections != nil {
-			if cal, err := h.connections.CalendarForDevice(device); err != nil {
-				log.Printf("device %d: calendar account: %v", device.ID, err)
-			} else if events, err = cal.TodayEvents(device.CalendarID, deviceTimezone); err != nil {
-				log.Printf("Failed to fetch calendar events: %v", err)
-			}
-		}
-
-		var renderErr error
-		imgWithOverlay, renderErr = h.renderer.Render(service.RenderOptions{
-			Layout:         layout,
-			DisplayMode:    displayMode,
-			Width:          logicalW,
-			Height:         logicalH,
-			NativeWidth:    nativeW,
-			NativeHeight:   nativeH,
-			Photo:          img,
-			ShowDate:       showDate,
-			ShowPhotoDate:  showPhotoDate,
-			PhotoDate:      photoTakenAt,
-			PhotoDateLocal: photoDateLocal,
-			ShowWeather:    showWeather,
-			Weather:        weatherData,
-			ShowCalendar:   showCalendar,
-			Events:         events,
-			MaxEvents:      device.MaxCalendarEvents,
-			Timezone:       deviceTimezone,
-			DateFormat:     device.DateFormat,
+	if deviceFound && service.HasOverlay(&device) {
+		imgWithOverlay, err = h.pages.Paint(c.Request().Context(), &device, service.PagePicture{
+			Photo: img, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH,
 		})
-		if renderErr != nil {
-			return respondError(c, http.StatusInternalServerError, "render failed: "+renderErr.Error())
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, "render failed: "+err.Error())
 		}
 	} else {
 		imgWithOverlay = service.CropToFaces(img, displayMode, logicalW, logicalH)
@@ -478,7 +408,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// Honor the device's fit/cover setting in the CLI. This matters when no
 	// overlay is rendered: the raw photo goes straight to epaper-image-convert,
 	// which would otherwise default to cover and crop. (With an overlay, the
-	// renderer already composed the photo at panel dimensions, so the CLI
+	// painter already composed the photo at panel dimensions, so the CLI
 	// scale is a no-op either way.)
 	procOptions["scale-mode"] = displayMode
 	if displayMode == "fit" && backgroundColor != "" {

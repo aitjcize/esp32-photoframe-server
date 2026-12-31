@@ -1,0 +1,583 @@
+package widget
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
+	"log"
+	"math"
+	"os"
+	"strings"
+	"sync"
+	"text/template"
+	"time"
+
+	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/proto"
+)
+
+var (
+	//go:embed base.css
+	baseCSS string
+	//go:embed layout.css
+	layoutCSS string
+	//go:embed layout.html
+	layoutHTML string
+	//go:embed layout.js
+	layoutJS string
+	//go:embed widget_page.html
+	widgetHTML string
+	//go:embed widget.js
+	widgetJS string
+
+	layoutTemplate = template.Must(template.New("layout").Parse(layoutHTML))
+	widgetTemplate = template.Must(template.New("widget").Parse(widgetHTML))
+)
+
+// A frame gives up on a picture that hasn't started after 30 s.
+const (
+	dataLimit = 10 * time.Second
+	// A whole picture, also for those who wait longer than a frame
+	pictureLimit = time.Minute
+	// Each step of a widget. Ours may be slow on a slow machine.
+	coreLimit   = 15 * time.Second
+	widgetLimit = 3 * time.Second
+	// What others' widgets may take together: until they are ready, and for
+	// being put in their places
+	readyLimit = 8 * time.Second
+	layLimit   = 5 * time.Second
+	// How many of a page's widgets are worked on at once
+	atOnce = 4
+)
+
+// ours: it ships with the server
+func (w *Widget) ours() bool { return strings.HasPrefix(w.ID, "core/") }
+
+// Painter draws pages.
+type Painter struct {
+	browser *browser
+	font    string // The icons, in base64
+	// limit is how long a step of a widget may take
+	limit func(w *Widget) time.Duration
+}
+
+// NewPainter loads the icon font: MATERIAL_SYMBOLS_FONT if set (make dev),
+// else the Docker image's.
+func NewPainter() *Painter {
+	p := &Painter{browser: newBrowser(), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")))}
+	if p.font == "" {
+		log.Printf("Warning: could not read Material Symbols font from any known path (weather icons will degrade to text)")
+	}
+	p.limit = func(w *Widget) time.Duration {
+		if w.ours() {
+			return coreLimit
+		}
+		return widgetLimit
+	}
+	return p
+}
+
+// Close shuts the browser down.
+func (p *Painter) Close() { p.browser.Close() }
+
+func fontPaths(override string) []string {
+	paths := []string{
+		"/usr/share/fonts/material/MaterialSymbolsOutlined.ttf",
+		"/usr/share/fonts/material/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
+	}
+	if override != "" {
+		paths = append([]string{override}, paths...)
+	}
+	return paths
+}
+
+// loadFont returns the first readable font in base64, or "".
+func loadFont(paths []string) string {
+	for _, path := range paths {
+		if data, err := os.ReadFile(path); err == nil {
+			log.Printf("Loaded Material Symbols font from %s (%d bytes)", path, len(data))
+			return base64.StdEncoding.EncodeToString(data)
+		}
+	}
+	return ""
+}
+
+// Result is a page drawn.
+type Result struct {
+	Image image.Image
+	Items []Drawn // As in the page
+}
+
+// Drawn tells how a widget came out.
+type Drawn struct {
+	Err      error    // Not on the picture, because of this
+	Empty    bool     // Not on the picture: it had nothing to show
+	Text     string   // The text it shows
+	Dropped  int      // [data-drop] elements left out for want of room
+	Cut      bool     // Part of it is outside its space
+	Problems []string // Errors in its code, and what it wasn't allowed to do
+}
+
+// Paint draws the scene. A widget that fails is left out.
+func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
+	defer cancel()
+	page, items, done, err := p.compose(ctx, &scene, true)
+	if err != nil {
+		return Result{}, err
+	}
+	defer done()
+	shot, err := page.Screenshot(false, &proto.PageCaptureScreenshot{
+		Format: proto.PageCaptureScreenshotFormatPng,
+		Clip:   &proto.PageViewport{Width: float64(scene.Width), Height: float64(scene.Height), Scale: 1},
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("failed to take screenshot: %w", err)
+	}
+	img, err := png.Decode(bytes.NewReader(shot))
+	if err != nil {
+		return Result{}, fmt.Errorf("failed to decode screenshot: %w", err)
+	}
+	return Result{Image: img, Items: items}, nil
+}
+
+// PreviewHTML is the scene as a page for a browser to show at its width ×
+// height. The widgets in it are pictures, so none of their code runs there. It
+// has no photo: each one's address is "data:image/jpeg;base64,", for the
+// browser to put one there. The scene's only decides where cover crops it.
+func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, error) {
+	if len(scene.Items) == 0 {
+		if err := scene.check(); err != nil {
+			return "", err
+		}
+		return scene.html(false)
+	}
+	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
+	defer cancel()
+	page, _, done, err := p.compose(ctx, &scene, false)
+	if err != nil {
+		return "", err
+	}
+	defer done()
+	html, err := page.HTML()
+	if err != nil {
+		return "", fmt.Errorf("failed to read the page: %w", err)
+	}
+	return "<!DOCTYPE html>\n" + html, nil
+}
+
+func (s *Scene) html(withPhoto bool) (string, error) {
+	photo := ""
+	if withPhoto && s.Photo != nil {
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, s.Photo, &jpeg.Options{Quality: 90}); err != nil {
+			return "", fmt.Errorf("failed to encode photo: %w", err)
+		}
+		photo = base64.StdEncoding.EncodeToString(buf.Bytes())
+	}
+	zones := map[string][]int{}
+	for i, item := range s.Items {
+		zones[item.Zone] = append(zones[item.Zone], i)
+	}
+	var out strings.Builder
+	err := layoutTemplate.Execute(&out, map[string]any{
+		"CSS": layoutCSS, "Layout": s.Layout, "Width": s.Width, "Height": s.Height, "Portrait": s.portrait(),
+		"Fit": s.DisplayMode == "fit", "Bars": s.Bars, "PhotoPosition": s.photoPosition(), "Photo": photo,
+		"Sizes": s.textSizes(), "Any": len(s.Items) > 0,
+		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody],
+	})
+	return out.String(), err
+}
+
+// widgetPage is the page a widget is drawn on.
+func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, error) {
+	settings := item.values()
+	for _, setting := range item.Widget.Settings {
+		// For the data only. A calendar's id is an email address.
+		if setting.Type == TypePlace || setting.Type == TypeCalendar {
+			delete(settings, setting.Key)
+		}
+	}
+	// Marshal escapes <, so nothing in it ends the script
+	given, err := json.Marshal(map[string]any{
+		"settings": settings,
+		"data":     data,
+		"size": map[string]any{
+			"name": layoutSizes[s.Layout], "small": s.small(), "portrait": s.portrait(),
+			"width": s.Width, "height": s.Height,
+		},
+		"time": map[string]string{"now": s.Now.Format(time.RFC3339), "zone": s.Now.Location().String()},
+	})
+	if err != nil {
+		return "", err
+	}
+	font, ink := "", "#000"
+	if strings.Contains(item.Widget.HTML, "icon") {
+		font = p.font
+	}
+	if s.Layout == LayoutOverlay {
+		ink = "#fff"
+	}
+	var out strings.Builder
+	err = widgetTemplate.Execute(&out, map[string]any{
+		"CSS": baseCSS, "Font": font, "Ink": ink, "Sizes": s.textSizes(),
+		"Given": string(given), "HTML": item.Widget.HTML,
+	})
+	return out.String(), err
+}
+
+type span struct {
+	Min float64 `json:"min"`
+	Max float64 `json:"max"`
+}
+
+// measured takes the size a widget's page reports, which can be anything.
+func (d *drawing) measured(got span, s *Scene) {
+	most := float64(4 * s.Width)
+	d.span = span{Min: between(0, got.Min, most), Max: between(0, got.Max, most)}
+	d.Empty = d.span.Max <= 0
+}
+
+func between(least, value, most float64) float64 { return math.Max(least, math.Min(value, most)) }
+
+// told takes a widget's own words, which can be any number of them.
+func (d *drawing) told(text string, problems []string) {
+	const most = 1000
+	cut := func(s string) string {
+		if letters := []rune(s); len(letters) > most {
+			return string(letters[:most]) + "…"
+		}
+		return s
+	}
+	d.Text, d.Problems = cut(text), nil
+	for _, problem := range problems[:min(len(problems), 20)] {
+		d.Problems = append(d.Problems, cut(problem))
+	}
+}
+
+type place struct{ X, Y, Width, Height, Right, Bottom float64 }
+
+// drawing is a widget on its page.
+type drawing struct {
+	Drawn
+	widget *Widget
+	page   *rod.Page
+	limit  time.Duration
+	span   span
+	free   func()
+}
+
+// call runs one of the functions of js on a page.
+func call(page *rod.Page, js, function string, out any, args ...any) error {
+	params, err := json.Marshal(append([]any{}, args...))
+	if err != nil {
+		return err
+	}
+	res, err := page.Eval(fmt.Sprintf(`async () => JSON.stringify(await %s.%s(...%s) ?? null)`,
+		strings.TrimSpace(js), function, params))
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal([]byte(res.Value.Str()), out)
+}
+
+func (d *drawing) call(function string, out any, args ...any) error {
+	page := d.page.Timeout(d.limit)
+	defer page.CancelTimeout()
+	return call(page, widgetJS, function, out, args...)
+}
+
+func (d *drawing) fill(html string) error {
+	page := d.page.Timeout(d.limit)
+	defer page.CancelTimeout()
+	return page.SetDocumentContent(html)
+}
+
+// fail leaves it out: the others are drawn without it
+func (d *drawing) fail(err error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("not ready after %v", d.limit)
+	}
+	log.Printf("widget %s: left out: %v", d.widget.ID, err)
+	d.Err, d.span = err, span{}
+}
+
+// each runs do for all that are still in, at the same time.
+func each(drawings []*drawing, do func(i int, d *drawing) error) {
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, atOnce)
+	for i, d := range drawings {
+		if d.Err != nil || d.Empty {
+			continue
+		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			if err := do(i, d); err != nil {
+				d.fail(err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// compose returns the page with everything in its place. Call done after.
+func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.Page, []Drawn, func(), error) {
+	if err := s.check(); err != nil {
+		return nil, nil, nil, err
+	}
+	dataCtx, cancel := context.WithTimeout(ctx, dataLimit)
+	data := s.allData(dataCtx)
+	cancel()
+
+	select {
+	case p.browser.scenes <- struct{}{}:
+	case <-ctx.Done():
+		return nil, nil, nil, ctx.Err()
+	}
+	r, leave, err := p.browser.use()
+	if err != nil {
+		<-p.browser.scenes
+		return nil, nil, nil, fmt.Errorf("renderer not available: %w", err)
+	}
+	drawings := make([]*drawing, len(s.Items))
+	for i, item := range s.Items {
+		drawings[i] = &drawing{widget: item.Widget, limit: p.limit(item.Widget), free: func() {}}
+	}
+	// At the same time: one that is stuck takes a while
+	freeAll := sync.OnceFunc(func() {
+		var wg sync.WaitGroup
+		for _, d := range drawings {
+			wg.Add(1)
+			go func() { defer wg.Done(); d.free() }()
+		}
+		wg.Wait()
+	})
+	defer freeAll()
+	// Its pages are closed before another picture gets its turn
+	done := func() { freeAll(); leave(); <-p.browser.scenes }
+	othersCtx, cancelOthers := context.WithTimeout(ctx, readyLimit)
+	defer cancelOthers()
+	each(drawings, func(i int, d *drawing) error {
+		html, err := p.widgetPage(s, s.Items[i], data[i])
+		if err != nil {
+			return err
+		}
+		until := ctx
+		if !d.widget.ours() {
+			until = othersCtx
+		}
+		if until.Err() != nil {
+			return fmt.Errorf("no time left after the other widgets")
+		}
+		page, closePage, err := open(ctx, r, s.Width, s.Height)
+		if err != nil {
+			return err
+		}
+		d.page, d.free = page.Context(until), closePage
+		// From here on it is the widget's own time
+		if err := d.fill(html); err != nil {
+			return err
+		}
+		var ready struct {
+			span
+			Problems []string
+		}
+		if err := d.call("ready", &ready); err != nil {
+			return err
+		}
+		d.measured(ready.span, s)
+		d.told("", ready.Problems)
+		return nil
+	})
+
+	html, err := s.html(withPhoto)
+	if err != nil {
+		done()
+		return nil, nil, nil, err
+	}
+	host, closeHost, err := open(ctx, r, s.Width, s.Height)
+	if err != nil {
+		done()
+		return nil, nil, nil, err
+	}
+	closeAll := func() { closeHost(); done() }
+	if err := host.SetDocumentContent(html); err != nil {
+		closeAll()
+		return nil, nil, nil, fmt.Errorf("failed to set page content: %w", err)
+	}
+	layCtx, cancelLay := context.WithTimeout(ctx, layLimit)
+	defer cancelLay()
+	for _, d := range drawings {
+		if d.page != nil && d.widget.ours() {
+			d.page = d.page.Context(ctx)
+		} else if d.page != nil {
+			d.page = d.page.Context(layCtx)
+		}
+	}
+	if err := s.lay(host, drawings); err != nil {
+		closeAll()
+		return nil, nil, nil, fmt.Errorf("failed to lay out the page: %w", err)
+	}
+	drawn := make([]Drawn, len(drawings))
+	for i, d := range drawings {
+		drawn[i] = d.Drawn
+	}
+	return host, drawn, closeAll, nil
+}
+
+// lay puts the widgets in their places on the host page.
+func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
+	onHost := func(function string, out any, args ...any) error {
+		return call(host, layoutJS, function, out, args...)
+	}
+	// Again while something changed that the others' places depend on
+	for pass := 0; ; pass++ {
+		sizes := map[string]span{}
+		for i, d := range drawings {
+			sizes[fmt.Sprint(i)] = d.span
+		}
+		places := map[string]place{}
+		if err := onHost("widths", &places, sizes); err != nil {
+			return err
+		}
+		again := make([]bool, len(drawings))
+		heights := make([]float64, len(drawings))
+		fit := func(i int, d *drawing, room float64) error {
+			var got struct {
+				Height  float64
+				Dropped int
+			}
+			err := d.call("fit", &got, places[fmt.Sprint(i)].Width, room)
+			heights[i] = between(0, got.Height, float64(s.Height))
+			d.Dropped += got.Dropped
+			again[i] = got.Dropped > 0 || err != nil
+			return err
+		}
+		each(drawings, func(i int, d *drawing) error {
+			if d.widget.Fills {
+				return nil
+			}
+			return fit(i, d, float64(s.Height))
+		})
+		for i, d := range drawings {
+			if d.Err == nil && !d.Empty && !d.widget.Fills {
+				if err := onHost("height", nil, i, heights[i]); err != nil {
+					return err
+				}
+			}
+		}
+		for i, d := range drawings {
+			if d.Err != nil || d.Empty || !d.widget.Fills {
+				continue
+			}
+			var room float64
+			if err := onHost("room", &room, i); err != nil {
+				return err
+			}
+			if err := fit(i, d, room); err != nil {
+				d.fail(err)
+				continue
+			}
+			if err := onHost("height", nil, i, math.Min(heights[i], math.Max(room, 0))); err != nil {
+				return err
+			}
+		}
+		changed := false
+		for i := range again {
+			changed = changed || again[i]
+		}
+		if !changed || pass == 3 {
+			break
+		}
+		each(drawings, func(_ int, d *drawing) error {
+			var got span
+			if err := d.call("widths", &got); err != nil {
+				return err
+			}
+			d.measured(got, s)
+			return nil
+		})
+	}
+
+	places := map[string]place{}
+	if err := onHost("settle", &places); err != nil {
+		return err
+	}
+	type picture struct {
+		X    int    `json:"x"`
+		Y    int    `json:"y"`
+		PNG  []byte `json:"png"`
+		Text string `json:"text"`
+	}
+	pictures := make([]*picture, len(drawings))
+	each(drawings, func(i int, d *drawing) error {
+		at := places[fmt.Sprint(i)]
+		x, y := math.Floor(at.X), math.Floor(at.Y)
+		var got struct {
+			Width, Height float64
+			Text          string
+			Problems      []string
+		}
+		if err := d.call("place", &got, at.X-x, at.Y-y); err != nil {
+			return err
+		}
+		d.told(got.Text, got.Problems)
+		// Letters may reach a little past their line, so that isn't counted
+		const slack = 0.15
+		wide, high := math.Max(at.Width, got.Width), math.Max(at.Height, got.Height)
+		if !d.widget.ours() {
+			// Not over its neighbors
+			little := math.Min(slack*at.Height, float64(s.Height)/100)
+			wide, high = math.Min(wide, at.Width+little), math.Min(high, at.Height+little)
+		}
+		// And not past what it lies on
+		width := math.Min(math.Ceil(at.X-x+wide), math.Floor(at.Right)-x)
+		height := math.Min(math.Ceil(at.Y-y+high), math.Floor(at.Bottom)-y)
+		d.Cut = got.Width > at.Width+1 || got.Height > at.Height*(1+slack)+1 ||
+			at.X+at.Width > at.Right+1 || at.Y+at.Height > at.Bottom+1
+		if width < 1 || height < 1 {
+			d.Cut = true
+			return nil
+		}
+		shot, err := d.shoot(width, height)
+		if err != nil {
+			return err
+		}
+		pictures[i] = &picture{X: int(x), Y: int(y), PNG: shot, Text: d.Text}
+		return nil
+	})
+	shown := []*picture{}
+	for _, one := range pictures {
+		if one != nil {
+			shown = append(shown, one)
+		}
+	}
+	return onHost("show", nil, shown)
+}
+
+// shoot is the widget as a PNG, see-through where it draws nothing.
+func (d *drawing) shoot(width, height float64) ([]byte, error) {
+	page := d.page.Timeout(d.limit)
+	defer page.CancelTimeout()
+	clear := 0.0
+	if err := (proto.EmulationSetDefaultBackgroundColorOverride{Color: &proto.DOMRGBA{A: &clear}}).Call(page); err != nil {
+		return nil, err
+	}
+	return page.Screenshot(false, &proto.PageCaptureScreenshot{
+		Format: proto.PageCaptureScreenshotFormatPng,
+		Clip:   &proto.PageViewport{Width: width, Height: height, Scale: 1},
+	})
+}

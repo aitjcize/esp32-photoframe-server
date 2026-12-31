@@ -4,11 +4,13 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/go-rod/rod/lib/launcher"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func TestLayoutPreview(t *testing.T) {
+	needsChrome(t)
 	a := newTestApp(t)
 	type reply struct {
 		HTML   string `json:"html"`
@@ -22,16 +24,15 @@ func TestLayoutPreview(t *testing.T) {
 	}
 	got := ask(map[string]any{
 		"width": 800, "height": 480, "orientation": "portrait", "layout": "photo_info",
-		"show_weather": true, "show_calendar": true, "max_calendar_events": 3,
+		"show_weather": true, "show_calendar": true, "max_calendar_events": 1,
 	})
 	assert.Equal(t, [2]int{480, 800}, [2]int{got.Width, got.Height}, "as it hangs")
 	assert.Contains(t, got.HTML, "layout-photo_info portrait")
-	assert.Contains(t, got.HTML, "21.5&deg;C")
-	assert.Contains(t, got.HTML, "Piano lesson")
-	assert.NotContains(t, got.HTML, "Football", "the fourth event")
-	// Where the page puts the photo, and what drops events that don't fit
-	assert.Contains(t, got.HTML, `src="data:image/jpeg;base64,"`)
-	assert.Contains(t, got.HTML, "document.fonts.ready.then(")
+	assert.Contains(t, got.HTML, "21.5°C")
+	assert.Contains(t, got.HTML, "Dentist")
+	assert.NotContains(t, got.HTML, "Lunch with Ada", "the second event")
+	assert.Contains(t, got.HTML, `src="data:image/jpeg;base64,"`, "where the page puts the photo")
+	assert.NotContains(t, got.HTML, "<script")
 
 	// A side panel with nothing in it is not made for a picture either
 	plain := ask(map[string]any{"width": 800, "height": 480, "layout": "side_panel"})
@@ -55,4 +56,11 @@ func TestLayoutPreview(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/layout-preview", bad).Code, bad)
 	}
 	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodPost, "/api/layout-preview", nil, "").Code)
+}
+
+func needsChrome(t *testing.T) {
+	t.Helper()
+	if _, ok := launcher.LookPath(); !ok {
+		t.Skip("no Chrome/Chromium for the painter")
+	}
 }

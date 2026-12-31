@@ -1,0 +1,10 @@
+api: 1
+id: core/photo-date
+name: Photo date
+description: When the photo was taken
+version: 1.0.0
+sizes: [strip, overlay, panel]
+settings:
+  format: { type: text, label: Date format }
+data:
+  photo: { from: photo, format: $format }

@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
@@ -70,12 +71,12 @@ func (f *pushFrame) pushed() [][]byte {
 	return append([][]byte(nil), f.images...)
 }
 
-func pushService(t *testing.T, renderer *RendererService) (*DeviceService, *gorm.DB) {
+func pushService(t *testing.T, painter *widget.Painter) (*DeviceService, *gorm.DB) {
 	t.Helper()
 	db := setupGoogleDB(t)
 	require.NoError(t, db.AutoMigrate(&model.Setting{}))
 	return NewDeviceService(DeviceServiceDeps{
-		DB: db, Processor: NewProcessorService(), Renderer: renderer, Weather: weather.NewClient(),
+		DB: db, Processor: NewProcessorService(), Pages: NewPagePainter(painter, weather.NewClient(), nil),
 	}), db
 }
 
@@ -193,11 +194,10 @@ func TestPushToDeviceShowsThePhotoDate(t *testing.T) {
 	if _, ok := launcher.LookPath(); !ok {
 		t.Skip("no Chrome/Chromium for the renderer")
 	}
-	renderer, err := NewRendererService()
-	require.NoError(t, err)
-	defer renderer.Close()
+	painter := widget.NewPainter()
+	defer painter.Close()
 	frame := newPushFrame(t, `{"version":"2.0.0"}`)
-	svc, db := pushService(t, renderer)
+	svc, db := pushService(t, painter)
 	d := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 480, Height: 288,
 		ShowPhotoDate: true, Layout: model.LayoutPhotoOverlay}
 	require.NoError(t, db.Create(&d).Error)
@@ -226,11 +226,10 @@ func TestPushToDeviceRendersTheOverlay(t *testing.T) {
 	defer weatherAPI.Close()
 	fakeHosts(t, map[string]*httptest.Server{"api.open-meteo.com": weatherAPI})
 
-	renderer, err := NewRendererService()
-	require.NoError(t, err)
-	defer renderer.Close()
+	painter := widget.NewPainter()
+	defer painter.Close()
 	frame := newPushFrame(t, `{"version":"2.0.0"}`)
-	svc, db := pushService(t, renderer)
+	svc, db := pushService(t, painter)
 	d := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 160, Height: 96,
 		ShowDate: true, ShowWeather: true, WeatherLat: 25, WeatherLon: 121, Layout: model.LayoutSidePanel}
 	require.NoError(t, db.Create(&d).Error)

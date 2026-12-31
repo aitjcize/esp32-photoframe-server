@@ -54,7 +54,7 @@ func newBindingsRig(t *testing.T) *bindingsRig {
 	return &bindingsRig{
 		db:      db,
 		conns:   conns,
-		devices: NewDeviceHandler(service.NewDeviceService(service.DeviceServiceDeps{DB: db, Connections: conns}), conns, db),
+		devices: NewDeviceHandler(service.NewDeviceService(service.DeviceServiceDeps{DB: db}), conns, db),
 		connh:   NewConnectionsHandler(conns),
 		gallery: NewGalleryHandler(db, conns, t.TempDir()),
 	}

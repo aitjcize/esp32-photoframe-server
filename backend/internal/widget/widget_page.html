@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
+<style>
+{{with .Font}}@font-face {
+  font-family: 'Material Symbols Outlined';
+  src: url(data:font/ttf;base64,{{.}}) format('truetype');
+}{{end}}
+{{.CSS}}
+:root { --ink: {{.Ink}}; {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}
+#widget-root { position: absolute; left: 0; top: 0; display: flow-root; }
+</style>
+<script>
+  window.widgetProblems = [];
+  addEventListener('error', (e) => widgetProblems.push(e.message));
+  addEventListener('unhandledrejection', (e) => widgetProblems.push(String(e.reason)));
+  addEventListener('securitypolicyviolation', (e) =>
+    widgetProblems.push(`not allowed: ${e.effectiveDirective} ${e.blockedURI}`));
+  window.widget = {{.Given}};
+</script>
+</head>
+<body><div id="widget-root">{{.HTML}}</div></body>
+</html>

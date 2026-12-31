@@ -1,0 +1,13 @@
+{
+  "data": {
+    "today": {
+      "events": [
+        { "time": "All day", "title": "Ada's birthday", "all_day": true },
+        { "time": "10:00", "title": "Dentist", "all_day": false },
+        { "time": "12:30", "title": "Lunch with Ada", "all_day": false },
+        { "time": "15:00", "title": "Piano lesson", "all_day": false },
+        { "time": "17:30", "title": "Football", "all_day": false }
+      ]
+    }
+  }
+}

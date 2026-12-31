@@ -13,10 +13,8 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
-	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
-	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"gorm.io/gorm"
 )
 
@@ -24,10 +22,7 @@ type DeviceServiceDeps struct {
 	DB        *gorm.DB
 	Settings  *SettingsService
 	Processor *ProcessorService
-	Renderer  *RendererService
-	Weather   *weather.Client
-	// Connections resolves the Google Calendar account a frame shows.
-	Connections *ConnectionManager
+	Pages     *PagePainter
 	// Waker wakes a sleeping frame before a push.
 	Waker *FrameWaker
 	// Pictures keeps what was last sent to each frame.
@@ -35,26 +30,22 @@ type DeviceServiceDeps struct {
 }
 
 type DeviceService struct {
-	db          *gorm.DB
-	settings    *SettingsService
-	processor   *ProcessorService
-	renderer    *RendererService
-	weather     *weather.Client
-	connections *ConnectionManager
-	waker       *FrameWaker
-	pictures    *FramePictures
+	db        *gorm.DB
+	settings  *SettingsService
+	processor *ProcessorService
+	pages     *PagePainter
+	waker     *FrameWaker
+	pictures  *FramePictures
 }
 
 func NewDeviceService(deps DeviceServiceDeps) *DeviceService {
 	return &DeviceService{
-		db:          deps.DB,
-		settings:    deps.Settings,
-		processor:   deps.Processor,
-		renderer:    deps.Renderer,
-		weather:     deps.Weather,
-		connections: deps.Connections,
-		waker:       deps.Waker,
-		pictures:    deps.Pictures,
+		db:        deps.DB,
+		settings:  deps.Settings,
+		processor: deps.Processor,
+		pages:     deps.Pages,
+		waker:     deps.Waker,
+		pictures:  deps.Pictures,
 	}
 }
 
@@ -714,63 +705,14 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 		displayMode = "cover"
 	}
 
-	// 5. Render layout (photo + overlay + calendar)
-	needsOverlay := device.ShowDate || device.ShowPhotoDate || device.ShowWeather || device.ShowCalendar
+	// 5. Draw the frame's page around the photo
 	var finalImg image.Image
-
-	if needsOverlay {
-		var weatherData *weather.CurrentWeather
-		var deviceTimezone string
-		if device.ShowWeather && device.WeatherLat != 0 && device.WeatherLon != 0 {
-			latStr := fmt.Sprintf("%f", device.WeatherLat)
-			lonStr := fmt.Sprintf("%f", device.WeatherLon)
-			var weatherErr error
-			weatherData, weatherErr = s.weather.GetWeather(latStr, lonStr)
-			if weatherErr != nil {
-				log.Printf("Failed to fetch weather data for device %d: %v", device.ID, weatherErr)
-			}
-			if weatherData != nil {
-				deviceTimezone = weatherData.Timezone
-			}
-		}
-
-		var events []gcalendar.Event
-		if device.ShowCalendar && s.connections != nil {
-			if cal, err := s.connections.CalendarForDevice(*device); err != nil {
-				log.Printf("device %d: calendar account: %v", device.ID, err)
-			} else if events, err = cal.TodayEvents(device.CalendarID, deviceTimezone); err != nil {
-				log.Printf("Failed to fetch calendar events for device %d: %v", device.ID, err)
-			}
-		}
-
-		layout := device.Layout
-		if layout == "" {
-			layout = model.LayoutPhotoOverlay
-		}
-
-		var renderErr error
-		finalImg, renderErr = s.renderer.Render(RenderOptions{
-			Layout:         layout,
-			DisplayMode:    displayMode,
-			Width:          logicalW,
-			Height:         logicalH,
-			NativeWidth:    nativeW,
-			NativeHeight:   nativeH,
-			Photo:          srcImg,
-			ShowDate:       device.ShowDate,
-			ShowPhotoDate:  device.ShowPhotoDate,
-			PhotoDate:      taken.At,
-			PhotoDateLocal: taken.Local,
-			ShowWeather:    device.ShowWeather,
-			Weather:        weatherData,
-			ShowCalendar:   device.ShowCalendar,
-			Events:         events,
-			MaxEvents:      device.MaxCalendarEvents,
-			Timezone:       deviceTimezone,
-			DateFormat:     device.DateFormat,
+	if HasOverlay(device) {
+		finalImg, err = s.pages.Paint(ctx, device, PagePicture{
+			Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH,
 		})
-		if renderErr != nil {
-			return fmt.Errorf("render failed: %w", renderErr)
+		if err != nil {
+			return fmt.Errorf("render failed: %w", err)
 		}
 	} else {
 		finalImg = CropToFaces(srcImg, displayMode, logicalW, logicalH)

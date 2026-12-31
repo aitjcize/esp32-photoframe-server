@@ -186,7 +186,9 @@ test('screenshots', async ({ app, server, frame, track }) => {
   await d.getByLabel('Weather', { exact: true }).check();
   await d.getByText('Side panel').click();
   const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
-  await expect(preview.locator('.layout-side_panel .date')).toBeVisible();
+  await expect(
+    preview.locator('.layout-side_panel img.widget').first()
+  ).toBeVisible();
   await d.locator('.layout-preview-box').scrollIntoViewIfNeeded();
   await shoot('picture-style', 760);
 });

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style>
+{{.CSS}}
+body { width: {{.Width}}px; height: {{.Height}}px; }
+{{with .Bars}}.photo-area { background: {{.}}; }{{end}}
+img.photo {
+  object-fit: {{if .Fit}}contain{{else}}cover{{end}};
+  object-position: {{.PhotoPosition}};
+}
+:root { {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}
+</style>
+</head>
+<body>
+{{define "zone"}}{{range .}}<div class="slot" id="slot-{{.}}"></div>{{end}}{{end -}}
+<div class="page layout-{{.Layout}} {{if .Portrait}}portrait{{else}}landscape{{end}}">
+  <div class="photo-area">
+    {{if and .Fit (not .Bars)}}<img class="photo-blur" src="data:image/jpeg;base64,{{.Photo}}">{{end}}
+    <img class="photo" src="data:image/jpeg;base64,{{.Photo}}">
+  </div>
+  {{if eq .Layout "photo_overlay"}}
+  {{if .Any}}
+  <div class="overlay">
+    <div class="zone zone-start" data-keep>{{template "zone" .Start}}</div>
+    <div class="zone zone-end">{{template "zone" .End}}</div>
+  </div>
+  {{end}}
+  {{else}}
+  <div class="info-panel">
+    {{if eq .Layout "photo_info"}}
+    <div class="heading" data-keep>
+      <div class="zone zone-start">{{template "zone" .Start}}</div>
+      <div class="zone zone-end">{{template "zone" .End}}</div>
+    </div>
+    {{else}}
+    <div class="heading zone zone-start">{{template "zone" .Start}}</div>
+    {{end}}
+    <hr class="divider">
+    <div class="zone zone-body">{{template "zone" .Body}}</div>
+  </div>
+  {{end}}
+</div>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<style>
+  .block {
+    display: flex;
+    align-items: center;
+    gap: var(--gap);
+  }
+  .block .icon {
+    font-size: var(--icon-size);
+  }
+  .beside.block {
+    gap: calc(var(--gap) * 0.6);
+  }
+  .beside .icon,
+  .corner .icon {
+    font-size: var(--small-icon-size);
+  }
+  .corner {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: calc(var(--gap) * 0.5);
+  }
+  .temperature {
+    font-size: var(--heading-size);
+    font-weight: 600;
+  }
+  .details {
+    font-size: var(--secondary-size);
+  }
+</style>
+<script>
+  const now = widget.data.now;
+  if (!now.error) {
+    const make = (tag, name, ...children) => {
+      const element = document.createElement(tag);
+      element.className = name;
+      element.append(...children);
+      return element;
+    };
+    const { name, portrait } = widget.size;
+    const icon = make('span', 'icon', now.icon);
+    const temperature = `${now.temperature.toFixed(1)}°C`;
+    document.currentScript.after(
+      name === 'overlay'
+        ? make(
+            'div',
+            'corner',
+            icon,
+            make('div', 'details', `${temperature} \u00a0 ${now.humidity}%`)
+          )
+        : make(
+            'div',
+            name === 'panel' && !portrait ? 'block beside' : 'block',
+            icon,
+            make(
+              'div',
+              '',
+              make('div', 'temperature', temperature),
+              make(
+                'div',
+                'details',
+                name === 'panel'
+                  ? `${now.description} · ${now.humidity}%`
+                  : `${now.humidity}% humidity`
+              )
+            )
+          )
+    );
+  }
+</script>

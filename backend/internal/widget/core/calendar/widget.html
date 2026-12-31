@@ -1,0 +1,66 @@
+<style>
+  .list {
+    list-style: none;
+    overflow: hidden;
+  }
+  .list li {
+    display: flex;
+    align-items: baseline;
+    gap: var(--gap);
+    padding: calc(var(--gap) * 0.4) 0;
+    font-size: var(--body-size);
+  }
+  .time {
+    font-weight: 600;
+    white-space: nowrap;
+    min-width: 4em;
+    font-size: var(--secondary-size);
+  }
+  .title,
+  .lines div {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lines {
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--gap) * 0.5);
+    font-size: var(--secondary-size);
+  }
+  .lines div {
+    opacity: 0.9;
+  }
+</style>
+<script>
+  const { name, small } = widget.size;
+  const all = widget.data.today.events || [];
+  const usual = { strip: [2, 8], overlay: [1, 3], panel: [2, 6] }[name];
+  const max = widget.settings.max || usual[small ? 0 : 1];
+  let events = all.slice(0, max);
+  // Alone, one at a set time says more than one that lasts all day
+  if (max === 1) {
+    events = [all.find((event) => !event.all_day) || all[0]].filter(Boolean);
+  }
+  if (events.length) {
+    const lines = name === 'overlay';
+    const list = document.createElement(lines ? 'div' : 'ul');
+    list.className = lines ? 'lines' : 'list';
+    for (const { time, title } of events) {
+      const row = document.createElement(lines ? 'div' : 'li');
+      row.dataset.drop = '';
+      if (lines) {
+        row.textContent = `${time} — ${title}`;
+      } else {
+        for (const [part, text] of Object.entries({ time, title })) {
+          const span = document.createElement('span');
+          span.className = part;
+          span.textContent = text;
+          row.append(span);
+        }
+      }
+      list.append(row);
+    }
+    document.currentScript.after(list);
+  }
+</script>

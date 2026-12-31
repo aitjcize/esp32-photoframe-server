@@ -861,11 +861,12 @@ test('the picture style is previewed as the server lays it out', async ({
   await expect(preview.locator('.overlay')).toHaveCount(0);
 
   await d.getByLabel("Today's date").check();
-  await expect(preview.locator('.overlay .date')).toBeVisible();
+  await expect(preview.locator('.overlay')).toBeVisible();
+  await expect(preview.locator('img.widget')).toHaveCount(1);
   await d.getByLabel('Weather', { exact: true }).check();
-  await expect(preview.getByText('21.5')).toBeVisible();
+  await expect(preview.getByAltText('21.5')).toBeVisible();
   await d.getByText('Side panel').click();
-  await expect(preview.locator('.layout-side_panel .date')).toBeVisible();
+  await expect(preview.locator('.layout-side_panel .info-panel')).toBeVisible();
 
   // Still in sight down here, all of it
   await expect(d.locator('.layout-preview-box')).toBeInViewport({ ratio: 1 });

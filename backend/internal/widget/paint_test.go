@@ -1,0 +1,517 @@
+package widget
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/go-rod/rod/lib/launcher"
+	"github.com/go-rod/rod/lib/launcher/flags"
+	"github.com/go-rod/rod/lib/proto"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// painter needs a local Chrome/Chromium; tests skip without one.
+func painter(t *testing.T) *Painter {
+	t.Helper()
+	if _, ok := launcher.LookPath(); !ok {
+		t.Skip("no Chrome/Chromium for the painter")
+	}
+	p := NewPainter()
+	t.Cleanup(p.Close)
+	return p
+}
+
+func solid(w, h int, c color.Color) image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src)
+	return img
+}
+
+var blue = color.RGBA{0, 0, 255, 255}
+
+func scene(layout string, w, h int, items ...Item) Scene {
+	return Scene{
+		Page: Page{Layout: layout, Items: items}, Width: w, Height: h, Photo: solid(64, 48, blue),
+		Now: time.Date(2026, 12, 31, 9, 30, 0, 0, time.UTC), Sources: map[string]Source{},
+	}
+}
+
+func always(value any) Source {
+	return func(context.Context, map[string]any, time.Time) (any, error) { return value, nil }
+}
+
+// custom is a widget as someone else would make it.
+func custom(html string) *Widget {
+	return &Widget{Manifest: Manifest{API: 1, ID: "ada/test", Name: "Test"}, HTML: html}
+}
+
+func paint(t *testing.T, p *Painter, s Scene) Result {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := p.Paint(ctx, s)
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, s.Width, s.Height), res.Image.Bounds())
+	return res
+}
+
+func isBlue(img image.Image, x, y int) bool {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return r>>8 < 30 && g>>8 < 30 && b>>8 > 200
+}
+
+func dayOf(titles ...string) any {
+	events := []map[string]any{}
+	for i, title := range titles {
+		events = append(events, map[string]any{"time": fmt.Sprintf("%02d:00", 8+i), "title": title, "all_day": false})
+	}
+	return map[string]any{"events": events}
+}
+
+func TestPaintLaysOutThePage(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	taken := time.Date(2019, 7, 4, 12, 0, 0, 0, time.UTC)
+	now := map[string]any{"temperature": 21.5, "humidity": 48, "icon": "cloud", "description": "Cloudy"}
+	for _, layout := range []string{LayoutStrip, LayoutOverlay, LayoutPanel} {
+		for _, size := range [][2]int{{800, 480}, {480, 800}} {
+			end, body := ZoneEnd, ZoneBody
+			if layout == LayoutPanel {
+				end = ZoneStart
+			}
+			if layout == LayoutOverlay {
+				body = ZoneStart
+			}
+			s := scene(layout, size[0], size[1],
+				Item{Zone: ZoneStart, Widget: Find(Date)}, Item{Zone: ZoneStart, Widget: Find(PhotoDate)},
+				Item{Zone: end, Widget: Find(Weather)}, Item{Zone: body, Widget: Find(Calendar), Settings: map[string]any{"max": 2}})
+			s.Taken = &taken
+			s.Sources = map[string]Source{"weather": always(now), "calendar": always(dayOf("Dentist", "Lunch", "Bed"))}
+			res := paint(t, p, s)
+			name := fmt.Sprint(layout, size)
+			for i, want := range []string{"Thu, Dec 31", "Jul 04, 2019", "21.5°C", "Lunch"} {
+				item := res.Items[i]
+				assert.NoError(t, item.Err, name)
+				assert.Empty(t, item.Problems, name)
+				assert.False(t, item.Cut, "%s: %s", name, item.Text)
+				assert.Contains(t, item.Text, want, name)
+			}
+			assert.NotContains(t, res.Items[3].Text, "Bed", "the third event")
+			assert.True(t, isBlue(res.Image, 5, 5), "%s: the photo", name)
+			corner := res.Image.At(size[0]-2, size[1]-2)
+			r, g, b, _ := corner.RGBA()
+			if layout == LayoutOverlay {
+				assert.Less(t, b>>8, uint32(180), "%s: darker below the text", name)
+			} else {
+				assert.Greater(t, min(r, g, b)>>8, uint32(250), "%s: the white panel", name)
+			}
+		}
+	}
+}
+
+func TestPaintWithoutAnythingToShow(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	// Edge to edge without widgets
+	res := paint(t, p, scene(LayoutOverlay, 80, 48))
+	assert.True(t, isBlue(res.Image, 40, 46))
+	// Nor under one with nothing to show
+	res = paint(t, p, scene(LayoutOverlay, 800, 480, Item{Zone: ZoneStart, Widget: Find(PhotoDate)}))
+	assert.True(t, res.Items[0].Empty)
+	assert.True(t, isBlue(res.Image, 400, 475), "no dark band")
+	// Widgets with nothing to show leave no gap and no divider
+	s := scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: Find(PhotoDate)}, Item{Zone: ZoneStart, Widget: Find(Weather)},
+		Item{Zone: ZoneBody, Widget: Find(Calendar)})
+	res = paint(t, p, s)
+	for _, item := range res.Items {
+		assert.True(t, item.Empty)
+		assert.NoError(t, item.Err)
+	}
+	for y := 0; y < 480; y++ {
+		r, _, _, _ := res.Image.At(720, y).RGBA()
+		require.Greater(t, r>>8, uint32(250), "all white at %d", y)
+	}
+	s.Layout = "grid"
+	_, err := p.Paint(context.Background(), s)
+	assert.ErrorContains(t, err, "unknown layout")
+}
+
+// Events that don't fit whole are dropped from the end, in every layout, so
+// none is cut in half.
+func TestCalendarDropsEventsThatDoNotFit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	titles := make([]string, 10)
+	for i := range titles {
+		titles[i] = fmt.Sprintf("event-%d", i)
+	}
+	for _, tc := range []struct {
+		layout, zone string
+		w, h         int
+	}{
+		{LayoutOverlay, ZoneStart, 296, 128}, {LayoutStrip, ZoneBody, 480, 800}, {LayoutPanel, ZoneBody, 480, 800},
+	} {
+		s := scene(tc.layout, tc.w, tc.h, Item{Zone: ZoneStart, Widget: Find(Date)},
+			Item{Zone: tc.zone, Widget: Find(Calendar), Settings: map[string]any{"max": 10}})
+		s.Sources["calendar"] = always(dayOf(titles...))
+		got := paint(t, p, s).Items[1]
+		shown := strings.Count(got.Text, "event-")
+		assert.Equal(t, 10, shown+got.Dropped, tc.layout)
+		assert.Greater(t, got.Dropped, 0, "%s has no room for all ten", tc.layout)
+		assert.GreaterOrEqual(t, shown, 1, tc.layout)
+		assert.Contains(t, got.Text, "event-0", "from the last on")
+		assert.False(t, got.Cut, tc.layout)
+	}
+}
+
+func TestCalendarPicksItsEvents(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	holiday := map[string]any{"time": "All day", "title": "Holiday", "all_day": true}
+	standup := map[string]any{"time": "09:00", "title": "Standup", "all_day": false}
+	lunch := map[string]any{"time": "12:00", "title": "Lunch", "all_day": false}
+	for _, tc := range []struct {
+		layout string
+		w, h   int
+		max    int
+		events []any
+		want   string
+	}{
+		{LayoutOverlay, 800, 480, 3, []any{holiday, standup}, "All day — Holiday 09:00 — Standup"},
+		{LayoutOverlay, 800, 480, 0, []any{holiday, standup, lunch}, "09:00 — Standup"}, // one, and not all day
+		{LayoutOverlay, 800, 480, 1, []any{holiday}, "All day — Holiday"},
+		{LayoutStrip, 800, 480, 0, []any{holiday, standup, lunch}, "All day Holiday 09:00 Standup"},
+		{LayoutStrip, 1600, 1200, 0, []any{holiday, standup, lunch}, "All day Holiday 09:00 Standup 12:00 Lunch"},
+	} {
+		zone := ZoneBody
+		if tc.layout == LayoutOverlay {
+			zone = ZoneStart
+		}
+		s := scene(tc.layout, tc.w, tc.h, Item{Zone: zone, Widget: Find(Calendar), Settings: map[string]any{"max": tc.max}})
+		s.Sources["calendar"] = always(map[string]any{"events": tc.events})
+		assert.Equal(t, tc.want, paint(t, p, s).Items[0].Text)
+	}
+}
+
+// The preview has the widgets as pictures: none of their code runs in the
+// browser that shows it.
+func TestPreviewHasNoWidgetCode(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	html, err := p.PreviewHTML(context.Background(), scene(LayoutOverlay, 800, 480,
+		Item{Zone: ZoneStart, Widget: custom(`<b>Hello</b><script>window.name = "x"</script>`)}))
+	require.NoError(t, err)
+	assert.NotContains(t, html, "<script")
+	assert.NotContains(t, html, "<b>")
+	assert.Contains(t, html, `alt="Hello"`)
+	assert.Contains(t, html, `src="data:image/jpeg;base64,"`, "where the browser puts the photo")
+}
+
+// Whatever a widget tries, nothing leaves the server.
+func TestWidgetHasNoNetwork(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	var hits atomic.Int32
+	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		t.Logf("reached %s", r.URL)
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}))
+	defer outside.Close()
+	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer udp.Close()
+	go func() {
+		buf := make([]byte, 100)
+		for {
+			if _, _, err := udp.ReadFrom(buf); err != nil {
+				return
+			}
+			hits.Add(1)
+			t.Log("reached by UDP")
+		}
+	}()
+	url, _ := json.Marshal(outside.URL)
+	for name, try := range map[string]string{
+		"fetch":     `fetch(url).catch(() => {})`,
+		"image":     `new Image().src = url`,
+		"css":       "document.head.insertAdjacentHTML('beforeend', `<style>body{background:url(${url})}</style>`)",
+		"prefetch":  "document.head.insertAdjacentHTML('beforeend', `<link rel=prefetch href=${url}>`)",
+		"websocket": `new WebSocket(url.replace('http', 'ws'))`,
+		"navigate":  `location = url`,
+		"popup":     `window.open(url)`,
+		"form":      "document.body.insertAdjacentHTML('beforeend', `<form action=${url}></form>`); document.forms[0].submit()",
+		"frame":     "document.body.insertAdjacentHTML('beforeend', `<iframe src=${url}></iframe>`)",
+		"script":    "document.body.append(Object.assign(document.createElement('script'), { src: url }))",
+		"beacon":    `navigator.sendBeacon(url)`,
+		"webrtc in a frame": fmt.Sprintf(`document.body.append(document.createElement('iframe'));
+			const c = new frames[0].RTCPeerConnection({ iceServers: [{ urls: 'stun:%s' }] });
+			c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o))`, udp.LocalAddr()),
+		"webrtc": fmt.Sprintf(`const c = new RTCPeerConnection({ iceServers: [{ urls: 'stun:%s' }] });
+			c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o))`, udp.LocalAddr()),
+	} {
+		s := scene(LayoutOverlay, 400, 240, Item{Zone: ZoneStart, Widget: custom(fmt.Sprintf(
+			`Hi<script>widget.ready = new Promise((done) => setTimeout(done, 400)); const url = %s; %s</script>`, url, try))})
+		paint(t, p, s)
+		assert.Zero(t, hits.Swap(0), name)
+	}
+}
+
+// A widget that hangs or fails is left out; the picture and the others are not.
+func TestBrokenWidgetIsLeftOut(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	p.limit = func(w *Widget) time.Duration {
+		if strings.Contains(w.HTML, "while") || strings.Contains(w.HTML, "ready") {
+			return time.Second
+		}
+		return coreLimit
+	}
+	s := scene(LayoutOverlay, 800, 480,
+		Item{Zone: ZoneStart, Widget: Find(Date)},
+		Item{Zone: ZoneStart, Widget: custom(`Hi<script>while (true) {}</script>`)},
+		Item{Zone: ZoneStart, Widget: custom(`Hi<script>widget.ready = new Promise(() => {})</script>`)},
+		Item{Zone: ZoneEnd, Widget: custom(`Still here<script>nothing.there()</script>`)})
+	started := time.Now()
+	res := paint(t, p, s)
+	assert.Less(t, time.Since(started), 45*time.Second)
+	assert.Equal(t, "Thu, Dec 31", res.Items[0].Text)
+	assert.ErrorContains(t, res.Items[1].Err, "not ready after 1s")
+	assert.ErrorContains(t, res.Items[2].Err, "not ready after 1s")
+	assert.NoError(t, res.Items[3].Err)
+	assert.Contains(t, strings.Join(res.Items[3].Problems, " "), "nothing is not defined")
+	// And the next one is drawn
+	assert.Equal(t, "Thu, Dec 31", paint(t, p, scene(LayoutPanel, 800, 480, s.Items[0])).Items[0].Text)
+}
+
+// Many that hang don't hold the picture up for each of them.
+func TestManyStuckWidgetsShareOneLimit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	p.limit = func(*Widget) time.Duration { return 40 * time.Second } // So that only the shared one helps
+	items := make([]Item, maxItems)
+	for i := range items {
+		items[i] = Item{Zone: ZoneStart, Widget: custom(`Hi<script>while (true) {}</script>`)}
+	}
+	items[maxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
+	started := time.Now()
+	res := paint(t, p, scene(LayoutOverlay, 800, 480, items...))
+	assert.Less(t, time.Since(started), 35*time.Second)
+	assert.Error(t, res.Items[0].Err)
+	assert.Equal(t, "Thu, Dec 31", res.Items[maxItems-1].Text, "ours is still drawn")
+}
+
+// Whatever a widget says about its size, the picture and the others come out.
+func TestWidgetCannotSpoilThePageWithItsSize(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	const patch = `<script>const real = Element.prototype.getBoundingClientRect;
+		Element.prototype.getBoundingClientRect = function () { %s }</script>`
+	for name, html := range map[string]string{
+		"endless":  fmt.Sprintf(patch, `return { width: 1e300, height: 1e300 }`),
+		"tiny":     fmt.Sprintf(patch, `return { width: this.style.width === 'min-content' ? 1e-9 : 200000, height: 9 }`),
+		"negative": fmt.Sprintf(patch, `return { width: 50, height: -50 }`),
+		"nonsense": fmt.Sprintf(patch, `return { width: 'wide', height: {} }`),
+		// Empty once something is left out
+		"vanishing": `<p style="height:300px" data-drop>a</p><p style="height:300px" data-drop>b</p><script>
+			new MutationObserver(() => document.getElementById('widget-root').replaceChildren())
+				.observe(document.querySelectorAll('p')[1], { attributes: true })</script>`,
+	} {
+		w := custom("Hi" + html)
+		if name == "vanishing" {
+			w = custom(html)
+		}
+		started := time.Now()
+		res := paint(t, p, scene(LayoutOverlay, 800, 480, Item{Zone: ZoneStart, Widget: w}, Item{Zone: ZoneEnd, Widget: Find(Date)}))
+		assert.Less(t, time.Since(started), 45*time.Second, name)
+		assert.Equal(t, "Thu, Dec 31", res.Items[1].Text, name)
+		assert.NoError(t, res.Items[1].Err, name)
+	}
+}
+
+// Nor can it take the time that is left once it is ready.
+func TestWidgetsThatStallWhileTheyArePlaced(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	p.limit = func(*Widget) time.Duration { return 40 * time.Second }
+	items := make([]Item, maxItems)
+	for i := range items {
+		w := custom(`Hi<script>let calls = 0;
+			const real = Element.prototype.getBoundingClientRect;
+			Element.prototype.getBoundingClientRect = function () {
+				if (++calls > 4) for (const end = Date.now() + 20000; Date.now() < end; ) {}
+				return real.call(this);
+			}</script>`)
+		w.Fills = true // One after another
+		items[i] = Item{Zone: ZoneStart, Widget: w}
+	}
+	items[maxItems-1] = Item{Zone: ZoneStart, Widget: Find(Date)}
+	started := time.Now()
+	res := paint(t, p, scene(LayoutOverlay, 800, 480, items...))
+	assert.Less(t, time.Since(started), 35*time.Second)
+	assert.Equal(t, "Thu, Dec 31", res.Items[maxItems-1].Text)
+}
+
+func TestWidgetStaysInItsSpace(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	red := custom(`<div style="width:40px;height:20px"></div>
+		<div style="position:absolute;left:0;top:0;width:3000px;height:3000px;background:#f00"></div>`)
+	isRed := func(img image.Image, x, y int) bool {
+		r, g, b, _ := img.At(x, y).RGBA()
+		return r>>8 > 200 && g>>8 < 60 && b>>8 < 60
+	}
+	res := paint(t, p, scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: red}, Item{Zone: ZoneBody, Widget: Find(Date)}))
+	assert.True(t, res.Items[0].Cut)
+	red1 := 0
+	for y := range 480 {
+		if isRed(res.Image, 795, y) || isRed(res.Image, 700, y) {
+			red1++
+		}
+	}
+	assert.Less(t, red1, 40, "rows with red")
+	res = paint(t, p, scene(LayoutOverlay, 800, 480, Item{Zone: ZoneStart, Widget: red}, Item{Zone: ZoneEnd, Widget: Find(Date)}))
+	assert.False(t, isRed(res.Image, 700, 465), "its neighbor")
+}
+
+func TestWidgetsWordsAreLimited(t *testing.T) {
+	d := drawing{}
+	d.told(strings.Repeat("é", 5000), make([]string, 500))
+	assert.Len(t, []rune(d.Text), 1001)
+	assert.Len(t, d.Problems, 20)
+}
+
+// Chrome's process and files go with it, and one that crashed is replaced.
+func TestBrowserLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutOverlay, 80, 48)
+	paint(t, p, s)
+	first := p.browser.chrome.launcher
+	files := first.Get(flags.UserDataDir)
+	require.DirExists(t, files)
+	require.NoError(t, syscall.Kill(first.PID(), syscall.SIGKILL))
+	assert.Eventually(t, func() bool { return syscall.Kill(first.PID(), 0) != nil }, 5*time.Second, 50*time.Millisecond)
+	paint(t, p, s)
+	second := p.browser.chrome.launcher
+	assert.NotEqual(t, first.PID(), second.PID())
+	p.Close()
+	assert.Eventually(t, func() bool {
+		_, one := os.Stat(files)
+		_, two := os.Stat(second.Get(flags.UserDataDir))
+		return os.IsNotExist(one) && os.IsNotExist(two)
+	}, 10*time.Second, 50*time.Millisecond, "its files")
+	assert.Eventually(t, func() bool { return syscall.Kill(second.PID(), 0) != nil }, 5*time.Second, 50*time.Millisecond, "its process")
+}
+
+func TestBrowserIsReplacedWhenItIsGone(t *testing.T) {
+	late := fmt.Errorf("version: %w", context.DeadlineExceeded)
+	b := browser{using: 1}
+	assert.False(t, b.gone(nil))
+	assert.True(t, b.gone(net.ErrClosed), "crashed")
+	b.silent = 0 // As for each new one
+	assert.False(t, b.gone(late), "busy with another picture")
+	assert.False(t, b.gone(late))
+	assert.False(t, b.gone(nil), "and back")
+	assert.False(t, b.gone(late))
+	assert.False(t, b.gone(late))
+	assert.True(t, b.gone(late), "frozen")
+	b.using, b.silent = 0, 0
+	assert.True(t, b.gone(late), "nobody else needs it")
+}
+
+// A picture that can't be finished gives its place to the next only when its
+// pages are closed.
+func TestFailedPictureClosesItsPagesFirst(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	paint(t, p, scene(LayoutOverlay, 80, 48))
+	contexts := func() int {
+		got, err := proto.TargetGetBrowserContexts{}.Call(p.browser.chrome.rod)
+		require.NoError(t, err)
+		return len(got.BrowserContextIDs)
+	}
+	assert.Zero(t, contexts())
+	var items []Item
+	for range 4 {
+		items = append(items, Item{Zone: ZoneStart, Widget: custom(`Hi<script>while (true) {}</script>`)})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, err := p.Paint(ctx, scene(LayoutOverlay, 800, 480, items...))
+	assert.Error(t, err)
+	assert.Zero(t, contexts())
+	assert.Zero(t, p.browser.using)
+	assert.Empty(t, p.browser.scenes)
+}
+
+// A widget gets its data and settings, but not where the user lives or which
+// calendar is theirs; text in them can't end the script they come in.
+func TestWhatAWidgetIsGiven(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	w := custom(`<p></p><script>document.querySelector('p').textContent = JSON.stringify(widget)</script>`)
+	w.Settings = Settings{{Key: "title", Type: TypeText}, {Key: "place", Type: TypePlace}, {Key: "calendar", Type: TypeCalendar}}
+	w.Data = map[string]DataSpec{"now": {From: "weather", Args: map[string]any{"place": "$place"}}}
+	s := scene(LayoutPanel, 1600, 1200, Item{Zone: ZoneBody, Widget: w, Settings: map[string]any{
+		"title": "</script><script>alert(1)</script>", "place": map[string]any{"lat": 25.03}, "calendar": map[string]any{"id": "ada@example.com"},
+	}})
+	s.Sources["weather"] = always(map[string]any{"icon": "rainy"})
+	text := paint(t, p, s).Items[0].Text
+	assert.Contains(t, text, `"title":"</script><script>alert(1)</script>"`)
+	assert.Contains(t, text, `"now":{"icon":"rainy"}`)
+	assert.Contains(t, text, `"name":"panel"`)
+	assert.NotContains(t, text, "25.03")
+	assert.NotContains(t, text, "ada@")
+}
+
+func TestTextWiderThanItsSpaceIsCut(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: custom(`<div style="font-size:40px">Donaudampfschifffahrtsgesellschaft</div>`)})
+	res := paint(t, p, s)
+	assert.True(t, res.Items[0].Cut)
+	assert.True(t, isBlue(res.Image, 5, 240), "and the photo is not covered")
+}
+
+// More at once than are drawn at once: all come out, none waits forever.
+func TestPaintManyAtOnce(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	items := make([]Item, maxItems)
+	for i := range items {
+		w := custom(fmt.Sprintf("w%d", i))
+		w.ID = "core/test" // Ours have time on a busy machine
+		items[i] = Item{Zone: ZoneStart, Widget: w}
+	}
+	texts := make(chan string, 5)
+	for range 5 {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			res, err := p.Paint(ctx, scene(LayoutOverlay, 800, 480, items...))
+			if err != nil {
+				texts <- err.Error()
+				return
+			}
+			texts <- res.Items[maxItems-1].Text
+		}()
+	}
+	for range 5 {
+		assert.Equal(t, "w11", <-texts)
+	}
+}
