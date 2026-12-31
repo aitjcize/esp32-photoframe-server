@@ -1,0 +1,406 @@
+# Widgets: design
+
+Status, 2026-12-31: step 1 is built and not released. The rest is a plan.
+
+## Goal
+
+- A frame can show widgets next to a photo, or widgets without a photo.
+- Today's overlay (date, photo date, weather, calendar) becomes four of them.
+- Widgets can show data from Home Assistant.
+- Anyone can write a widget, by hand or with an AI agent, and use it on their
+  own server only. If they want to share it, they submit it to our registry.
+
+Not planned: controlling frames from Home Assistant, live or touchable widgets,
+and widgets on a frame that has no server.
+
+## Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Where do shared widgets live? | Each in its author's repo. A registry repo of ours lists exact, reviewed versions ([Registry](#registry)). Agreed 2026-12-31, how we review is still a proposal |
+| 2 | How are widgets placed? | In the fixed zones of a page layout ([Pages](#pages)). Agreed 2026-12-31 |
+| 3 | May a widget load data from the web? | Yes, only through the server and only from hosts its manifest names, from step 4 ([Data](#data)). Agreed 2026-12-31 |
+| 4 | What happens to existing frames? | Proposed: their settings stay as they are and are drawn through the new system ([Existing frames](#existing-frames)) |
+| 5 | What may an agent do on the user's server? | Proposed: preview and install, with a token that allows nothing else ([Agents](#agents)) |
+
+## What changes where
+
+| Part | Change |
+|---|---|
+| Server and its web page | Almost everything below |
+| Registry | A new repo |
+| Firmware, Home Assistant integration | None |
+| Image converter | None planned. See the second item in [Risks](#risks) |
+| App | Later, in step 5 |
+
+## Pages
+
+A **page** is what a frame shows: a layout, and the widgets in its zones.
+
+- A page belongs to one frame. "Copy to another frame" makes a separate copy, so
+  editing one frame never changes another.
+- A frame has a default page. Each rotation schedule can use another one, for
+  example a dashboard at 7:00 and photos for the rest of the day.
+- A layout names its zones and gives their shape for landscape and portrait. The
+  same page therefore works on every panel and in both orientations.
+
+First layouts:
+
+| Layout | Zones |
+|---|---|
+| Photo with info strip, photo with overlay, photo with side panel | As today |
+| Dashboard | A header, and a grid of two columns. No photo |
+
+Zones rather than free placement, because positions chosen on an 800×480
+landscape panel don't carry over to a 1200×1600 portrait one. A layout with more
+zones can be added later without changing any widget.
+
+**A page without a photo** needs three things in the picture request:
+
+- It skips the photo source and the photo history.
+- It sends a fixed `X-Image-Id` for the page. A frame set to save the pictures it
+  downloads then replaces its copy instead of filling its storage with
+  dashboards.
+- It sends an `ETag`. The firmware already skips the screen refresh when the
+  server answers 304, so an unchanged dashboard costs less battery.
+
+## A widget
+
+A widget is a folder:
+
+```
+room-climate/
+  widget.yaml     what it is, its settings and the data it needs
+  widget.html     what it draws: plain HTML, CSS and JavaScript
+  sample.json     made-up data for previews and tests
+  README.md
+  LICENSE         needed for the registry only
+```
+
+```yaml
+# widget.yaml
+api: 1
+id: aitjcize/room-climate
+name: Room climate
+description: Temperature now and over the last day
+version: 1.0.0
+sizes: [strip, overlay, panel]   # the kinds of space it is made for
+settings:
+  sensor: { type: ha_entity, domain: sensor, label: Sensor, required: true }
+  title:  { type: text, label: Title }
+data:
+  now:     { from: home_assistant.state,   entity: $sensor }
+  history: { from: home_assistant.history, entity: $sensor, hours: 24 }
+```
+
+```html
+<!-- widget.html -->
+<div id="title"></div>
+<div id="value"></div>
+<script>
+  const { settings, data } = widget;
+  document.getElementById('title').textContent = settings.title || data.now.name;
+  document.getElementById('value').textContent = data.now.error
+    ? '–'
+    : data.now.state + ' ' + data.now.unit;
+</script>
+```
+
+There is no template language to learn. The server puts one object, `widget`, in
+the page before the widget's own code runs:
+
+| Field | Content |
+|---|---|
+| `settings` | What the user entered, without secrets |
+| `data` | One entry for each item under `data`, with the time it was fetched, or `error` |
+| `size` | The kind of space (`strip`, `overlay`, `panel`), whether the frame is small and hangs upright, and its width and height |
+| `time` | The time and time zone to show. Widgets use this instead of the clock, so previews and tests can be repeated exactly |
+
+It can use:
+
+- `class="icon"` for a Material Symbols icon by name
+- `data-drop` on parts that may be left out. The last ones go first until the rest
+  fits, as the calendar does with its events
+- `widget.ready = promise` if it needs time before it is drawn
+- `fills: true` in the manifest to be laid out last, in the space that is left
+
+It also gets our CSS variables for text sizes, spacing and the text color, which
+grow with the panel as the overlay's always did. The panel's other colors follow
+in step 2.
+
+**Settings types:** text, number, switch, choice, place, calendar, Home Assistant
+entity, and secret. The web page and the app both build their forms from these,
+so a new widget needs no change in either.
+
+**IDs:** `core/…` ships with the server, `local/…` exists only on this server,
+and `author/name` comes from the registry.
+
+## Data
+
+The server fetches the data and the widget only receives the result.
+
+| Source | Gives | Step |
+|---|---|---|
+| `time`, `photo` | Today's date, and when the photo was taken | 1 |
+| `weather`, `calendar` | What the overlay uses today | 1 |
+| `home_assistant.state`, `.history` | An entity's value, unit and name, or its past values | 2 |
+| `home_assistant.calendar`, `.todo`, `.camera` | Events, list items, a still picture | 2 |
+| `web` | JSON from a web address | 4 |
+
+**Home Assistant.** The server already has what it needs. As an add-on it is
+allowed to use the Home Assistant API; elsewhere it uses the address and token
+entered for Bluetooth wake.
+
+- A manifest can't name an entity. It can only point to a setting, so a widget
+  sees just the entities the user picked for it.
+- The server passes on a fixed list of attributes. Others can hold access tokens,
+  as a camera's do.
+
+**Web.** The manifest names each host, and the user sees the list before
+installing. The address can be built from the widget's settings but not from
+other data, so a widget can't send Home Assistant values out in an address.
+Addresses in the home network are refused unless the user typed them in. Secrets
+go into the server's request and never to the widget.
+
+**When a source fails,** the widget gets the last good value with its age, or
+`error` if there is none.
+
+## Drawing
+
+`/image`, "Show on frame" and the web page's preview use one function: page and
+photo in, picture out. They had their own copies before. The app still has one in
+Dart for its preview.
+
+1. Work out the zones and fetch the data for all widgets at the same time.
+2. Draw each widget on a browser page of its own, with a transparent background.
+   A widget that fills the remaining space, such as the calendar, goes last.
+3. Put the photo and the widget pictures together.
+4. Continue as today: `epaper-image-convert` makes the panel's picture.
+
+**Why a browser page for each widget:** I tried both ways with a local Chrome.
+
+| Test | Result |
+|---|---|
+| All widgets as iframes in one page, one of them in an endless loop | The whole page hangs and no picture can be taken |
+| 8 widgets on separate pages, one in an endless loop | It is stopped at its 3 s limit. The other 7 are fine, at about 0.2 s each |
+| 8 widgets on separate pages, all fine | 0.15 s together, and 0.06 s to combine them |
+
+That was on a Mac with tiny widgets, so the times on a Raspberry Pi will be
+longer.
+
+**Time limits.** A frame waits at most 30 s for the first byte. Ten recent
+pictures on my development server took 6 to 17 s, so there isn't much to spare.
+All data together gets 10 s and each step of a widget 3 s. All widgets that
+aren't ours share 8 s until they are ready and 5 s to be put in place. A widget that isn't ready leaves its spot
+empty, and the picture is sent anyway. Ours get 15 s a step, so that a slow
+machine doesn't lose what it shows today.
+
+A picture takes about 0.8 s on a busy Mac, and took 1.4 s before. The old renderer
+always waited for a full second without changes. Even so, it could take the
+picture before the photo was there and send a black one when the machine was busy.
+The new one waits for the photo itself.
+
+## Safety
+
+Every widget that isn't `core/` is treated as hostile, whether it came from the
+registry, a zip or an agent.
+
+| Threat | Protection |
+|---|---|
+| Sends data out | No network, blocked twice: by the page's own rules (CSP) and by giving the browser a proxy that doesn't exist. Names aren't looked up, and WebRTC, which ignores both, may only use the proxy |
+| Reads the photo or another widget | Each is on its own page, and the photo isn't on any of them |
+| Never finishes, or uses too much memory | Time limit, a limit on open pages, and the page is closed |
+| Breaks out of the browser | The browser runs as a separate user that can't read `/data`, and without the server's environment variables |
+| Runs code in the user's browser | Previews are pictures made by the server. Widget code never runs in the dashboard |
+| Asks for more in an update | The update waits until the user has accepted the new data access |
+
+An iframe sandbox isn't enough by itself. In my test, a widget in one still
+reached the network in six ways: fetch, image, CSS, prefetch, WebSocket and
+navigation. With either of the two network blocks, none of them got out. WebRTC
+got past both and needed a setting of its own. The tests try all of these.
+
+The separate browser user matters because Chrome runs with `--no-sandbox` today,
+and in the Docker image it runs as root. The add-on's Home Assistant token is
+also in the server's environment, which Chrome no longer inherits. The separate
+user is untested and has to work in Docker, the add-on and the Proxmox container
+before anyone else's widget may run.
+
+## Existing frames
+
+A frame without a page of its own is drawn as a **classic page**, which is built
+from today's settings each time (`show_date`, `layout` and so on). The
+settings aren't converted into widgets. The advantages:
+
+- No data is migrated, so nothing can go wrong there, and an older server version
+  can still be reinstalled.
+- App versions already installed keep working. They read and write the same
+  settings.
+- "Customize" on a classic page creates a real page from it. From then on, the
+  old settings are kept but have no effect on that frame. Going back to the
+  classic page is always possible.
+
+One detail to keep: today the date uses the time zone of the weather location,
+and only when weather is on. Otherwise it uses the server's. Classic pages keep
+doing that. New pages have a time zone setting.
+
+New tables: `pages` (frame, name, layout) and `page_widgets` (page, zone, order,
+widget, settings). `devices` and `device_schedule_bindings` each get an optional
+`page_id`.
+
+## Registry
+
+| | A: in the server repo | B: all in one widgets repo | C: own repos, listed by us |
+|---|---|---|---|
+| New version for users | With the next server release | When merged | When merged |
+| Author owns their code, issues and stars | No | No | Yes |
+| Work for us per version | Review the code | Review the code | Review the change since the last version |
+| Risk | Slow, and the server repo grows | We become maintainer of everything | The code can change or disappear |
+
+**We use C**, with exact versions and our own copy of each package,
+which removes its risk. An author who doesn't want a repo can put the folder in
+the registry repo; the entry then points there. Only the `core/` widgets ship
+with the server.
+
+The registry is a new repo, for example `esp32-photoframe-widgets`, with one
+small file per widget:
+
+```yaml
+# widgets/aitjcize/room-climate.yaml
+repo: https://github.com/aitjcize/photoframe-room-climate
+path: .
+commit: 3f1c…            # the exact version we reviewed, never a branch or tag
+```
+
+**Submitting or updating:**
+
+1. The author opens a pull request that adds the file, or changes `commit`.
+2. CI fetches that commit and runs `widget check`. It posts the pictures for each
+   panel type, the data access, and the changes since the last version. It runs
+   without secrets, since this is a stranger's code.
+3. We review and merge.
+4. CI packs the folder into a zip and publishes it with an index file on GitHub
+   Pages. The index holds each zip's checksum, version, data access and lowest
+   `api`.
+
+**On the server:**
+
+- The **Widgets** page lists the index with pictures. It is loaded when the user
+  opens that page, and once a day if registry widgets are installed. The request
+  says nothing about the user or their frames.
+- The server checks the zip against the checksum before installing it.
+- Updates are offered, not installed by themselves.
+- If we withdraw a widget for safety, the index says so. The server stops drawing
+  it and tells the user why.
+
+**Rules for authors:** an open-source license that lets us pass the widget on,
+the `author` part of the ID matching their GitHub account, readable code, and no
+real data in `sample.json`.
+
+**Keeping the review small** (proposed):
+
+- **CI refuses** what a machine can judge: mistakes in the files, text that
+  doesn't fit, a missing license, minified code, and folders over a size limit.
+  Nobody looks at a pull request until CI passes.
+  `widget check` is made to help authors: code that wants to can hide its errors
+  from it. For the registry, blocked requests have to be watched from outside the
+  page.
+- **We look at three things:** the pictures, the data access, and the changed
+  code. We don't judge whether a widget is useful, and its bugs are its author's.
+- **Web data gets the closer look,** since those widgets are the only ones that
+  can reach anything outside. The others can only draw what they are given.
+- **Isolation is the real protection.** The review is a second look, so a mistake
+  in it must not be enough to do harm.
+- **Start small:** first our own widgets go through the registry, then we open it
+  to others. If the work becomes too much, we can stop taking new widgets without
+  affecting those already installed.
+
+## Local widgets
+
+The **Widgets** page in the dashboard can:
+
+- install a zip, and export any installed widget as one
+- copy a widget from `core/` or the registry to `local/`, as a starting point
+- show a preview for each panel type and list the mistakes found
+
+Widgets are stored in `/data/widgets`, so Home Assistant backups include them. In
+the add-on, users can't easily open that folder, which is why the zip comes
+first. Elsewhere, a folder placed there also works.
+
+## Agents
+
+**Two commands** in the existing Docker image, also used by the registry's CI:
+
+- `widget check <folder>` reports mistakes in the files, text that doesn't fit,
+  and attempts to use the network. `--json` makes it easy for an agent to read.
+- `widget preview <folder>` draws the widget with its sample data in each size on
+  each panel type, using the real colors and dithering, and writes PNG files. The
+  agent looks at them and improves its work.
+
+**One skill,** `build-widget`, in the server repo:
+
+- the format, with three complete examples
+- rules for e-paper: few colors, no thin or gray small text, minimum text sizes,
+  and nothing that needs to be up to the minute
+- the loop: write, check, preview, look, improve
+- how to submit, with two rules: ask the user before opening a pull request, and
+  never put their real data in the sample
+
+The dashboard offers the skill that belongs to the running server version, and
+"Copy instructions" for assistants that can't use skills.
+
+**On the user's own server,** an agent can use a widget token. It can preview and
+install `local/` widgets and nothing else. Previews use sample data. Real entity
+names and values are sent only if the user turned that on for the token, because
+they may end up with an AI company. Today's login check refuses only frame
+tokens, so this needs a proper list of what each kind of token may do.
+
+## Order of work
+
+Each step can be released by itself.
+
+| Step | Content | Done when |
+|---|---|---|
+| 1 | One drawing function, the four `core/` widgets, classic pages, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation |
+| 2 | Pages and their editor, a page per schedule, the dashboard layout, Home Assistant widgets | An E1002 shows a dashboard in the morning and photos later |
+| 3 | Separate browser user, local widgets, zip, the skill, widget token | Fresh agents build three different widgets from the skill alone |
+| 4 | Registry repo, its CI, the list in the dashboard, `web` data | A widget goes from pull request to a frame |
+| 5 | App: choose and edit pages, previews from the server | The Dart copy of the layouts is gone |
+
+The widget format stays private until step 3. Our own Home Assistant widgets in
+step 2 will show what it lacks while it is still easy to change. After that,
+changes that break widgets need a new `api` number, and the server keeps
+supporting the old one.
+
+Showing a whole Home Assistant dashboard as a picture could come after that. It
+needs a login, and most dashboards aren't made for e-paper.
+
+## Tests
+
+- **Same picture:** old and new renderer compared for every layout, six sizes and
+  every combination of switches, before the old one was removed. 555 of 558
+  pictures showed no visible difference, and 3 differed in two pixels.
+- **Safety:** the ways out from my test, the endless loop, and a widget that uses
+  too much memory, as permanent tests in CI.
+- **Data:** a fake Home Assistant, including one that is slow, down, or sends an
+  entity with tokens in its attributes.
+- **Old apps:** the requests of the released app versions, against a frame with
+  and without a page.
+- **Config sync:** `page_id` is stored with the schedule bindings and removed with
+  them, so `specs/sync` has to be checked and updated if needed.
+
+## Risks
+
+1. **Small four-color panels.** `widget check` found that the weather doesn't fit
+   in the strip or side panel of a 400×300 frame in landscape. It didn't before
+   either. Step 1 keeps this as it was.
+2. **Small text after dithering.** The converter adjusts the whole picture for
+   photos, including the widgets. If step 1 shows that this hurts text or flat
+   colors, the converter needs an option to leave the widget areas alone. That
+   would be a change in `epaper-image-convert`.
+3. **Slow servers.** Data and drawing add to the 30 s limit. Step 1 should measure
+   this on the slowest supported machine.
+4. **The separate browser user** may not work the same way in every kind of
+   installation. If it doesn't, step 3 has to wait.
+5. **Old values.** A battery frame shows what was true when it last woke. Widgets
+   should show the time of their data where it matters, and the skill has to say
+   so.
