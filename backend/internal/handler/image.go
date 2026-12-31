@@ -369,7 +369,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 		body := buf.Bytes()
 		if deviceFound {
-			h.pictures.Keep(device.ID, service.SmallPicture(img), smallPhoto)
+			h.pictures.Keep(device.ID, service.SmallPicture(img), service.LargePicture(img), smallPhoto)
 		}
 
 		h.applyConfigSync(c, &device, deviceFound)
@@ -449,16 +449,16 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	pngOutput := procOptions["format"] == photoframe.FormatPNG
 
 	log.Println("Processing image with options: ", procOptions)
-	processedBytes, thumbBytes, err := h.processor.ProcessImage(imgWithOverlay, procOptions)
+	processedBytes, large, err := h.processor.ProcessImage(imgWithOverlay, procOptions)
 	if err != nil {
 		fmt.Printf("Processor failed: %v\n", err)
 		return respondError(c, http.StatusInternalServerError, "processor service failed: "+err.Error())
 	}
 
 	// 4. Cache Thumbnail & Set Headers
-	if thumbBytes != nil {
+	if thumbBytes := service.Thumbnail(large); thumbBytes != nil {
 		if deviceFound {
-			h.pictures.Keep(device.ID, thumbBytes, smallPhoto)
+			h.pictures.Keep(device.ID, thumbBytes, large, smallPhoto)
 		}
 		thumbID := fmt.Sprintf("%d", time.Now().UnixNano())
 		thumbPath := filepath.Join(h.dataDir, fmt.Sprintf("thumb_%s.jpg", thumbID))

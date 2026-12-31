@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/jpeg"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -50,9 +52,11 @@ func photoPath(d model.Device) string { return fmt.Sprintf("/api/devices/%d/phot
 
 func picturePath(d model.Device) string { return fmt.Sprintf("/api/devices/%d/picture", d.ID) }
 
-func (a *testApp) picture(d model.Device) image.Config {
+func (a *testApp) picture(d model.Device) image.Config { return a.pictureAs(d, "") }
+
+func (a *testApp) pictureAs(d model.Device, query string) image.Config {
 	a.t.Helper()
-	rec := a.admin(http.MethodGet, picturePath(d), nil)
+	rec := a.admin(http.MethodGet, picturePath(d)+query, nil)
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(a.t, "image/jpeg", rec.Header().Get("Content-Type"))
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(rec.Body.Bytes()))
@@ -75,6 +79,8 @@ func TestServedPictureIsKeptForTheFrame(t *testing.T) {
 	assert.WithinRange(t, *at, before, time.Now().Add(2*time.Second))
 	cfg := a.picture(d)
 	assert.Equal(t, [2]int{240, 400}, [2]int{cfg.Width, cfg.Height})
+	cfg = a.pictureAs(d, "?size=large")
+	assert.Equal(t, [2]int{480, 800}, [2]int{cfg.Width, cfg.Height})
 	assert.Nil(t, a.pictureAt(other))
 
 	// For the dashboard and the app, not for a frame's token
@@ -114,6 +120,38 @@ func TestConvertedAndPushedPicturesAreKept(t *testing.T) {
 	rec := a.admin(http.MethodGet, picturePath(pushed), nil)
 	assert.Equal(t, frame.thumbs[0], rec.Body.Bytes(), "as the frame was sent it")
 	assert.Nil(t, a.pictureAt(off), "it never got the picture")
+}
+
+// The large picture is as the frame shows it, upright and cropped, in the size
+// of its panel. The frame itself still gets a small one.
+func TestTheLargePictureIsKept(t *testing.T) {
+	requireConverter(t)
+	a := newTestApp(t)
+	photo := a.uploadPhoto(1600, 800)
+	frame := newFakeFrame(t, `{"device_name":"F","width":800,"height":480,"version":"2.20.0"}`)
+	d, tok := a.device(model.Device{
+		Source: model.SourceGallery, Host: hostOf(frame.srv), Width: 800, Height: 480, Orientation: "portrait",
+	})
+	sizes := func() (small, large [2]int) {
+		s, l := a.picture(d), a.pictureAs(d, "?size=large")
+		return [2]int{s.Width, s.Height}, [2]int{l.Width, l.Height}
+	}
+	require.Equal(t, http.StatusOK, a.request(http.MethodGet, "/image", nil, tok).Code)
+	small, large := sizes()
+	assert.Equal(t, [2]int{240, 400}, small)
+	assert.Equal(t, [2]int{480, 800}, large)
+
+	require.NoError(t, os.Remove(filepath.Join(a.dataDir, "frame_pictures", fmt.Sprintf("%d-large.jpg", d.ID))))
+	small, large = sizes()
+	assert.Equal(t, small, large, "one sent before large ones were kept")
+
+	require.Equal(t, http.StatusOK,
+		a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": photo}).Code)
+	_, large = sizes()
+	assert.Equal(t, [2]int{480, 800}, large)
+	sent, err := jpeg.DecodeConfig(bytes.NewReader(frame.thumbs[0]))
+	require.NoError(t, err)
+	assert.Equal(t, [2]int{240, 400}, [2]int{sent.Width, sent.Height})
 }
 
 // Settings are previewed on the photo the frame shows now, whole, however it

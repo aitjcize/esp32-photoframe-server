@@ -115,7 +115,7 @@ func TestPrepareHasTheFramesAsTheyAreNow(t *testing.T) {
 	assert.Empty(t, bindings[1].URL)
 
 	pictures := service.NewFramePictures(t.TempDir())
-	pictures.Keep(devices[1].ID, []byte("picture"), []byte("photo"))
+	pictures.Keep(devices[1].ID, []byte("picture"), nil, []byte("photo"))
 	Pictures(db, pictures)
 	assert.WithinDuration(t, *devices[1].SeenAt, *pictures.SentAt(devices[1].ID), time.Second)
 	assert.WithinDuration(t, *devices[1].SeenAt, *pictures.PhotoAt(devices[1].ID), time.Second)

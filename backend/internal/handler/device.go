@@ -536,12 +536,16 @@ func (h *DeviceHandler) DeleteDevice(c echo.Context) error {
 }
 
 // GetDevicePicture serves a small JPEG of the picture last sent to a frame,
-// which its picture_at dates.
+// which its picture_at dates. With ?size=large it is as large as the panel, if
+// that was kept.
 // GET /api/devices/:id/picture
 func (h *DeviceHandler) GetDevicePicture(c echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil || id == 0 {
 		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	if c.QueryParam("size") == "large" {
+		return serveSent(c, h.deviceService.LargePicturePath(uint(id)))
 	}
 	return serveSent(c, h.deviceService.PicturePath(uint(id)))
 }

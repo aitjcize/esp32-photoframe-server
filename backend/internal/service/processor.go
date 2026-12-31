@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
@@ -250,8 +251,13 @@ func (s *ProcessorService) ProcessImage(img image.Image, options map[string]stri
 		args = append(args, "-d", dimension)
 	}
 
-	// Add thumbnail output
+	// The thumbnail is the picture before dithering. As large as the panel, but
+	// not enlarged: see Thumbnail for the frame's
 	args = append(args, "-t", thumbPath)
+	var w, h int
+	if n, _ := fmt.Sscanf(options["dimension"], "%dx%d", &w, &h); n == 2 && max(w, h) > 0 {
+		args = append(args, "--thumbnail-max-dimension", strconv.Itoa(min(max(w, h), frameLargeSide)))
+	}
 
 	// Add other options (excluding dimension which we already handled)
 	for k, v := range options {

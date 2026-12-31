@@ -561,6 +561,15 @@ func (s *DeviceService) PicturePath(id uint) string {
 	return s.pictures.Path(id)
 }
 
+// LargePicturePath is the same for that picture in the size of the panel, or
+// the small one where only that was kept.
+func (s *DeviceService) LargePicturePath(id uint) string {
+	if s.pictures != nil && writtenAt(s.pictures.LargePath(id)) != nil {
+		return s.pictures.LargePath(id)
+	}
+	return s.PicturePath(id)
+}
+
 // PhotoPath is the same for the photo it was made from.
 func (s *DeviceService) PhotoPath(id uint) string {
 	if s.pictures.PhotoAt(id) == nil {
@@ -766,10 +775,12 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 		opts[k] = v
 	}
 
-	processedData, thumbData, err := s.processor.ProcessImage(finalImg, opts)
+	processedData, large, err := s.processor.ProcessImage(finalImg, opts)
 	if err != nil {
 		return fmt.Errorf("processing failed: %w", err)
 	}
+
+	thumbData := Thumbnail(large)
 
 	// It may have gone to sleep while the image was being rendered
 	if err := s.waker.EnsureAwake(ctx, device); err != nil {
@@ -787,7 +798,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	if err := pfClient.PushImage(processedData, thumbData); err != nil {
 		return fmt.Errorf("failed to push to device: %w", err)
 	}
-	s.pictures.Keep(device.ID, thumbData, smallPhoto)
+	s.pictures.Keep(device.ID, thumbData, large, smallPhoto)
 
 	return nil
 }
