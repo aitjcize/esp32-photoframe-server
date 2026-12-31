@@ -31,13 +31,13 @@ This is the optional companion server of [ESP32 PhotoFrame](https://github.com/a
 - **Brings your photos together.** Google Photos, Immich, Synology Photos, Nextcloud and more, several accounts of each if you have them.
 - **Gives every frame its own plan.** Family albums in the morning and art in the evening: each schedule has its own source and albums.
 - **Fits the picture to the frame.** It crops to the frame's shape without cutting off faces, and can put two photos side by side when one would leave half the frame empty.
-- **Adds what you want to see.** Today's date, when the photo was taken, the weather and your calendar, over the picture or beside it.
-- **Shows your home.** Make a dashboard of Home Assistant's values, charts, calendars and to-do lists, and have the frame show it in the morning and photos for the rest of the day.
+- **Adds what you want to see.** Pages put today's date, when the photo was taken, the weather and your calendar over the picture or beside it. Any frame can use a page, each with its own photos, place and calendar.
+- **Shows your home.** Make a page of cards with photos and Home Assistant's values, charts, calendars and to-do lists, and have the frame show it in the morning and photos for the rest of the day.
 - **Manages the frames.** Change their settings here, even while they sleep: they pick them up when they next wake.
 
-| Photos from all your sources | The date and weather, as the frame will show them |
+| Photos from all your sources | Pages of photos and widgets, for any frame |
 | --- | --- |
-| ![The Photos tab with the gallery, Immich, Nextcloud and Synology](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/photos.jpg) | ![A frame's settings with a preview of its picture](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/picture-style.jpg) |
+| ![The Photos tab with the gallery, Immich, Nextcloud and Synology](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/photos.jpg) | ![The page editor with a photo, the date, the weather, events and a to-do list](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/pages.jpg) |
 
 ## Install
 

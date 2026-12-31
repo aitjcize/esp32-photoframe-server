@@ -18,9 +18,9 @@ and widgets on a frame that has no server.
 | # | Question | Decision |
 |---|---|---|
 | 1 | Where do shared widgets live? | Each in its author's repo. A registry repo of ours lists exact, reviewed versions ([Registry](#registry)). Agreed 2026-12-31, how we review is still a proposal |
-| 2 | How are widgets placed? | In the fixed zones of a page layout ([Pages](#pages)). Agreed 2026-12-31 |
+| 2 | How are widgets placed? | In the fixed zones of a page layout ([Pages](#pages)). Pages are shared, and each frame chooses what its widgets show. Agreed 2026-12-31 |
 | 3 | May a widget load data from the web? | Yes, only through the server and only from hosts its manifest names, from step 4 ([Data](#data)). Agreed 2026-12-31 |
-| 4 | What happens to existing frames? | Proposed: their settings stay as they are and are drawn through the new system ([Existing frames](#existing-frames)) |
+| 4 | What happens to existing frames? | Those with something on their photos get a page that looks the same ([Existing frames](#existing-frames)). Agreed 2026-12-31 |
 | 5 | What may an agent do on the user's server? | Proposed: preview and install, with a token that allows nothing else ([Agents](#agents)) |
 
 ## What changes where
@@ -35,25 +35,46 @@ and widgets on a frame that has no server.
 
 ## Pages
 
-A **page** is what a frame shows: a layout, and the widgets in its zones.
+A **page** is what a frame looks like: a layout, and the widgets in its zones.
+It works like a watch face.
 
-- A page belongs to one frame. "Copy to another frame" makes a separate copy, so
-  editing one frame never changes another.
-- A frame has a page, the standard photo page until another is chosen. Each rotation schedule can use another one, for
-  example a dashboard at 7:00 and photos for the rest of the day.
+- **Pages are shared.** They have their own tab, beside Frames, Photos and
+  Settings, and any frame can show any page.
+- **A page is one of the photo sources.** A frame, or each of its rotation
+  schedules, shows either photos alone or a page. It can have a dashboard at 7:00
+  and photos for the rest of the day.
+- **Each frame sets a page up for itself.** The page has what everyone sees: which
+  widgets, where, and how they look. What they show is chosen on each frame: its
+  photos, place, calendar and Home Assistant entities. A frame can also put
+  another widget in a place, or none, without changing the page for others.
+- **A photo is a widget too**, with a source and albums of its own. A page can
+  have up to four, or none.
 - A layout names its zones and gives their shape for landscape and portrait. The
-  same page therefore works on every panel and in both orientations.
+  same page therefore works on every panel and in both orientations. The info
+  panel is beside the photo on a frame that lies and below it on one that hangs
+  upright.
 
-First layouts:
+Two pages are there from the start, made of the two ways photos were shown
+before: **Full photo**, with the date and the rest over it, and **Photo with info
+panel**.
+
+Layouts:
 
 | Layout | Zones |
 |---|---|
-| Photo with info strip, photo with overlay, photo with side panel | As today |
-| Dashboard | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them. No photo |
+| Full photo | The photo, and a corner at the bottom left and right |
+| Photo with info panel | The photo, the heading of the panel, and what is below that |
+| Cards | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them |
 
 Zones rather than free placement, because positions chosen on an 800×480
 landscape panel don't carry over to a 1200×1600 portrait one. A layout with more
 zones can be added later without changing any widget.
+
+**What is stored.** Every item of a page has an ID, its spot. A setup belongs to a
+frame, a schedule and a page, and says for each spot which widget is there, if not
+the page's own, and its settings. A setup is kept when something else is shown, so
+returning to a page finds it as it was. Something added to the page later is
+"to be chosen" on the frames that show it, and left out of the picture until then.
 
 **A page without a photo** needs three things in the picture request:
 
@@ -128,6 +149,8 @@ It can use:
   fits, as the calendar does with its events
 - `widget.ready = promise` if it needs time before it is drawn
 - `fills: true` in the manifest to be laid out last, in the space that is left
+- `color: blue` in the manifest for the color its card has until the user picks one,
+  and `edge: true` for a picture that goes up to the edges of its card
 
 - `class="photo"` for a picture, so that it is no brighter than the paper around it
 
@@ -136,7 +159,8 @@ with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and
 `--green` are the panel's inks, and black where it lacks one.
 
 **Settings types:** `text`, `number`, `switch`, `choice`, `date_format`, `place`,
-`calendar` and `ha_entity`, and later `secret`. An `ha_entity` can name the kinds
+`calendar`, `photos` and `ha_entity`, and later `secret`. Each frame has its own
+`place`, `calendar`, `photos` and `ha_entity`; the others belong to the page. An `ha_entity` can name the kinds
 to pick from with `domain`, and take several with `multiple: true`. The web page
 builds its forms from these, and later the app will too, so a new widget needs no
 change in either.
@@ -237,27 +261,27 @@ before anyone else's widget may run.
 
 ## Existing frames
 
-A frame without a page of its own is drawn as a **classic page**, which is built
-from today's settings each time (`show_date`, `layout` and so on). The
-settings aren't converted into widgets. The advantages:
+A frame that shows nothing but photos stays as it is. One with the date, the
+weather or events on its photos is moved to one of the two pages when the server is
+updated. Its setup is made of the settings it had, for each schedule, so its picture
+stays the same.
 
-- No data is migrated, so nothing can go wrong there, and an older server version
-  can still be reinstalled.
-- App versions already installed keep working. They read and write the same
-  settings.
-- "Customize" on the classic page, which the dashboard calls the standard photo
-  page, creates a real page from it. From then on, the
-  old settings are kept but have no effect on that frame. Going back to the
-  classic page is always possible.
+This replaces the first plan, in which those settings were drawn as a page each
+time. That avoided moving any data, but left two ways to do the same thing.
+
+- App versions already installed still read and write the old settings. The server
+  still draws those over photos that aren't on a page. The dashboard says so and
+  offers to remove them.
+- Going back to an older server version turns the two pages into the old settings
+  again. Other pages are lost, and the frame shows the photos of the page.
 
 One detail to keep: today the date uses the time zone of the weather location,
-and only when weather is on. Otherwise it uses the server's. Classic pages keep
-doing that. A page without weather uses Home Assistant's time zone if there is
-one.
+and only when weather is on. Otherwise it uses the server's. A page without weather
+uses Home Assistant's time zone if it shows something from there.
 
-New table: `frame_pages` (frame, name, layout, and its widgets in order as JSON).
-`devices` and `device_schedule_bindings` each have an optional `page_id`. A
-schedule can have a page without a photo source of its own.
+Tables: `pages` (name, layout, and its items in order as JSON) and `page_setups`
+(frame, schedule, page, and its spots as JSON). `devices` and
+`device_schedule_bindings` each have an optional `page_id`.
 
 ## Registry
 
@@ -372,11 +396,11 @@ Each step can be released by itself.
 
 | Step | Content | Done when |
 |---|---|---|
-| 1 | One drawing function, the four `core/` widgets, classic pages, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation |
-| 2 | Pages and their editor, a page per schedule, the dashboard layout, Home Assistant widgets | An E1002 shows a dashboard in the morning and photos later |
+| 1 | One drawing function, the four `core/` widgets, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation |
+| 2 | Pages and their editor, a setup for each frame and schedule, cards, Home Assistant widgets | An E1002 shows a dashboard in the morning and photos later |
 | 3 | Separate browser user, local widgets, zip, the skill, widget token | Fresh agents build three different widgets from the skill alone |
 | 4 | Registry repo, its CI, the list in the dashboard, `web` data | A widget goes from pull request to a frame |
-| 5 | App: choose and edit pages, previews from the server | The Dart copy of the layouts is gone |
+| 5 | App: choose pages and set them up, previews from the server | The Dart copy of the layouts is gone |
 
 The widget format stays private until step 3. Our own Home Assistant widgets in
 step 2 will show what it lacks while it is still easy to change. After that,
@@ -397,6 +421,8 @@ needs a login, and most dashboards aren't made for e-paper.
   entity with tokens in its attributes.
 - **Old apps:** the requests of the released app versions, against a frame with
   and without a page.
+- **Existing frames:** the database is moved there and back, with frames of every
+  kind.
 - **Config sync:** `page_id` is stored with the schedule bindings and removed with
   them, so `specs/sync` has to be checked and updated if needed.
 

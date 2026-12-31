@@ -85,11 +85,11 @@ A Telegram bot is an optional way to add photos to the **Gallery** source — se
 
 ## Google Calendar
 
-Frames can show today's events of a Google Calendar next to the photo. Calendar accounts are separate from Google Photos accounts and share the same OAuth client.
+Pages can show today's events of a Google Calendar, over a photo, beside it or on a card. Calendar accounts are separate from Google Photos accounts and share the same OAuth client.
 
 1. Enter the **Client ID** and **Client secret** under **Settings** → **General** → **Google** (the same ones Google Photos uses).
 2. Open **Settings** → **Calendar**, click **Add Google account**, name it and click **Sign in with Google**. Repeat for every account whose calendar a frame should show.
-3. In the frame's settings tick **Calendar events**, pick the **Google account** and then the **calendar**. A frame without a chosen account uses the first connected one.
+3. In the frame's settings, under **Auto rotate**, choose **Page** as the source and a page with a calendar, such as **Full photo**. Then click **Calendar** in the list below it and pick the calendar.
 
 ## Immich
 
