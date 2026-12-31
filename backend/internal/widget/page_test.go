@@ -43,7 +43,18 @@ func TestPageCheck(t *testing.T) {
 	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check(), "card size")
 	date.Zone, date.Card = ZoneStart, CardWide
 	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check(), "only a card")
-	date.Card = ""
+	date.Card, date.Color = "", Red
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: []Item{date}}).Check(), "can have a color")
+	date.Zone = ZoneCards
+	assert.NoError(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check())
+	date.Color = "pink"
+	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{date}}).Check(), "can have a color")
+	date.Color = ""
+	photo := Item{Zone: ZonePhoto, Widget: Find(Photo)}
+	assert.NoError(t, (&Page{Layout: LayoutPanel, Items: []Item{photo}}).Check())
+	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: []Item{photo, photo}}).Check(), "one photo")
+	photo.Zone = ZoneCards
+	assert.ErrorContains(t, (&Page{Layout: LayoutDashboard, Items: []Item{photo, photo, photo, photo, photo}}).Check(), "4 photos")
 	assert.ErrorContains(t, (&Page{Layout: LayoutPanel, Items: make([]Item, MaxItems+1)}).Check(), "more than")
 }
 
@@ -159,7 +170,8 @@ func TestLayoutsHaveWidgets(t *testing.T) {
 					}
 				}
 			}
-			assert.Greater(t, fits, 2, "%s %s", layout.ID, zone)
+			assert.Equal(t, zone == ZonePhoto, fits == 1, "%s %s", layout.ID, zone)
+			assert.Positive(t, fits, "%s %s", layout.ID, zone)
 		}
 	}
 	assert.Len(t, Layouts(), len(layoutZones))
@@ -167,7 +179,7 @@ func TestLayoutsHaveWidgets(t *testing.T) {
 
 func TestColorsAreThoseOfThePanel(t *testing.T) {
 	variable := func(layout string, inks Inks, name string) string {
-		for _, one := range (&Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}).variables() {
+		for _, one := range (&Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}).variables(Item{Widget: Find(HAValue)}) {
 			if one[0] == name {
 				return one[1]
 			}
@@ -182,4 +194,62 @@ func TestColorsAreThoseOfThePanel(t *testing.T) {
 	assert.Equal(t, "0.78", variable(LayoutDashboard, InksSix, "photo-brightness"))
 	assert.Equal(t, "1", variable(LayoutPanel, InksSix, "photo-brightness"))
 	assert.Equal(t, "1", variable(LayoutDashboard, InksAny, "photo-brightness"))
+}
+
+func TestCardColors(t *testing.T) {
+	colors := func(inks Inks, item Item) []string {
+		item.Zone = ZoneCards
+		s := Scene{Page: Page{Layout: LayoutDashboard}, Inks: inks, Width: 800, Height: 480}
+		var out []string
+		for _, one := range s.variables(item) {
+			switch one[0] {
+			case "paper", "ink", "accent", "red":
+				out = append(out, one[1])
+			}
+		}
+		return out // red, paper, ink, accent
+	}
+	value := Item{Widget: Find(HAValue)}
+	assert.Equal(t, []string{"#f00", "#fff", "#000", "#00f"}, colors(InksSix, value))
+	assert.Equal(t, []string{"#fff", "#f00", "#fff", "#fff"}, colors(InksSix, Item{Widget: Find(Date)}), "its widget's own")
+	value.Color = Yellow
+	assert.Equal(t, []string{"#000", "#ff0", "#000", "#000"}, colors(InksSix, value))
+	assert.Equal(t, "#fff", colors(InksGray, value)[1], "no text on dots")
+	value.Color = Blue
+	assert.Equal(t, []string{"#fff", "#000", "#fff", "#fff"}, colors(InksFour, value), "it has none")
+	// Nothing on a card is in the color of its paper
+	for _, inks := range []Inks{InksSix, InksFour, InksGray, InksTwo, InksAny} {
+		for _, color := range Colors {
+			value.Color = color
+			got := colors(inks, value)
+			for _, on := range []int{0, 2, 3} {
+				assert.NotEqual(t, got[1], got[on], "%v %s", inks, color)
+			}
+		}
+	}
+}
+
+// A page with a panel fits a frame hung either way.
+func TestTurned(t *testing.T) {
+	page := Page{Layout: LayoutPanel}
+	for _, item := range [][2]string{{ZonePhoto, Photo}, {ZoneStart, Date}, {ZoneStart, Weather}, {ZoneBody, Calendar}} {
+		page.Items = append(page.Items, Item{Zone: item[0], Widget: Find(item[1])})
+	}
+	zones := func(p Page) (out []string) {
+		for _, item := range p.Items {
+			out = append(out, item.Zone)
+		}
+		return out
+	}
+	upright := page.Turned(480, 800)
+	assert.Equal(t, LayoutStrip, upright.Layout)
+	assert.Equal(t, []string{ZonePhoto, ZoneStart, ZoneEnd, ZoneBody}, zones(upright))
+	assert.NoError(t, upright.Check())
+	assert.Equal(t, []string{ZonePhoto, ZoneStart, ZoneStart, ZoneBody}, zones(page), "a copy")
+	assert.Equal(t, page, page.Turned(800, 480))
+	assert.Equal(t, page, upright.Turned(800, 480))
+	overlay := Page{Layout: LayoutOverlay}
+	assert.Equal(t, overlay, overlay.Turned(480, 800))
+	page.Items = append(page.Items, Item{Zone: ZoneBody, Widget: Find(HAChart)})
+	assert.Equal(t, page, page.Turned(480, 800), "a chart has no room below")
 }

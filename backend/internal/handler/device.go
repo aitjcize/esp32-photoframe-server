@@ -421,15 +421,13 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 		RotationOrder *string `json:"rotation_order"`
 		// The addresses url_proxy shows (nil: unchanged, likewise).
 		ImageURLs *[]string `json:"image_urls"`
-		// The page it shows: null or 0 for the standard one (absent: unchanged,
-		// likewise)
-		PageID service.PageChoice `json:"page_id"`
+		// The page the source page shows (nil: unchanged, likewise), and what
+		// this frame has on it.
+		PageID *uint                  `json:"page_id"`
+		Spots  *map[string]model.Spot `json:"page_spots"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
-	}
-	if err := service.CheckPageChoice(h.db, uint(id), req.PageID); err != nil {
-		return respondPageError(c, err)
 	}
 	if req.MaxCalendarEvents != nil {
 		if err := validateMaxCalendarEvents(*req.MaxCalendarEvents); err != nil {
@@ -454,6 +452,13 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	imageConn, err := service.ImageConnectionFor(h.db, req.Source, req.ImageConnectionID)
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, "image_connection_id: "+err.Error())
+	}
+
+	page, err := service.SetDevicePage(h.db, uint(id), req.Source, service.PageChoice{ID: req.PageID, Spots: req.Spots})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return respondError(c, http.StatusNotFound, "device not found")
+	} else if err != nil {
+		return respondPageError(c, err)
 	}
 
 	device, err := h.deviceService.UpdateDevice(uint(id), req.Name, req.Host, req.Orientation, req.EnableCollage, req.ShowDate, req.ShowPhotoDate, req.ShowWeather, req.WeatherLat, req.WeatherLon, req.AIProvider, req.AIModel, req.AIPrompt, req.Layout, req.DisplayMode, req.ShowCalendar, req.CalendarID, req.DateFormat)
@@ -482,18 +487,10 @@ func (h *DeviceHandler) UpdateDevice(c echo.Context) error {
 	if req.ImageURLs != nil {
 		fields["image_urls"] = imageURLs
 	}
-	if req.PageID.Set {
-		if req.PageID.ID != nil && *req.PageID.ID == 0 {
-			req.PageID.ID = nil
-		}
-		fields["page_id"] = req.PageID.ID
-	}
 	if err := h.db.Model(device).Updates(fields).Error; err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
-	if req.PageID.Set {
-		device.PageID = req.PageID.ID
-	}
+	device.PageID = page
 	if req.MaxCalendarEvents != nil {
 		device.MaxCalendarEvents = *req.MaxCalendarEvents
 	}
@@ -631,7 +628,7 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	// file on the server it named -- to any host registered as a device.
 	var req struct {
 		ImageID uint `json:"image_id"`
-		// Or a page of the frame that has no photo
+		// Or a page
 		PageID uint `json:"page_id"`
 	}
 	if err := c.Bind(&req); err != nil {
@@ -901,12 +898,11 @@ func (h *DeviceHandler) UpdateDeviceAlbums(c echo.Context) error {
 }
 
 // UpdateScheduleBinding points one schedule of the frame at its own photo
-// source, or back at the frame's settings with source "", and at its own page.
+// source, or back at the frame's settings with source "".
 // PUT /api/devices/:id/schedules/:sid  body: {source, image_connection_id,
-// rotation_order, ai_provider, ai_model, ai_prompt, image_urls, page_id}: null
-// is the frame's page, 0 the standard one; without page_id it stays. Without
-// ai_prompt or image_urls the schedule keeps its own, and an empty one is the
-// frame's.
+// rotation_order, ai_provider, ai_model, ai_prompt, image_urls, page_id,
+// page_spots}. Without ai_prompt, image_urls, page_id or page_spots the
+// schedule keeps its own, and an empty prompt or list is the frame's.
 func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -927,7 +923,8 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 
 		ImageURLs *[]string `json:"image_urls"`
 
-		PageID service.PageChoice `json:"page_id"`
+		PageID *uint                  `json:"page_id"`
+		Spots  *map[string]model.Spot `json:"page_spots"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -936,15 +933,8 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	if req.AIPrompt != nil {
 		ai = &service.ScheduleAI{Provider: req.AIProvider, Model: req.AIModel, Prompt: *req.AIPrompt}
 	}
-	var b *model.DeviceScheduleBinding
-	err = h.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		b, err = service.SetScheduleBinding(tx, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, ai, req.ImageURLs)
-		if err == nil && req.PageID.Set {
-			b, err = service.SetSchedulePage(tx, device.ID, c.Param("sid"), req.PageID.ID)
-		}
-		return err
-	})
+	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, ai, req.ImageURLs,
+		service.PageChoice{ID: req.PageID, Spots: req.Spots})
 	if err != nil {
 		return respondPageError(c, err)
 	}

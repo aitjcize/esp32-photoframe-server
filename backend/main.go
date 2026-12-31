@@ -159,6 +159,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	sourceRegistry.Register(service.NewAIGenerationSource(aiGenerationService))
 	sourceRegistry.Register(service.NewFractalSource(generativeService))
 	sourceRegistry.Register(service.NewDLASource(generativeService))
+	pages.UsePhotos(database, sourceRegistry)
 
 	// Ensure dataDir exists
 	if err := os.MkdirAll(dataDir, 0755); err != nil {

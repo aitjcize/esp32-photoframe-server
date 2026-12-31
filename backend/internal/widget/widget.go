@@ -88,6 +88,7 @@ const (
 	PhotoDate = "core/photo-date"
 	Weather   = "core/weather"
 	Calendar  = "core/calendar"
+	Photo     = "core/photo"
 	// These show Home Assistant
 	HAValue    = "core/ha-value"
 	HAValues   = "core/ha-values"
@@ -99,7 +100,7 @@ const (
 
 // coreIDs are in the order they are offered.
 var coreIDs = []string{
-	Date, PhotoDate, Weather, Calendar, HAValue, HAValues, HAChart, HACalendar, HATodo, HACamera,
+	Photo, Date, PhotoDate, Weather, Calendar, HAValue, HAValues, HAChart, HACalendar, HATodo, HACamera,
 }
 
 var core = sync.OnceValue(func() map[string]*Widget {

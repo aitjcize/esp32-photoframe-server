@@ -7,6 +7,58 @@ body {
   font-family: 'Noto Sans', 'Arial', sans-serif;
   color: var(--ink);
 }
+/* A card: what it is on top, the rest below */
+.card .whole {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: var(--secondary-size);
+}
+.head h2 {
+  flex: 1;
+  min-width: 0;
+}
+/* An icon in a dot of the card's color */
+.dot {
+  flex: none;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: var(--paper);
+}
+.dot .icon {
+  font-size: 1.2em;
+}
+/* The one thing a card is about */
+.big {
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.big small {
+  font-size: 0.45em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+/* A list in a card, larger where there is room for its --lines */
+.card .lines-of {
+  font-size: clamp(
+    var(--body-size),
+    min(6.4cqw, calc(56cqh / var(--lines, 6))),
+    calc(var(--body-size) * 1.5)
+  );
+}
 /* The name of what a widget shows */
 h2 {
   font-size: var(--secondary-size);

@@ -129,6 +129,9 @@ func DeleteGalleryAlbum(db *gorm.DB, id uint, withPhotos bool) ([]model.Image, e
 		if e := tx.Where("album_id = ?", a.ID).Delete(&model.DeviceScheduleAlbumMapping{}).Error; e != nil {
 			return e
 		}
+		if e := forgetOnPages(tx, nil, []uint{a.ID}); e != nil {
+			return e
+		}
 		return tx.Delete(&model.Album{}, a.ID).Error
 	})
 	if err != nil {

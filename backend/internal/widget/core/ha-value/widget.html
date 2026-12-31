@@ -16,29 +16,15 @@
     white-space: nowrap;
   }
   .card .whole {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
+    justify-content: space-between;
   }
-  .big {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25em;
+  .card .big {
     font-size: min(
-      calc(var(--value-size) * 1.8),
-      45cqh,
-      calc(150cqw / var(--letters))
+      calc(var(--value-size) * 2.4),
+      56cqh,
+      calc(165cqw / var(--letters))
     );
-    font-weight: 600;
-    line-height: 1.1;
-    white-space: nowrap;
-  }
-  .big small {
-    font-size: 0.55em;
-    font-weight: 600;
+    margin-left: -0.03em;
   }
 </style>
 <script>
@@ -55,16 +41,15 @@
   const text = now.error ? '–' : now.text;
   const unit = now.error ? '' : now.unit;
   if (widget.size.name === 'card') {
-    const big = make('div', 'big');
-    if (now.icon) big.append(make('span', 'icon', now.icon));
-    const value = make('span', '', text);
+    const big = make('div', 'big', text);
     // A degree sign belongs to the number
-    if (unit) value.append(make('small', '', /^[°%]/.test(unit) ? unit : ` ${unit}`));
-    big.append(value);
-    const letters = text.length + unit.length * 0.6 + (now.icon ? 2 : 0);
+    if (unit) big.append(make('small', '', /^[°%]/.test(unit) ? unit : ` ${unit}`));
+    const letters = text.length + unit.length * 0.5;
+    const head = make('div', 'head', make('h2', '', name || '\u00a0'));
+    if (now.icon) head.prepend(make('span', 'dot', make('span', 'icon', now.icon)));
     big.style.setProperty('--letters', Math.max(letters, 3));
     document.currentScript.after(
-      make('div', 'whole', make('h2', '', name || '\u00a0'), big)
+      make('div', 'whole', head, big)
     );
   } else if (!now.error) {
     const line = make('div', 'line');

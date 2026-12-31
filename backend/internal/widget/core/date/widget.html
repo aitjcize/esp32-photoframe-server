@@ -1,18 +1,58 @@
 <style>
   #date {
     font-size: var(--heading-size);
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
   .card #date {
     height: 100%;
     display: flex;
     align-items: center;
-    justify-content: center;
-    text-align: center;
     font-size: min(var(--value-size), 40cqh, 13cqw);
   }
+  /* A leaf of a calendar */
+  .leaf {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .leaf .line {
+    font-size: min(var(--body-size), 16cqh, 17cqw);
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+  }
+  .leaf .big {
+    font-size: min(58cqh, 62cqw);
+    line-height: 0.95;
+    margin-left: -0.04em;
+  }
 </style>
-<div id="date"></div>
 <script>
-  document.getElementById('date').textContent = widget.data.today.text;
+  const { text, iso } = widget.data.today;
+  const make = (name, text) => {
+    const element = document.createElement('div');
+    element.className = name;
+    element.textContent = text;
+    return element;
+  };
+  let shown;
+  if (widget.size.name === 'card' && !widget.settings.format && iso) {
+    // The day as it is there: iso has the frame's time zone
+    const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
+    const at = new Date(Date.UTC(year, month - 1, day));
+    const part = (options) =>
+      at.toLocaleDateString('en-GB', { timeZone: 'UTC', ...options });
+    shown = make('leaf', '');
+    shown.append(
+      make('line', part({ weekday: 'long' })),
+      make('big', String(day)),
+      make('line', part({ month: 'long' }))
+    );
+  } else {
+    shown = make('', text ?? '');
+    shown.id = 'date';
+  }
+  document.currentScript.after(shown);
 </script>

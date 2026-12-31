@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
-	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"gorm.io/gorm"
@@ -70,7 +69,14 @@ func (s *DeviceService) ListDevices() ([]model.Device, error) {
 	if err != nil {
 		return nil, err
 	}
+	setups, err := PageSetupsFor(s.db, ids)
+	if err != nil {
+		return nil, err
+	}
 	for i := range devices {
+		if devices[i].PageSetups = setups[devices[i].ID]; devices[i].PageSetups == nil {
+			devices[i].PageSetups = []model.PageSetup{}
+		}
 		devices[i].PictureAt = s.pictures.SentAt(devices[i].ID)
 		devices[i].PhotoAt = s.pictures.PhotoAt(devices[i].ID)
 		devices[i].ScheduleBindings = bindings[devices[i].ID]
@@ -598,21 +604,17 @@ func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePa
 	return s.push(ctx, &device, imagePath, taken, nil, nil)
 }
 
-// PushPage shows a page without a photo on its frame.
+// PushPage shows a page on a frame, whatever the frame's source is.
 func (s *DeviceService) PushPage(ctx context.Context, deviceID, pageID uint) error {
 	var device model.Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		return ErrDeviceNotFound
 	}
-	stored, err := FindPage(s.db, deviceID, pageID)
+	page, err := pageToPush(s.db, deviceID, pageID)
 	if err != nil {
 		return err
 	}
-	if widget.HasPhoto(stored.Layout) {
-		return fmt.Errorf("%w: it needs a photo", ErrInvalidPage)
-	}
-	page := WidgetPage(stored)
-	return s.push(ctx, &device, "", PhotoTaken{}, nil, &page)
+	return s.push(ctx, &device, "", PhotoTaken{}, nil, page)
 }
 
 // PushToHost processes an image file and pushes it to a target host
@@ -622,8 +624,8 @@ func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, im
 	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, nil)
 }
 
-// push shows a photo on a frame, or a page without one.
-func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, alone *widget.Page) error {
+// push shows a photo on a frame, or a page.
+func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, page *model.Page) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
@@ -689,12 +691,16 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// 2. Open and decode the photo
 	var srcImg image.Image
 	var smallPhoto []byte
-	if alone == nil {
+	if page == nil {
 		var err error
 		if srcImg, err = decodeFile(imagePath); err != nil {
 			return err
 		}
 		smallPhoto = SmallPhoto(srcImg)
+		// In the place of the photo there, when it shows its photos on a page
+		if page, err = pageAround(s.db, *device); err != nil {
+			return err
+		}
 	}
 
 	// 4. Apply device orientation to logical dimensions (for overlay rendering)
@@ -732,20 +738,35 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 
 	colors := ColorModelFor(device)
 
-	// 5. Draw the frame's page around the photo
-	page := PageOf(s.db, device)
-	if alone != nil {
-		page = *alone
-	} else if !widget.HasPhoto(page.Layout) {
-		page = ClassicPage(device) // To show the photo
+	// Parse the device's stored color palette (JSON string column); nil if
+	// absent or empty ("{}"). For grayscale panels this supplies a calibrated
+	// gray ramp via Palette.Grays.
+	var palette *photoframe.Palette
+	if raw := strings.TrimSpace(device.DeviceColorPalette); raw != "" && raw != "{}" {
+		var p photoframe.Palette
+		if err := json.Unmarshal([]byte(raw), &p); err == nil {
+			palette = &p
+		} else {
+			log.Printf("Failed to parse stored palette for %s: %v", device.Name, err)
+		}
 	}
+
+	// 5. Draw the page, or the frame's own around the photo
 	var finalImg image.Image
-	if len(page.Items) > 0 || alone != nil {
-		var err error
-		finalImg, err = s.pages.Paint(ctx, page, PagePicture{
-			Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors,
-		})
+	record := func() {}
+	pic := PagePicture{Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors}
+	if page != nil {
+		pic.Tone = func(photo image.Image) (image.Image, error) {
+			return s.processor.TonePhoto(photo, pushSettings, palette, colors)
+		}
+		painted, err := s.pages.PaintPage(ctx, page, *device, pic)
 		if err != nil {
+			return fmt.Errorf("render failed: %w", err)
+		}
+		finalImg, record = painted.Image, painted.Record
+	} else if own := ClassicPage(device); len(own.Items) > 0 {
+		var err error
+		if finalImg, err = s.pages.Paint(ctx, own, pic); err != nil {
 			return fmt.Errorf("render failed: %w", err)
 		}
 	} else {
@@ -767,19 +788,6 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// color model. Without this a grayscale panel would fall back to
 	// Spectra-6 color quantization. Mirrors what the /image handler does.
 
-	// Parse the device's stored color palette (JSON string column); nil if
-	// absent or empty ("{}"). For grayscale panels this supplies a calibrated
-	// gray ramp via Palette.Grays.
-	var palette *photoframe.Palette
-	if raw := strings.TrimSpace(device.DeviceColorPalette); raw != "" && raw != "{}" {
-		var p photoframe.Palette
-		if err := json.Unmarshal([]byte(raw), &p); err == nil {
-			palette = &p
-		} else {
-			log.Printf("Failed to parse stored palette for %s: %v", device.Name, err)
-		}
-	}
-
 	// (The stored processing settings were parsed above, before the render,
 	// so the overlay layout and the converter agree on the scale mode.)
 	settings := pushSettings
@@ -787,7 +795,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// Merge the mapped CLI options (palette, tone-mapping, PNG for a panel
 	// that dithers on-device, etc.) without clobbering dimension/orientation.
 	mapped := s.processor.MapProcessingSettings(settings, palette, colors)
-	if alone != nil {
+	if page != nil {
 		mapped = s.processor.MapFlatSettings(palette, colors)
 	}
 	for k, v := range mapped {
@@ -826,6 +834,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 		return fmt.Errorf("failed to push to device: %w", err)
 	}
 	s.pictures.Keep(device.ID, thumbData, large, smallPhoto)
+	record()
 
 	return nil
 }

@@ -21,7 +21,8 @@ import (
 // weather and events. See widget.Painter.PreviewHTML for where the photo
 // goes.
 // POST /api/layout-preview  body: the frame's size, orientation and layout
-// settings, named as in /api/devices -> {html, width, height}
+// settings, named as in /api/devices -> {html, width, height}, for a page also
+// boxes: [{item, x, y, width, height}]
 func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	var req struct {
 		Width             int    `json:"width"`
@@ -65,14 +66,14 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	page := service.ClassicPage(device)
 	if req.Page != nil {
-		checked, err := service.CheckedPage(req.Page.Layout, req.Page.Items, true)
+		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.Items)
 		if err != nil {
 			return respondPageError(c, err)
 		}
 		page = service.WidgetPage(checked)
 	}
 	bars := ""
-	if len(page.Items) == 0 && widget.HasPhoto(page.Layout) {
+	if req.Page == nil && len(page.Items) == 0 && widget.HasPhoto(page.Layout) {
 		// Nothing to show: the converter makes the picture from the photo alone
 		page.Layout = widget.LayoutOverlay
 		bars = "white"
@@ -91,9 +92,12 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		DisplayMode: req.DisplayMode, Width: w, Height: hgt,
 		Colors: service.ColorModelFor(&model.Device{DisplayType: req.DisplayType}),
 	}
+	answer := map[string]any{"width": w, "height": hgt}
 	var html string
 	if req.Page != nil {
-		html, err = h.pages.PreviewPage(c.Request().Context(), page, pic, bars)
+		var boxes []widget.Box
+		html, boxes, err = h.pages.PreviewPage(c.Request().Context(), page, pic, bars)
+		answer["boxes"] = boxes
 	} else {
 		html, err = h.pages.Preview(c.Request().Context(), page, pic, bars,
 			weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
@@ -101,7 +105,8 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
-	return c.JSON(http.StatusOK, map[string]any{"html": html, "width": w, "height": hgt})
+	answer["html"] = html
+	return c.JSON(http.StatusOK, answer)
 }
 
 func bindPhoto(data []byte) (image.Image, error) {

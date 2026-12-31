@@ -30,13 +30,8 @@ func ApplyScheduleBinding(db *gorm.DB, device *model.Device, scheduleID string) 
 		Take(&b).Error; err != nil {
 		return false
 	}
-	if b.PageID != nil {
-		device.PageID = b.PageID
-	}
-	if b.Source == "" {
-		return true // The frame's photos, on its own page
-	}
 	device.Source = b.Source
+	device.PageID = b.PageID
 	device.ImageConnectionID = b.ImageConnectionID
 	device.RotationOrder = b.RotationOrder
 	device.ScheduleID = scheduleID
@@ -90,14 +85,14 @@ func (ai ScheduleAI) checked() (ScheduleAI, error) {
 }
 
 // SetScheduleBinding stores the binding of one schedule, or clears it when
-// source is "" (the schedule then uses the frame's settings again). A nil ai
-// or urls keeps what the schedule has. Its page stays (see SetSchedulePage).
-func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI, urls *[]string) (*model.DeviceScheduleBinding, error) {
+// source is "" (the schedule then uses the frame's settings again). A nil ai,
+// urls or page keeps what the schedule has.
+func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI, urls *[]string, page PageChoice) (*model.DeviceScheduleBinding, error) {
 	if !model.ValidScheduleID(scheduleID) {
 		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
 	}
 	if source == "" {
-		return clearScheduleSource(db, deviceID, scheduleID)
+		return nil, clearScheduleBindings(db, deviceID, []string{scheduleID})
 	}
 	if !model.KnownImageSource(source) {
 		return nil, fmt.Errorf("%w: unknown source %q", ErrInvalidBinding, source)
@@ -134,7 +129,7 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 	err = db.Transaction(func(tx *gorm.DB) error {
 		var existing int64
 		if err := tx.Model(&model.DeviceScheduleBinding{}).
-			Where("device_id = ? AND schedule_id = ? AND source <> ''", deviceID, scheduleID).Count(&existing).Error; err != nil {
+			Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Count(&existing).Error; err != nil {
 			return err
 		}
 		// An upsert, so an update keeps the schedule's album selections
@@ -148,6 +143,14 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		if err := tx.Where("device_id = ? AND schedule_id = ?", deviceID, scheduleID).Take(&b).Error; err != nil {
 			return err
 		}
+		id, err := setPage(tx, deviceID, scheduleID, b.Source, b.PageID, page)
+		if err != nil {
+			return err
+		}
+		if err := tx.Model(&b).Update("page_id", id).Error; err != nil {
+			return err
+		}
+		b.PageID = id
 		if existing > 0 {
 			return nil
 		}
@@ -157,26 +160,6 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 		return nil, err
 	}
 	return &b, nil
-}
-
-// clearScheduleSource drops the source of a schedule, and its binding with it
-// unless the schedule has a page of its own.
-func clearScheduleSource(db *gorm.DB, deviceID uint, scheduleID string) (*model.DeviceScheduleBinding, error) {
-	var kept *model.DeviceScheduleBinding
-	err := db.Transaction(func(tx *gorm.DB) error {
-		var b model.DeviceScheduleBinding
-		err := tx.Where("device_id = ? AND schedule_id = ? AND page_id IS NOT NULL", deviceID, scheduleID).Take(&b).Error
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		if err := clearScheduleBindings(tx, deviceID, []string{scheduleID}); err != nil || b.PageID == nil {
-			return err
-		}
-		kept = &model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, PageID: b.PageID,
-			RotationOrder: model.RotationRandom, URL: b.URL}
-		return tx.Create(kept).Error
-	})
-	return kept, err
 }
 
 // seedFromFrameAlbums gives a new binding on the frame's own source the
@@ -225,6 +208,9 @@ func clearScheduleBindings(db *gorm.DB, deviceID uint, scheduleIDs []string) err
 			return err
 		}
 		if err := tx.Where(where, deviceID, scheduleIDs).Delete(&model.DeviceRoundImage{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where(where, deviceID, scheduleIDs).Delete(&model.PageSetup{}).Error; err != nil {
 			return err
 		}
 		return tx.Where(where, deviceID, scheduleIDs).Delete(&model.DeviceScheduleBinding{}).Error

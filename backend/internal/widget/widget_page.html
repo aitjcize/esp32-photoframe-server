@@ -9,9 +9,10 @@
   src: url(data:font/ttf;base64,{{.}}) format('truetype');
 }{{end}}
 {{.CSS}}
-:root { --ink: {{.Ink}}; {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}
+:root { {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}
 #widget-root { position: absolute; left: 0; top: 0; display: flow-root; }
 #widget-root.card { container-type: size; }
+#widget-root.edge { border-radius: var(--radius); overflow: hidden; }
 </style>
 <script>
   window.widgetProblems = [];
@@ -22,5 +23,5 @@
   window.widget = {{.Given}};
 </script>
 </head>
-<body><div id="widget-root"{{if .Card}} class="card"{{end}}>{{.HTML}}</div></body>
+<body><div id="widget-root"{{if .Card}} class="card{{if .Edge}} edge{{end}}"{{end}}>{{.HTML}}</div></body>
 </html>

@@ -1,9 +1,11 @@
 package db
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -109,4 +111,88 @@ func TestPagesMigrationBackAndForth(t *testing.T) {
 	var pages int
 	require.NoError(t, db.Raw(`SELECT count(*) FROM frame_pages`).Scan(&pages).Error)
 	assert.Zero(t, pages, "removed with their frame")
+}
+
+// Pages of one frame become pages for all, which frames have as their source.
+func TestSharedPagesMigrationBackAndForth(t *testing.T) {
+	db, m := migratedTo(t, 57)
+	for _, sql := range []string{
+		`INSERT INTO connections(id,source,name) VALUES(5,'immich','Home'),(6,'immich','Work')`,
+		`INSERT INTO albums(id,source,external_id,name,connection_id) VALUES(1,'immich','a','Trips',5),(2,'immich','b','Other',6)`,
+		// 1 with everything on, 2 with a date on a schedule only, 3 with nothing,
+		// 4 without a source
+		`INSERT INTO devices(id,name,host,source,image_connection_id,rotation_order,layout,show_date,show_photo_date,show_weather,show_calendar,
+			weather_lat,weather_lon,calendar_id,max_calendar_events,date_format) VALUES
+			(1,'A','a.local','immich',5,'oldest_first','side_panel',1,1,1,1,25.5,121.5,'primary',3,'2006-01-02'),
+			(2,'B','b.local','',NULL,'random','photo_overlay',1,0,1,0,0,0,'',0,''),
+			(3,'C','c.local','gallery',NULL,'random','photo_info',0,0,0,0,1,1,'x',0,''),
+			(4,'D','d.local','',NULL,'random','photo_overlay',1,0,0,0,0,0,'',0,'')`,
+		`UPDATE devices SET ai_provider = 'openai', ai_prompt = 'a cat', image_urls = '["http://x/y.jpg"]' WHERE id = 2`,
+		`INSERT INTO device_album_mappings(device_id,album_id) VALUES(1,1),(1,2)`,
+		`INSERT INTO device_schedule_bindings(device_id,schedule_id,source,page_id) VALUES
+			(2,'aaaaaaaa','ai_generation',0),(2,'bbbbbbbb','url_proxy',NULL),(2,'cccccccc','',2),(3,'dddddddd','fractal',NULL)`,
+		`INSERT INTO frame_pages(id,device_id,name,layout,items) VALUES(1,1,'Day','dashboard','[]')`,
+	} {
+		require.NoError(t, db.Exec(sql).Error, sql)
+	}
+	read := func(sql string) string {
+		var rows []string
+		require.NoError(t, db.Raw(sql).Scan(&rows).Error)
+		return strings.Join(rows, " ")
+	}
+	const devices = `SELECT name || '=' || source || ':' || ifnull(page_id,'-') || ':' || ifnull(image_connection_id,'-') || ':' ||
+		show_date || show_photo_date || show_weather || show_calendar FROM devices ORDER BY id`
+	const bindings = `SELECT schedule_id || '=' || source || ':' || ifnull(page_id,'-') FROM device_schedule_bindings ORDER BY schedule_id`
+	setup := func(device int, schedule string) string {
+		return read(fmt.Sprintf(`SELECT spots FROM page_setups WHERE device_id = %d AND schedule_id = '%s'`, device, schedule))
+	}
+	require.NoError(t, m.Migrate(58))
+	assert.Equal(t, "Full photo Photo with info panel", read(`SELECT name FROM pages ORDER BY id`))
+	assert.Equal(t, "A=page:2:-:0000 B=:-:-:0000 C=gallery:-:-:0000 D=:-:-:1000", read(devices))
+	assert.Equal(t, "aaaaaaaa=page:1 bbbbbbbb=page:1 dddddddd=fractal:-", read(bindings))
+	assert.JSONEq(t, `{
+		"photo": {"settings": {"photos": {"source": "immich", "connection_id": 5, "album_ids": [1], "rotation_order": "oldest_first",
+			"ai_provider": "", "ai_model": "", "ai_prompt": "", "image_urls": []}}},
+		"date": {"settings": {"format": "2006-01-02"}},
+		"photo-date": {"settings": {"format": "2006-01-02"}},
+		"weather": {"settings": {"place": {"lat": 25.5, "lon": 121.5}}},
+		"calendar": {"settings": {"calendar": {"id": "primary", "connection_id": null}, "max": 3}}}`, setup(1, ""))
+	assert.JSONEq(t, `{
+		"photo": {"settings": {"photos": {"source": "ai_generation", "connection_id": null, "album_ids": [], "rotation_order": "random",
+			"ai_provider": "openai", "ai_model": "", "ai_prompt": "a cat", "image_urls": []}}},
+		"date": {"settings": {"format": ""}},
+		"photo-date": {"widget": "none"}, "weather": {"widget": "none"}, "calendar": {"widget": "none"}}`, setup(2, "aaaaaaaa"))
+	assert.Contains(t, setup(2, "bbbbbbbb"), `"image_urls":["http://x/y.jpg"]`)
+
+	// An older server has them as they were
+	require.NoError(t, m.Migrate(57))
+	assert.Equal(t, "A=immich:-:5:1111 B=:-:-:1000 C=gallery:-:-:0000 D=:-:-:1000", read(devices))
+	assert.Equal(t, "aaaaaaaa=ai_generation:- bbbbbbbb=url_proxy:- dddddddd=fractal:-", read(bindings))
+	require.NoError(t, m.Migrate(58))
+	assert.Equal(t, "A=page:2:-:0000 B=:-:-:0000 C=gallery:-:-:0000 D=:-:-:1000", read(devices))
+	assert.False(t, db.Migrator().HasTable("frame_pages"))
+
+	// As frames set up since: a setup has only what differs from the page, and
+	// may have another widget somewhere
+	for _, sql := range []string{
+		`UPDATE pages SET items = replace(items, '"widget":"core/date","settings":{}', '"widget":"core/date","settings":{"format":"2006"}')`,
+		`UPDATE page_setups SET page_id = 2, spots = '{"photo":{"settings":{"photos":{"source":"immich","connection_id":6,"album_ids":[2],"rotation_order":"newest_first"}}},
+			"photo-date":{"widget":"core/ha-value","settings":{"entity":"x"}},"weather":{"settings":{"place":{"lat":7,"lon":8}}}}' WHERE device_id = 1`,
+		`UPDATE devices SET source = 'page', page_id = 1 WHERE id = 4`,
+		`INSERT INTO page_setups(device_id,page_id,spots) VALUES(4,1,
+			'{"photo":{"settings":{"photos":{"source":"ai_generation","ai_provider":"google","ai_prompt":"a fox"}}},"weather":{"widget":"none"},"calendar":{"widget":"none"}}')`,
+	} {
+		require.NoError(t, db.Exec(sql).Error, sql)
+	}
+	require.NoError(t, m.Migrate(57))
+	assert.Equal(t, "A=immich:-:6:1011 B=:-:-:1000 C=gallery:-:-:0000 D=ai_generation:-:-:1100", read(devices))
+	assert.Equal(t, "side_panel/2006/7.0/8.0/newest_first photo_overlay/2006/0.0/0.0/random",
+		read(`SELECT layout || '/' || date_format || '/' || weather_lat || '/' || weather_lon || '/' || rotation_order FROM devices WHERE id IN (1, 4) ORDER BY id`))
+	assert.Equal(t, "1:1 1:2", read(`SELECT device_id || ':' || album_id FROM device_album_mappings ORDER BY album_id`))
+	assert.Equal(t, "google a fox", read(`SELECT ai_provider || ' ' || ai_prompt FROM devices WHERE id = 4`))
+	require.NoError(t, m.Migrate(58))
+	// With the frame or the page goes what was on it
+	require.NoError(t, db.Exec(`DELETE FROM devices WHERE id = 1`).Error)
+	require.NoError(t, db.Exec(`DELETE FROM pages WHERE id = 1`).Error)
+	assert.Equal(t, "0", read(`SELECT count(*) FROM page_setups`))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"sync"
 	"time"
 )
@@ -57,6 +58,12 @@ var failed = map[string]string{"error": "not available"}
 // data fetches what an item's widget needs. What isn't there when ctx ends has
 // an error in its place.
 func (s *Scene) data(ctx context.Context, item Item) map[string]any {
+	if item.Data != nil {
+		return item.Data
+	}
+	if item.Zone == ZonePhoto {
+		return nil // The scene has it
+	}
 	if item.Sample || item.NoData {
 		out := map[string]any{}
 		for name := range item.Widget.Data {
@@ -116,7 +123,12 @@ func (i *Item) values() map[string]any {
 	out := map[string]any{}
 	set := i.Settings
 	if i.Sample {
-		set = i.Widget.Sample.Settings
+		// With the look it has already
+		set = maps.Clone(i.Widget.Sample.Settings)
+		if set == nil {
+			set = map[string]any{}
+		}
+		maps.Copy(set, i.Settings)
 	}
 	for _, setting := range i.Widget.Settings {
 		if v, ok := set[setting.Key]; ok {

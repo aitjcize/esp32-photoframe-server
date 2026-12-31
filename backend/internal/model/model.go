@@ -29,6 +29,8 @@ const (
 	// Search-topic sources: each user topic becomes a synced album.
 	SourceUnsplash = "unsplash"
 	SourcePexels   = "pexels"
+	// A page of widgets in place of a photo (Page)
+	SourcePage = "page"
 )
 
 type Image struct {
@@ -136,8 +138,14 @@ type Device struct {
 	MaxCalendarEvents int `json:"max_calendar_events" gorm:"default:0"`
 	// How the frame steps through its photo pool: one of the Rotation* orders.
 	RotationOrder string `json:"rotation_order" gorm:"default:'random'"`
-	// The page it shows, nil for the one made from the settings above
+	// The page it shows with the source page; remembered on another source
 	PageID *uint `json:"page_id"`
+	// The albums a photo on a page is picked from, in place of the frame's
+	// own selection; set per request
+	PageAlbums *[]uint `json:"-" gorm:"-"`
+	// What it has on the pages it showed so far, for its schedules too; filled
+	// by ListDevices
+	PageSetups []PageSetup `json:"page_setups" gorm:"-"`
 	// Schedules of the frame that draw from their own source; filled by
 	// ListDevices, not stored here.
 	ScheduleBindings []DeviceScheduleBinding `json:"schedule_bindings" gorm:"-"`
@@ -401,15 +409,13 @@ type DeviceScheduleBinding struct {
 	AIPrompt   string `gorm:"column:ai_prompt;default:''" json:"ai_prompt"`
 	// Its own addresses for url_proxy; without any, the frame's
 	ImageURLs URLList `gorm:"column:image_urls;not null;default:'[]'" json:"image_urls"`
-	// Its own page: nil for the frame's, 0 for the standard one. With only a
-	// page, Source is "" and the frame's own source is used
+	// The page it shows with the source page; remembered on another source
 	PageID *uint `json:"page_id"`
 }
 
-// FramePage is a layout with widgets that a frame can show.
-type FramePage struct {
+// Page is a layout with widgets that any frame can show.
+type Page struct {
 	ID        uint       `gorm:"primaryKey" json:"id"`
-	DeviceID  uint       `json:"device_id"`
 	Name      string     `json:"name"`
 	Layout    string     `json:"layout"`
 	Items     []PageItem `gorm:"serializer:json" json:"items"`
@@ -419,10 +425,32 @@ type FramePage struct {
 
 // PageItem is a widget in a zone of the page's layout.
 type PageItem struct {
+	// The spot it is in, for the setups of the page to refer to
+	ID       string         `json:"id,omitempty"`
 	Zone     string         `json:"zone"`
 	Widget   string         `json:"widget"`
-	Size     string         `json:"size,omitempty"` // Of a card: wide, tall or large
+	Size     string         `json:"size,omitempty"`  // Of a card: wide, tall or large
+	Color    string         `json:"color,omitempty"` // Of a card, "" for the widget's own
 	Settings map[string]any `json:"settings"`
+}
+
+// NoWidget in a spot leaves it empty.
+const NoWidget = "none"
+
+// Spot is what a frame has in a spot of a page: settings in place of the
+// page's, perhaps for another widget.
+type Spot struct {
+	Widget   string         `json:"widget,omitempty"` // "" for the page's
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// PageSetup is what a frame, or one of its schedules, has on a page. It is
+// kept while another page or source is shown.
+type PageSetup struct {
+	DeviceID   uint            `gorm:"primaryKey" json:"device_id"`
+	ScheduleID string          `gorm:"primaryKey" json:"schedule_id"`
+	PageID     uint            `gorm:"primaryKey" json:"page_id"`
+	Spots      map[string]Spot `gorm:"serializer:json" json:"spots"` // by PageItem.ID
 }
 
 // DeviceScheduleAlbumMapping is a bound schedule's album selection, kept per
@@ -448,7 +476,8 @@ func ValidScheduleID(id string) bool {
 
 // ImageSources are the sources a frame or a schedule can draw from.
 var ImageSources = []string{SourceGallery, SourceImmich, SourceNextcloudMemories, SourceSynologyPhotos,
-	SourceGooglePhotos, SourceUnsplash, SourcePexels, SourceURLProxy, SourceAIGeneration, SourceFractal, SourceDLA}
+	SourceGooglePhotos, SourceUnsplash, SourcePexels, SourceURLProxy, SourceAIGeneration, SourceFractal, SourceDLA,
+	SourcePage}
 
 // KnownImageSource reports whether s is one of ImageSources.
 func KnownImageSource(s string) bool {

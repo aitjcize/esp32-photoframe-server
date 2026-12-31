@@ -27,16 +27,46 @@
   .details {
     font-size: var(--secondary-size);
   }
-  .card .block {
-    height: 100%;
-    justify-content: center;
+  .card .whole {
+    justify-content: space-between;
   }
-  .card .icon {
-    font-size: min(calc(var(--icon-size) * 1.4), 60cqh, 30cqw);
+  .card .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    font-size: min(var(--body-size), 15cqh);
+    font-weight: 600;
+    line-height: 1.2;
   }
-  .card .temperature {
-    font-size: min(var(--value-size), 40cqh, 18cqw);
-    line-height: 1.1;
+  .card .top span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .card .top .icon {
+    font-size: min(calc(var(--icon-size) * 1.5), 48cqh, 38cqw);
+  }
+  .card .big {
+    font-size: min(calc(var(--value-size) * 2.2), 46cqh, 34cqw);
+    line-height: 0.92;
+    margin-left: -0.03em;
+  }
+  .card .bottom {
+    flex: none;
+    overflow: hidden; /* The digits' font reaches past their line */
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap; /* Below the temperature where it is narrow */
+    gap: 0 0.4em;
+  }
+  .humidity {
+    font-size: min(var(--body-size), 15cqh);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .humidity .icon {
+    vertical-align: -0.14em;
   }
 </style>
 <script>
@@ -51,8 +81,26 @@
     const { name, portrait } = widget.size;
     const icon = make('span', 'icon', now.icon);
     const temperature = `${now.temperature.toFixed(1)}°C`;
-    document.currentScript.after(
-      name === 'overlay'
+    const place = document.currentScript;
+    place.after(
+      name === 'card'
+        ? make(
+            'div',
+            'whole',
+            make('div', 'top', make('span', '', now.description), icon),
+            make(
+              'div',
+              'bottom',
+              make('div', 'big', `${Math.round(now.temperature)}°`),
+              make(
+                'div',
+                'humidity',
+                make('span', 'icon', 'humidity_percentage'),
+                ` ${now.humidity}%`
+              )
+            )
+          )
+        : name === 'overlay'
         ? make(
             'div',
             'corner',
@@ -77,5 +125,9 @@
             )
           )
     );
+    // Where it is low the humidity goes, never the temperature
+    for (const part of place.parentElement.querySelectorAll('.bottom > *')) {
+      part.dataset.drop = '';
+    }
   }
 </script>

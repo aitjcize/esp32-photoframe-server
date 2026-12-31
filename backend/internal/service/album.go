@@ -30,6 +30,9 @@ func DeviceAlbumIDs(db *gorm.DB, deviceID uint, source string) []uint {
 // the bound schedule's selection (device.ScheduleID) or the frame's own, of
 // connection conn only when it is set.
 func SelectedAlbumIDs(db *gorm.DB, device *model.Device, source string, conn *uint) []uint {
+	if device.PageAlbums != nil {
+		return *device.PageAlbums
+	}
 	table := "device_album_mappings"
 	q := db.Model(&model.DeviceAlbumMapping{}).Where("device_album_mappings.device_id = ?", device.ID)
 	if device.ScheduleID != "" {

@@ -95,10 +95,10 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	// Pages of widgets
 	protectedApi.GET("/widgets", r.Pages.ListWidgets)
 	protectedApi.GET("/home-assistant/entities", r.Pages.ListEntities)
-	protectedApi.GET("/devices/:id/pages", r.Pages.List)
-	protectedApi.POST("/devices/:id/pages", r.Pages.Save)
-	protectedApi.PUT("/devices/:id/pages/:page", r.Pages.Save)
-	protectedApi.DELETE("/devices/:id/pages/:page", r.Pages.Delete)
+	protectedApi.GET("/pages", r.Pages.List)
+	protectedApi.POST("/pages", r.Pages.Save)
+	protectedApi.PUT("/pages/:id", r.Pages.Save)
+	protectedApi.DELETE("/pages/:id", r.Pages.Delete)
 
 	// Source albums (persisted), shared by device picker + gallery
 	protectedApi.GET("/albums", r.Devices.ListAlbums)

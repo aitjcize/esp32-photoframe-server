@@ -10,10 +10,8 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/color"
 	"io"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,6 +133,9 @@ func (v view) String() string {
 func views(w *widget.Widget) []view {
 	var out []view
 	for _, size := range w.Sizes {
+		if size == widget.SizePhoto {
+			continue // It is not drawn, but the photo itself
+		}
 		for _, p := range panels {
 			out = append(out, view{size, "landscape", p, p.width, p.height}, view{size, "portrait", p, p.height, p.width})
 		}
@@ -167,7 +168,7 @@ func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image
 	}
 	res, err := p.Paint(ctx, widget.Scene{
 		Page:  widget.Page{Layout: at.layout, Items: items},
-		Width: v.width, Height: v.height, Photo: landscape(), Inks: v.panel.colors.Inks(),
+		Width: v.width, Height: v.height, Photo: widget.SamplePhoto(), Inks: v.panel.colors.Inks(),
 		// Always the same, so that pictures can be compared
 		Now: time.Date(2026, 12, 31, 9, 30, 0, 0, time.UTC),
 	})
@@ -299,27 +300,3 @@ func forEach(n int, do func(i int)) {
 	}
 	wg.Wait()
 }
-
-// landscape is the photo in previews: hills under an evening sky.
-var landscape = sync.OnceValue(func() image.Image {
-	const w, h = 800, 600
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for x := range w {
-		far := 330 + 40*math.Sin(float64(x)/90)
-		near := 430 + 50*math.Sin(float64(x)/140+2)
-		for y := range h {
-			t := float64(y) / h
-			c := color.RGBA{uint8(90 + 260*t*0.6), uint8(140 + 60*t), uint8(210 - 90*t), 255}
-			switch {
-			case float64(y) > near:
-				c = color.RGBA{40, 92, 52, 255}
-			case float64(y) > far:
-				c = color.RGBA{78, 120, 108, 255}
-			case (x-560)*(x-560)+(y-190)*(y-190) < 45*45:
-				c = color.RGBA{250, 214, 120, 255}
-			}
-			img.SetRGBA(x, y, c)
-		}
-	}
-	return img
-})

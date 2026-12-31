@@ -118,6 +118,7 @@ func newTestApp(t *testing.T) *testApp {
 		Sources: sources, Weather: weatherClient,
 		Auth: auth, Waker: waker, DB: database, DataDir: dataDir, Pictures: pictures,
 	})
+	pages.UsePhotos(database, sources)
 	deviceHandler := NewDeviceHandler(devices, conns, database)
 	e := echo.New()
 	RegisterRoutes(e, auth, Routes{

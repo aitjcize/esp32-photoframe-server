@@ -326,6 +326,13 @@ func (m *ConnectionManager) Delete(id uint) error {
 			row = cur
 		}
 	}
+	var albums []uint
+	if err := m.db.Model(&model.Album{}).Where("connection_id = ?", id).Pluck("id", &albums).Error; err != nil {
+		return err
+	}
+	if err := forgetOnPages(m.db, &id, albums); err != nil {
+		return err
+	}
 	if err := m.store.Delete(id); err != nil {
 		return err
 	}

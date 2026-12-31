@@ -9,6 +9,9 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/gorm"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/gcalendar"
@@ -50,18 +53,28 @@ func ClassicPage(d *model.Device) widget.Page {
 	return page
 }
 
-// PagePainter draws the page of a frame around a photo.
+// PagePainter draws pages: a frame's own around its photo, and those of
+// widgets.
 type PagePainter struct {
 	painter     *widget.Painter
 	weather     *weather.Client
 	connections *ConnectionManager
 	home        *homeData
+	// For the photos on pages (see UsePhotos)
+	db       *gorm.DB
+	sources  *imagesource.Registry
+	previews previewPhotos
 }
 
 // NewPagePainter: homeAssistant gives the Home Assistant to read from, nil
 // while there is none.
 func NewPagePainter(painter *widget.Painter, weather *weather.Client, connections *ConnectionManager, homeAssistant func() *homeassistant.Client) *PagePainter {
 	return &PagePainter{painter: painter, weather: weather, connections: connections, home: &homeData{client: homeAssistant}}
+}
+
+// UsePhotos gives it the sources for the photos on pages.
+func (p *PagePainter) UsePhotos(db *gorm.DB, sources *imagesource.Registry) {
+	p.db, p.sources = db, sources
 }
 
 // PagePicture is what a page is drawn for.
@@ -71,6 +84,9 @@ type PagePicture struct {
 	DisplayMode   string // "cover" or "fit"
 	Width, Height int    // As the frame hangs
 	Colors        ColorModel
+	// Tone prepares a photo for the panel, on a page that is converted as it
+	// is; nil leaves it
+	Tone func(image.Image) (image.Image, error)
 }
 
 // Paint draws a page, around a photo if it has one.
@@ -80,18 +96,22 @@ func (p *PagePainter) Paint(ctx context.Context, page widget.Page, pic PagePictu
 }
 
 // PreviewPage is a page as a browser can show it, with the data there is now,
-// and made-up data for widgets that still need a setting.
-func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic PagePicture, bars string) (string, error) {
+// and made-up data for widgets that still need a setting. The boxes are where
+// its items are.
+func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic PagePicture, bars string) (string, []widget.Box, error) {
+	page = page.Turned(pic.Width, pic.Height)
+	p.previewPhotosOf(&page, &pic)
 	for i := range page.Items {
 		item := &page.Items[i]
 		for _, setting := range item.Widget.Settings {
-			if _, set := item.Settings[setting.Key]; setting.Required && !set {
+			_, set := item.Settings[setting.Key]
+			if (setting.Required || setting.OfFrame()) && !set && item.Data == nil {
 				item.Sample = true
 			}
 		}
 	}
 	scene := p.scene(ctx, page, pic)
-	scene.Bars = bars
+	scene.Bars, scene.SendPhoto = bars, true
 	return p.painter.PreviewHTML(ctx, scene)
 }
 
@@ -212,7 +232,7 @@ func (p *PagePainter) events(_ context.Context, args map[string]any, now time.Ti
 	picked, _ := args["calendar"].(map[string]any)
 	id, _ := picked["id"].(string)
 	var account *uint
-	if id := calendarConnection(picked); id != 0 {
+	if id := connectionOf(picked); id != 0 {
 		account = &id
 	}
 	calendar, err := p.connections.CalendarForDevice(model.Device{CalendarConnectionID: account})
@@ -247,10 +267,11 @@ func (p *PagePainter) Preview(ctx context.Context, page widget.Page, pic PagePic
 	fixed := func(data any) widget.Source {
 		return func(context.Context, map[string]any, time.Time) (any, error) { return data, nil }
 	}
-	return p.painter.PreviewHTML(ctx, widget.Scene{
+	html, _, err := p.painter.PreviewHTML(ctx, widget.Scene{
 		Page: page, Width: pic.Width, Height: pic.Height,
 		Photo: pic.Photo, DisplayMode: pic.DisplayMode, Bars: bars,
 		Now: time.Now(), Taken: pic.Taken.At, TakenLocal: pic.Taken.Local,
 		Sources: map[string]widget.Source{"weather": fixed(weatherData(&w)), "calendar": fixed(eventData(events))},
 	})
+	return html, err
 }

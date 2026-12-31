@@ -19,7 +19,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant"
 )
 
-// PagesHandler has the pages of frames and what can be put on them.
+// PagesHandler has the pages and what can be put on them.
 type PagesHandler struct {
 	db            *gorm.DB
 	homeAssistant func() *homeassistant.Client
@@ -47,43 +47,53 @@ func respondPageError(c echo.Context, err error) error {
 	return respondError(c, http.StatusInternalServerError, err.Error())
 }
 
-// frameOf is the frame a request is about, 0 when it was answered.
-func (h *PagesHandler) frameOf(c echo.Context) (uint, error) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil {
-		return 0, respondError(c, http.StatusBadRequest, "invalid device id")
-	}
-	var device model.Device
-	if err := h.db.Select("id").First(&device, id).Error; err != nil {
-		return 0, respondError(c, http.StatusNotFound, "device not found")
-	}
-	return device.ID, nil
+// shownPage is a page with the frames that show it.
+type shownPage struct {
+	model.Page
+	Devices []pageFrame `json:"devices"`
 }
 
-// List lists the pages of a frame.
-// GET /api/devices/:id/pages
+type pageFrame struct {
+	namedDevice
+	// Something on the page is left out for want of a setting: it was added
+	// after the frame was set up
+	Unfinished bool `json:"unfinished,omitempty"`
+}
+
+type namedDevice struct {
+	ID   uint   `json:"id"`
+	Name string `json:"name"`
+}
+
+// List lists the pages, each with the frames that show it.
+// GET /api/pages
 func (h *PagesHandler) List(c echo.Context) error {
-	id, err := h.frameOf(c)
-	if id == 0 {
-		return err
-	}
-	pages, err := service.PagesFor(h.db, id)
+	pages, err := service.Pages(h.db)
 	if err != nil {
 		return respondPageError(c, err)
 	}
-	return c.JSON(http.StatusOK, pages)
+	shows, err := service.FramesByPage(h.db)
+	if err != nil {
+		return respondPageError(c, err)
+	}
+	out := []shownPage{}
+	for _, page := range pages {
+		frames := []pageFrame{}
+		for _, d := range shows[page.ID] {
+			frames = append(frames, pageFrame{namedDevices([]model.Device{d.Device})[0], d.Unfinished})
+		}
+		out = append(out, shownPage{page, frames})
+	}
+	return c.JSON(http.StatusOK, out)
 }
 
 // Save adds a page, or changes the one named in the path.
-// POST /api/devices/:id/pages, PUT /api/devices/:id/pages/:page
-// body: {name, layout, items: [{zone, widget, size, settings}]}
+// POST /api/pages, PUT /api/pages/:id
+// body: {name, layout, items: [{zone, widget, size, color, settings}]}
 func (h *PagesHandler) Save(c echo.Context) error {
-	id, err := h.frameOf(c)
-	if id == 0 {
-		return err
-	}
 	var page uint64
-	if number := c.Param("page"); number != "" {
+	if number := c.Param("id"); number != "" {
+		var err error
 		if page, err = strconv.ParseUint(number, 10, 32); err != nil || page == 0 {
 			return respondError(c, http.StatusBadRequest, "invalid page id")
 		}
@@ -96,25 +106,24 @@ func (h *PagesHandler) Save(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	saved, err := service.SavePage(h.db, id, uint(page), req.Name, req.Layout, req.Items)
+	saved, err := service.SavePage(h.db, uint(page), req.Name, req.Layout, req.Items)
 	if err != nil {
 		return respondPageError(c, err)
 	}
 	return c.JSON(http.StatusOK, saved)
 }
 
-// Delete removes a page.
-// DELETE /api/devices/:id/pages/:page
+// Delete removes a page; a 409 names the frames that show it.
+// DELETE /api/pages/:id
 func (h *PagesHandler) Delete(c echo.Context) error {
-	id, err := h.frameOf(c)
-	if id == 0 {
-		return err
-	}
-	page, err := strconv.ParseUint(c.Param("page"), 10, 32)
+	page, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid page id")
 	}
-	if err := service.DeletePage(h.db, id, uint(page)); err != nil {
+	if err := service.DeletePage(h.db, uint(page)); err != nil {
+		if handled, e := respondInUse(c, err); handled {
+			return e
+		}
 		return respondPageError(c, err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "deleted"})

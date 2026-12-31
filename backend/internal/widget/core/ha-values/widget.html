@@ -16,8 +16,25 @@
     white-space: nowrap;
   }
   .row b {
-    font-weight: 600;
+    font-weight: 700;
     white-space: nowrap;
+  }
+  .card h2 {
+    padding-bottom: 0.3em;
+  }
+  .card .row {
+    font-size: 1em;
+    padding: 0.22em 0;
+    gap: 0 0.5em;
+  }
+  .card .dot {
+    font-size: 0.85em;
+  }
+  /* The names need the room more */
+  @container (max-width: 220px) {
+    .card .dot {
+      display: none;
+    }
   }
 </style>
 <div id="rows"></div>
@@ -34,15 +51,21 @@
   // From when it is, if Home Assistant doesn't answer now
   const title = [widget.settings.title, stale && `(${stale})`].filter(Boolean);
   if (title.length && (card || !error)) rows.append(make('h2', '', title.join(' ')));
+  const lines = make('div', card ? 'lines-of' : '');
+  lines.style.setProperty('--lines', items?.length ?? 1);
+  rows.append(lines);
   for (const one of items || []) {
     const { name, text, unit, icon } = one;
     const row = make('div', 'row');
     row.dataset.drop = '';
-    if (icon) row.append(make('span', 'icon', icon));
+    if (icon) {
+      const shown = make('span', 'icon', icon);
+      row.append(card ? make('span', 'dot', shown) : shown);
+    }
     row.append(make('span', 'name', name));
     const near = /^[°%]/.test(unit) || !unit;
     row.append(make('b', '', near ? text + unit : `${text} ${unit}`));
-    rows.append(row);
+    lines.append(row);
   }
   if (card && error) rows.append(make('div', 'row', '–'));
 </script>

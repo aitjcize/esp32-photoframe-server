@@ -2,15 +2,23 @@ package service
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
 func value(entity string) model.PageItem {
@@ -19,202 +27,580 @@ func value(entity string) model.PageItem {
 
 func ref[T any](v T) *T { return &v }
 
+func photoItem(zone string, choice map[string]any) model.PageItem {
+	return model.PageItem{Zone: zone, Widget: widget.Photo, Settings: map[string]any{"photos": choice}}
+}
+
+// fromJSON is an item as it comes in a request.
+func fromJSON(t *testing.T, item model.PageItem) model.PageItem {
+	t.Helper()
+	var out model.PageItem
+	require.NoError(t, asJSON(item, &out))
+	return out
+}
+
 func TestSavePageChecksIt(t *testing.T) {
 	db := setupGoogleDB(t)
-	dev := &model.Device{Name: "Hall"}
-	require.NoError(t, db.Create(dev).Error)
 	save := func(name, layout string, items ...model.PageItem) error {
-		_, err := SavePage(db, dev.ID, 0, name, layout, items)
+		_, err := SavePage(db, 0, name, layout, items)
 		return err
 	}
 	wide := value("sensor.a")
-	wide.Size = widget.CardWide
+	wide.Size, wide.Color, wide.ID = widget.CardWide, widget.Red, "big"
 	extra := value("sensor.a")
-	extra.Settings["other"] = "x"
+	extra.Settings["other"], extra.Settings["title"] = "x", "Attic"
 	require.NoError(t, save("Morning", widget.LayoutDashboard, wide, extra))
-	pages, err := PagesFor(db, dev.ID)
+	pages, err := Pages(db)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"entity": "sensor.a"}, pages[0].Items[1].Settings, "only its own settings")
+	items := pages[0].Items
+	assert.Equal(t, map[string]any{"title": "Attic"}, items[1].Settings, "how it looks, not what each frame shows there")
+	assert.Equal(t, "big", items[0].ID)
+	assert.Regexp(t, "^[a-z0-9]{8}$", items[1].ID)
+	assert.Equal(t, widget.Red, WidgetPage(&pages[0]).Items[0].Color)
 
 	for want, err := range map[string]error{
-		"name":            save(" ", widget.LayoutDashboard),
-		"up to 60":        save(strings.Repeat("a", 61), widget.LayoutDashboard),
-		"unknown layout":  save("a", "grid"),
-		"no widget":       save("a", widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: "ada/clock"}),
-		"can't be shown":  save("a", widget.LayoutPanel, model.PageItem{Zone: widget.ZoneBody, Widget: widget.HACamera, Settings: map[string]any{"entity": "camera.a"}}),
-		"no zone":         save("a", widget.LayoutDashboard, model.PageItem{Zone: widget.ZoneBody, Widget: widget.Date}),
-		"missing":         save("a", widget.LayoutDashboard, value("")),
-		"not an entity":   save("a", widget.LayoutDashboard, value("../config")),
-		"is not a camera": save("a", widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.HACamera, Settings: map[string]any{"entity": "sensor.a"}}),
-		"card size":       save("a", widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.Date, Size: "huge"}),
+		"name":           save(" ", widget.LayoutDashboard),
+		"up to 60":       save(strings.Repeat("a", 61), widget.LayoutDashboard),
+		"unknown layout": save("a", "grid"),
+		"no widget":      save("a", widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: "ada/clock"}),
+		"can't be shown": save("a", widget.LayoutPanel, model.PageItem{Zone: widget.ZoneBody, Widget: widget.HACamera}),
+		"no zone":        save("a", widget.LayoutDashboard, model.PageItem{Zone: widget.ZoneBody, Widget: widget.Date}),
+		"card size":      save("a", widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.Date, Size: "huge"}),
+		"needs a photo":  save("a", widget.LayoutPanel),
+		"id of its own":  save("a", widget.LayoutDashboard, wide, wide),
 	} {
 		require.ErrorIs(t, err, ErrInvalidPage, want)
 		assert.ErrorContains(t, err, want)
 	}
+	bad := wide
+	bad.ID = "a b"
+	assert.ErrorIs(t, save("a", widget.LayoutDashboard, bad), ErrInvalidPage)
 	for len(pages) < maxPages {
 		require.NoError(t, save("Another", widget.LayoutDashboard))
-		pages, _ = PagesFor(db, dev.ID)
+		pages, _ = Pages(db)
 	}
-	assert.ErrorContains(t, save("One more", widget.LayoutDashboard), "up to 20")
+	assert.ErrorContains(t, save("One more", widget.LayoutDashboard), "up to 100")
 
-	_, err = CheckedPage(widget.LayoutDashboard, []model.PageItem{value("")}, true)
-	assert.NoError(t, err, "a preview while it is being made")
+	// A preview while it is being made
 	none := model.PageItem{Zone: widget.ZoneCards, Widget: widget.HAValues, Settings: map[string]any{"entities": []any{}}}
-	_, err = CheckedPage(widget.LayoutDashboard, []model.PageItem{none}, true)
-	assert.NoError(t, err, "also with the last entity taken out")
-	_, err = CheckedPage(widget.LayoutDashboard, []model.PageItem{none}, false)
-	assert.ErrorIs(t, err, ErrInvalidPage)
+	_, err = CheckedPage(db, widget.LayoutDashboard, []model.PageItem{value(""), none})
+	assert.NoError(t, err)
+	_, err = CheckedPage(db, widget.LayoutPanel, nil)
+	assert.NoError(t, err)
 }
 
-func TestPageOf(t *testing.T) {
-	db := setupGoogleDB(t)
-	dev := &model.Device{Name: "Hall", ShowDate: true, Source: model.SourceGallery}
-	require.NoError(t, db.Create(dev).Error)
-	other := &model.Device{Name: "Study"}
-	require.NoError(t, db.Create(other).Error)
-	page, err := SavePage(db, dev.ID, 0, "Morning", widget.LayoutDashboard, []model.PageItem{value("sensor.a")})
-	require.NoError(t, err)
-
-	shown := func(d *model.Device, schedule string) string {
-		var now model.Device
-		require.NoError(t, db.First(&now, d.ID).Error)
-		return PageOf(db, forSchedule(t, db, &now, schedule)).Layout
+func namedPage(t *testing.T, db *gorm.DB, layout string, items ...model.PageItem) *model.Page {
+	t.Helper()
+	for i := range items {
+		items[i].ID = string(rune('a' + i))
 	}
-	assert.Equal(t, widget.LayoutOverlay, shown(dev, ""))
-
-	// On one schedule only, with the frame's own photos and albums
-	b, err := SetSchedulePage(db, dev.ID, "00000001", &page.ID)
+	page, err := SavePage(db, 0, "Day", layout, items)
 	require.NoError(t, err)
-	assert.Equal(t, page.ID, *b.PageID)
-	assert.Equal(t, widget.LayoutDashboard, shown(dev, "00000001"))
-	assert.Equal(t, widget.LayoutOverlay, shown(dev, "00000002"))
-	bound := forSchedule(t, db, dev, "00000001")
-	assert.Equal(t, model.SourceGallery, bound.Source)
-	assert.Empty(t, bound.ScheduleID, "no albums or rounds of its own")
-
-	// As the frame's, but for a schedule on the standard one
-	require.NoError(t, SetFramePage(db, dev.ID, PageChoice{Set: true, ID: &page.ID}))
-	_, err = SetSchedulePage(db, dev.ID, "00000002", ref(uint(0)))
-	require.NoError(t, err)
-	assert.Equal(t, widget.LayoutDashboard, shown(dev, ""))
-	assert.Equal(t, widget.LayoutOverlay, shown(dev, "00000002"))
-
-	// Never another frame's
-	assert.ErrorIs(t, SetFramePage(db, other.ID, PageChoice{Set: true, ID: &page.ID}), ErrPageNotFound)
-	_, err = SetSchedulePage(db, other.ID, "00000001", &page.ID)
-	assert.ErrorIs(t, err, ErrPageNotFound)
-	_, err = SavePage(db, other.ID, page.ID, "Mine", widget.LayoutDashboard, nil)
-	assert.ErrorIs(t, err, ErrPageNotFound)
-	assert.ErrorIs(t, DeletePage(db, other.ID, page.ID), ErrPageNotFound)
-
-	// Without it, all is as it was before
-	require.NoError(t, DeletePage(db, dev.ID, page.ID))
-	assert.Equal(t, widget.LayoutOverlay, shown(dev, ""))
-	bindings, _, _ := countSchedule(db, "00000001")
-	assert.Zero(t, bindings, "it had only the page")
-	bindings, _, _ = countSchedule(db, "00000002")
-	assert.EqualValues(t, 1, bindings)
-
-	// One that is broken or gone shows the photos
-	stale := *dev
-	stale.PageID = &page.ID
-	assert.Equal(t, widget.LayoutOverlay, PageOf(db, &stale).Layout)
-	require.NoError(t, db.Create(&model.FramePage{ID: 99, DeviceID: dev.ID, Name: "Old", Layout: "gone"}).Error)
-	stale.PageID = ref(uint(99))
-	assert.Equal(t, widget.LayoutOverlay, PageOf(db, &stale).Layout)
+	return page
 }
 
-// A schedule's page and its photo source are changed one without the other.
-func TestSchedulePageAndSource(t *testing.T) {
+// What a frame has on a page is checked, and stored as far as it differs.
+func TestSpots(t *testing.T) {
 	db := setupGoogleDB(t)
-	album := model.Album{Source: model.SourceGallery, ExternalID: "a", Name: "A"}
+	date := model.PageItem{Zone: "cards", Widget: widget.Date, Settings: map[string]any{"format": "2006-01-02"}}
+	page := namedPage(t, db, widget.LayoutDashboard, value(""), date)
+	entity := func(id string) map[string]any { return map[string]any{"entity": id} }
+	a := model.Spot{Settings: entity("sensor.a")}
+
+	spots, err := checkedSpots(db, page, map[string]model.Spot{
+		"a": {Widget: widget.HAValue, Settings: map[string]any{"entity": "sensor.a", "other": 1}}, "gone": a})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]model.Spot{"a": a}, spots)
+	shown, whole := SetUp(page, spots)
+	assert.True(t, whole)
+	assert.Equal(t, entity("sensor.a"), shown.Items[0].Settings)
+	assert.Equal(t, "2006-01-02", shown.Items[1].Settings["format"], "the page's")
+
+	// Another widget in a spot, or none, and a setting of the page cleared
+	spots, err = checkedSpots(db, page, map[string]model.Spot{
+		"a": {Widget: widget.HAChart, Settings: entity("sensor.b")}, "b": {Settings: map[string]any{"format": ""}}})
+	require.NoError(t, err)
+	shown, _ = SetUp(page, spots)
+	assert.Equal(t, widget.HAChart, shown.Items[0].Widget)
+	assert.Empty(t, shown.Items[1].Settings["format"])
+	spots, err = checkedSpots(db, page, map[string]model.Spot{"a": {Widget: model.NoWidget, Settings: entity("x")}})
+	require.NoError(t, err)
+	shown, whole = SetUp(page, spots)
+	assert.True(t, whole)
+	assert.Len(t, shown.Items, 1)
+
+	for want, spot := range map[string]model.Spot{
+		"missing":        {},
+		"not an entity":  {Settings: entity("../config")},
+		"ada/clock":      {Widget: "ada/clock"},
+		"can't be shown": {Widget: widget.PhotoDate},
+	} {
+		_, err := checkedSpots(db, page, map[string]model.Spot{"a": spot})
+		require.ErrorIs(t, err, ErrInvalidPage, want)
+		assert.ErrorContains(t, err, want)
+	}
+	photo := namedPage(t, db, widget.LayoutPanel, photoItem("photo", nil))
+	for _, w := range []string{model.NoWidget, widget.Date} {
+		_, err = checkedSpots(db, photo, map[string]model.Spot{"a": {Widget: w}})
+		assert.ErrorIs(t, err, ErrInvalidPage, "the photo stays")
+	}
+
+	// The page has changed since: what can't be shown is left out, or the
+	// page's own is shown
+	shown, whole = SetUp(page, nil)
+	assert.False(t, whole)
+	assert.Len(t, shown.Items, 1)
+	shown, _ = SetUp(page, map[string]model.Spot{"a": a, "b": {Widget: "ada/clock"}})
+	assert.Equal(t, widget.Date, shown.Items[1].Widget)
+}
+
+func TestPhotoChoice(t *testing.T) {
+	db := setupGoogleDB(t)
+	home := model.Connection{Source: model.SourceImmich, Name: "Home"}
+	require.NoError(t, db.Create(&home).Error)
+	album := model.Album{Source: model.SourceImmich, ExternalID: "a", Name: "A", ConnectionID: &home.ID}
 	require.NoError(t, db.Create(&album).Error)
-	dev := &model.Device{Name: "Hall", Source: model.SourceGallery}
-	require.NoError(t, db.Create(dev).Error)
-	require.NoError(t, db.Create(&model.DeviceAlbumMapping{DeviceID: dev.ID, AlbumID: album.ID}).Error)
-	page, err := SavePage(db, dev.ID, 0, "Panel", widget.LayoutPanel, nil)
-	require.NoError(t, err)
-	const id = "00000001"
-	source := func(s string) *model.DeviceScheduleBinding {
-		b, err := SetScheduleBinding(db, dev.ID, id, s, nil, "", nil, nil)
-		require.NoError(t, err)
-		return b
+	check := func(choice map[string]any, unfinished bool) (map[string]any, error) {
+		item, err := checkedItem(db, widget.LayoutPanel, fromJSON(t, photoItem(widget.ZonePhoto, choice)), unfinished)
+		photos, _ := item.Settings["photos"].(map[string]any)
+		return photos, err
 	}
-
-	_, err = SetSchedulePage(db, dev.ID, id, &page.ID)
+	got, err := check(map[string]any{"source": "immich", "connection_id": home.ID, "album_ids": []uint{album.ID, album.ID},
+		"ai_prompt": "a cat", "image_urls": []string{"http://a/b"}, "other": 1}, false)
 	require.NoError(t, err)
-	b := source(model.SourceGallery)
-	assert.Equal(t, page.ID, *b.PageID)
-	_, albums, _ := countSchedule(db, id)
-	assert.EqualValues(t, 1, albums, "its first source still starts with the frame's albums")
-
-	b = source("")
-	require.NotNil(t, b, "still has its page")
-	assert.Equal(t, page.ID, *b.PageID)
-	assert.Empty(t, b.Source)
-	_, albums, _ = countSchedule(db, id)
-	assert.Zero(t, albums)
-
-	source(model.SourceFractal)
-	b, err = SetSchedulePage(db, dev.ID, id, nil)
+	assert.Equal(t, map[string]any{"source": "immich", "connection_id": float64(home.ID),
+		"album_ids": []any{float64(album.ID)}, "rotation_order": "random"}, got, "only what the source uses")
+	got, err = check(map[string]any{"source": "ai_generation", "ai_provider": "openai", "ai_prompt": " a cat "}, false)
 	require.NoError(t, err)
-	assert.Equal(t, model.SourceFractal, b.Source)
-	assert.Nil(t, b.PageID)
-	assert.Nil(t, source(""))
-	b, err = SetSchedulePage(db, dev.ID, id, nil)
-	require.NoError(t, err)
-	assert.Nil(t, b)
+	assert.Equal(t, "a cat", got["ai_prompt"])
+	assert.Equal(t, DefaultOpenAIModel, got["ai_model"])
+
+	for want, choice := range map[string]map[string]any{
+		"missing":              {"source": ""},
+		"unknown source":       {"source": "page"},
+		"connection 99":        {"source": "immich", "connection_id": 99},
+		"not of this source":   {"source": "gallery", "album_ids": []uint{album.ID}},
+		"rotation_order":       {"source": "gallery", "rotation_order": "sideways"},
+		"enter a prompt":       {"source": "ai_generation"},
+		"enter a web address":  {"source": "url_proxy"},
+		"not an http:// or ht": {"source": "url_proxy", "image_urls": []string{"file:///etc/passwd"}},
+		"is not valid":         {"source": "gallery", "album_ids": "all"},
+	} {
+		_, err := check(choice, false)
+		require.ErrorIs(t, err, ErrInvalidPage, want)
+		assert.ErrorContains(t, err, want)
+	}
+	for _, source := range []string{"", "ai_generation", "url_proxy"} {
+		_, err := check(map[string]any{"source": source}, true)
+		assert.NoError(t, err, "%q while it is being chosen", source)
+	}
 }
 
-func TestPageKeepsItsCalendarAccount(t *testing.T) {
+// Any frame can show any page, as its source or that of a schedule, each with
+// its own on it.
+func TestPageAsSource(t *testing.T) {
 	db := setupGoogleDB(t)
-	conn := model.Connection{Source: model.SourceGoogleCalendar, Name: "Family"}
-	require.NoError(t, db.Create(&conn).Error)
-	dev := &model.Device{Name: "Hall"}
-	require.NoError(t, db.Create(dev).Error)
-	// As it comes in a request
-	var item model.PageItem
-	in, _ := json.Marshal(map[string]any{"zone": "cards", "widget": widget.Calendar,
-		"settings": map[string]any{"calendar": map[string]any{"id": "x", "connection_id": conn.ID}}})
-	require.NoError(t, json.Unmarshal(in, &item))
-	page, err := SavePage(db, dev.ID, 0, "Day", widget.LayoutDashboard, []model.PageItem{item})
+	page := namedPage(t, db, widget.LayoutDashboard, value(""))
+	study := &model.Device{Name: "Study", Source: model.SourceGallery}
+	hall := &model.Device{Name: "Hall"}
+	require.NoError(t, db.Create(hall).Error)
+	require.NoError(t, db.Create(study).Error)
+	on := func(entity string) *map[string]model.Spot {
+		return &map[string]model.Spot{"a": {Settings: map[string]any{"entity": entity}}}
+	}
+	bind := func(source string, page *uint, spots *map[string]model.Spot) (*model.DeviceScheduleBinding, error) {
+		return SetScheduleBinding(db, study.ID, "00000001", source, nil, "", nil, nil, PageChoice{page, spots})
+	}
+	showing := func() []string {
+		frames, err := FramesShowingPage(db, page.ID)
+		require.NoError(t, err)
+		return (&InUseError{Devices: frames}).DeviceNames()
+	}
+	entityOn := func(d *model.Device) any {
+		shown, err := PageToShow(db, d)
+		require.NoError(t, err)
+		require.Len(t, shown.Items, 1)
+		return shown.Items[0].Settings["entity"]
+	}
+	_, err := SetDevicePage(db, hall.ID, model.SourcePage, PageChoice{})
+	assert.ErrorIs(t, err, ErrInvalidPage)
+	_, err = SetDevicePage(db, hall.ID, model.SourcePage, PageChoice{ID: &page.ID, Spots: on("")})
+	assert.ErrorContains(t, err, "missing")
+	id, err := SetDevicePage(db, hall.ID, model.SourcePage, PageChoice{ID: &page.ID, Spots: on("sensor.hall")})
 	require.NoError(t, err)
+	assert.Equal(t, page.ID, *id)
+	require.NoError(t, db.Model(hall).Update("source", model.SourcePage).Error)
+	require.NoError(t, db.First(hall, hall.ID).Error)
+	assert.Equal(t, "sensor.hall", entityOn(hall))
 
-	using, err := FramesUsingConnection(db, conn)
+	_, err = bind(model.SourcePage, nil, nil)
+	assert.ErrorIs(t, err, ErrInvalidPage)
+	_, err = bind(model.SourcePage, ref(uint(99)), nil)
+	assert.ErrorIs(t, err, ErrPageNotFound)
+	bindings, _, _ := countSchedule(db, "00000001")
+	assert.Zero(t, bindings, "nothing changed")
+	b, err := bind(model.SourcePage, &page.ID, on("sensor.study"))
 	require.NoError(t, err)
-	assert.Empty(t, using, "no schedule shows it")
-	_, err = SetSchedulePage(db, dev.ID, "00000001", &page.ID)
-	require.NoError(t, err)
-	using, err = FramesUsingConnection(db, conn)
-	require.NoError(t, err)
-	assert.Len(t, using, 1)
+	assert.Equal(t, page.ID, *b.PageID)
+	assert.Equal(t, []string{"Hall", "Study"}, showing())
+	assert.Equal(t, "sensor.study", entityOn(forSchedule(t, db, study, "00000001")))
+	assert.Equal(t, "sensor.hall", entityOn(hall), "as it was")
+	assert.Equal(t, model.SourceGallery, forSchedule(t, db, study, "00000002").Source)
 
-	// Now a schedule with pictures from the frame's storage, which only keeps
-	// its page
-	require.NoError(t, db.Model(dev).Update("device_config",
+	// Kept while another source is shown
+	b, err = bind(model.SourceFractal, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, page.ID, *b.PageID)
+	assert.Equal(t, []string{"Hall"}, showing())
+	_, err = bind(model.SourcePage, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "sensor.study", entityOn(forSchedule(t, db, study, "00000001")))
+	setups, err := PageSetupsFor(db, []uint{hall.ID, study.ID})
+	require.NoError(t, err)
+	assert.Equal(t, "00000001", setups[study.ID][0].ScheduleID)
+	assert.Len(t, setups[hall.ID], 1)
+
+	// A widget added to the page later is left out until the frame has what it
+	// needs
+	unfinished, err := Unfinished(db, page, *study)
+	require.NoError(t, err)
+	assert.False(t, unfinished)
+	more, err := SavePage(db, page.ID, "Day", page.Layout, append(page.Items, value("")))
+	require.NoError(t, err)
+	unfinished, err = Unfinished(db, more, *study)
+	require.NoError(t, err)
+	assert.True(t, unfinished)
+	assert.Equal(t, "sensor.hall", entityOn(hall))
+
+	var inUse *InUseError
+	require.ErrorAs(t, DeletePage(db, page.ID), &inUse)
+	assert.Equal(t, []string{"Hall", "Study"}, inUse.DeviceNames())
+	_, err = bind(model.SourceFractal, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(hall).Update("source", model.SourceGallery).Error)
+	require.NoError(t, DeletePage(db, page.ID))
+	assert.ErrorIs(t, DeletePage(db, page.ID), ErrPageNotFound)
+	_, err = PageToShow(db, &model.Device{Source: model.SourcePage})
+	assert.ErrorIs(t, err, ErrPageNotFound)
+
+	// A schedule that shows the frame's own storage only remembers its page
+	page = namedPage(t, db, widget.LayoutDashboard)
+	_, err = bind(model.SourcePage, &page.ID, nil)
+	require.NoError(t, err)
+	require.NoError(t, db.Model(study).Update("device_config",
 		`{"rotate_schedules":[{"id":"00000001","source":"storage"}]}`).Error)
-	using, err = FramesUsingConnection(db, conn)
+	assert.Empty(t, showing())
+	_, err = bind("", nil, nil)
 	require.NoError(t, err)
-	assert.Empty(t, using)
-	require.NoError(t, db.Model(dev).Update("page_id", page.ID).Error)
-	using, err = FramesUsingConnection(db, conn)
-	require.NoError(t, err)
-	assert.Len(t, using, 1, "the frame's own page")
+	setups, _ = PageSetupsFor(db, []uint{study.ID})
+	assert.Empty(t, setups)
 }
 
-// A schedule with only a page still needs the frame's own source.
-func TestSchedulePageLeavesTheFramesSourceInUse(t *testing.T) {
+// What a frame has on the page it shows can't be removed.
+func TestFramesKeepWhatIsOnTheirPage(t *testing.T) {
 	db := setupGoogleDB(t)
-	conn := model.Connection{Source: model.SourceImmich, Name: "Home"}
-	require.NoError(t, db.Create(&conn).Error)
-	dev := &model.Device{Name: "Hall", Source: model.SourceImmich, ImageConnectionID: &conn.ID,
-		DeviceConfig: `{"rotate_schedules":[{"id":"00000001","source":"url","url":"http://server/image","access_token":"x"}]}`}
-	require.NoError(t, db.Create(dev).Error)
-	_, err := SetSchedulePage(db, dev.ID, "00000001", ref(uint(0)))
+	family := model.Connection{Source: model.SourceGoogleCalendar, Name: "Family"}
+	home := model.Connection{Source: model.SourceImmich, Name: "Home"}
+	work := model.Connection{Source: model.SourceImmich, Name: "Work"}
+	for _, c := range []*model.Connection{&family, &home, &work} {
+		require.NoError(t, db.Create(c).Error)
+	}
+	trips := model.Album{Source: model.SourceImmich, ExternalID: "a", Name: "Trips", ConnectionID: &home.ID}
+	require.NoError(t, db.Create(&trips).Error)
+	page := namedPage(t, db, widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.Calendar}, photoItem("cards", nil))
+	var spots map[string]model.Spot
+	require.NoError(t, asJSON(map[string]any{
+		"a": map[string]any{"settings": map[string]any{"calendar": map[string]any{"id": "x", "connection_id": family.ID}}},
+		"b": map[string]any{"settings": map[string]any{"photos": map[string]any{"source": "immich", "album_ids": []uint{trips.ID}}}},
+	}, &spots))
+	hall := &model.Device{Name: "Hall", Source: model.SourceGallery}
+	require.NoError(t, db.Create(hall).Error)
+	_, err := SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
 	require.NoError(t, err)
-	using, err := FramesUsingConnection(db, conn)
+	using := func(c model.Connection) []string {
+		frames, err := FramesUsingConnection(db, c)
+		require.NoError(t, err)
+		return (&InUseError{Devices: frames}).DeviceNames()
+	}
+	assert.Equal(t, []string{"Hall"}, using(family))
+	assert.Equal(t, []string{"Hall"}, using(home), "for its album")
+	assert.Empty(t, using(work))
+	assert.ErrorContains(t, refuseIfAlbumsUsed(db, []model.Album{trips}), "Hall")
+
+	// Not for what is only remembered: a schedule on storage, another source
+	config := db.Model(hall).Select("device_config")
+	require.NoError(t, config.Updates(model.Device{DeviceConfig: `{"rotate_schedules":[{"id":"00000001","source":"storage"}]}`}).Error)
+	assert.NoError(t, refuseIfAlbumsUsed(db, []model.Album{trips}))
+	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
 	require.NoError(t, err)
-	assert.Len(t, using, 1)
+	require.NoError(t, config.Updates(model.Device{DeviceConfig: `{}`}).Error)
+	assert.Equal(t, []string{"Hall"}, using(family))
+	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourceFractal, nil, "", nil, nil, PageChoice{})
+	require.NoError(t, err)
+	assert.Empty(t, using(family))
+	assert.NoError(t, refuseIfAlbumsUsed(db, []model.Album{trips}))
+}
+
+// What is deleted goes from what frames only remember, and a widget that is no
+// longer on a page doesn't hold up anything.
+func TestDeletedPhotosAreForgottenOnPages(t *testing.T) {
+	db := setupGoogleDB(t)
+	home := model.Connection{Source: model.SourceImmich, Name: "Home"}
+	work := model.Connection{Source: model.SourceImmich, Name: "Work"}
+	require.NoError(t, db.Create(&home).Error)
+	require.NoError(t, db.Create(&work).Error)
+	albums := []model.Album{
+		{Source: model.SourceImmich, ExternalID: "a", ConnectionID: &home.ID},
+		{Source: model.SourceImmich, ExternalID: "b", ConnectionID: &home.ID},
+		{Source: model.SourceImmich, ExternalID: "c", ConnectionID: &work.ID},
+	}
+	require.NoError(t, db.Create(&albums).Error)
+	page := namedPage(t, db, widget.LayoutDashboard, photoItem("cards", nil), photoItem("cards", nil))
+	photos := func(connection any, ids ...uint) model.Spot {
+		return model.Spot{Settings: map[string]any{"photos": map[string]any{"source": "immich", "connection_id": connection, "album_ids": ids}}}
+	}
+	hall := &model.Device{Name: "Hall"}
+	require.NoError(t, db.Create(hall).Error)
+	set := func(source string, spots map[string]model.Spot) {
+		_, err := SetDevicePage(db, hall.ID, source, PageChoice{&page.ID, &spots})
+		require.NoError(t, err)
+	}
+	albumsOf := func(spot string) any {
+		setups, err := PageSetupsFor(db, []uint{hall.ID})
+		require.NoError(t, err)
+		picked, _ := setups[hall.ID][0].Spots[spot].Settings["photos"].(map[string]any)
+		return picked["album_ids"]
+	}
+	set(model.SourcePage, map[string]model.Spot{
+		"a": photos(home.ID, albums[0].ID, albums[1].ID, albums[2].ID), "b": photos(nil, albums[2].ID),
+	})
+	require.NoError(t, db.First(hall, hall.ID).Error)
+	assert.Equal(t, model.SourcePage, hall.Source, "with the page, which can't be deleted from now on")
+	assert.Equal(t, []any{float64(albums[0].ID), float64(albums[1].ID)}, albumsOf("a"), "without another account's")
+	users, err := FramesUsingConnection(db, work)
+	require.NoError(t, err)
+	assert.Len(t, users, 1)
+
+	// Off the page, but still in the setup
+	_, err = SavePage(db, page.ID, page.Name, page.Layout, page.Items[:1])
+	require.NoError(t, err)
+	users, err = FramesUsingConnection(db, work)
+	require.NoError(t, err)
+	assert.Empty(t, users)
+
+	// Or another widget is in its place
+	users, err = FramesUsingConnection(db, home)
+	require.NoError(t, err)
+	assert.Len(t, users, 1)
+	other, err := SavePage(db, page.ID, page.Name, page.Layout, []model.PageItem{{ID: "a", Zone: "cards", Widget: widget.Date}})
+	require.NoError(t, err)
+	assert.NotEqual(t, "a", other.Items[0].ID, "what frames have there isn't for it")
+	users, err = FramesUsingConnection(db, home)
+	require.NoError(t, err)
+	assert.Empty(t, users)
+
+	require.NoError(t, forgetOnPages(db, nil, []uint{albums[0].ID}))
+	assert.Equal(t, []any{float64(albums[1].ID)}, albumsOf("a"))
+	assert.Equal(t, []any{float64(albums[2].ID)}, albumsOf("b"))
+	require.NoError(t, forgetOnPages(db, &home.ID, []uint{albums[1].ID}))
+	assert.Nil(t, albumsOf("a"))
+	require.NoError(t, forgetOnPages(db, nil, []uint{albums[2].ID}))
+	assert.Nil(t, albumsOf("b"), "to be chosen again, not all photos")
+}
+
+// pagePhotos is a painter with a gallery of photos of width × height, each in
+// its own gray.
+func pagePhotos(t *testing.T, sizes ...[2]int) (*PagePainter, *gorm.DB, []uint) {
+	t.Helper()
+	db := setupGoogleDB(t)
+	require.NoError(t, db.AutoMigrate(&model.DeviceHistory{}))
+	dir := t.TempDir()
+	var ids []uint
+	for i, size := range sizes {
+		img := image.NewGray(image.Rect(0, 0, size[0], size[1]))
+		for p := range img.Pix {
+			img.Pix[p] = uint8(40 * (i + 1))
+		}
+		path := filepath.Join(dir, fmt.Sprintf("%d.png", i))
+		f, err := os.Create(path)
+		require.NoError(t, err)
+		require.NoError(t, png.Encode(f, img))
+		require.NoError(t, f.Close())
+		orientation := "landscape"
+		if size[1] > size[0] {
+			orientation = "portrait"
+		}
+		row := model.Image{Source: model.SourceGallery, FilePath: path, Orientation: orientation}
+		require.NoError(t, db.Create(&row).Error)
+		ids = append(ids, row.ID)
+	}
+	sources := imagesource.NewRegistry()
+	sources.Register(NewGallerySource(db, dir))
+	painter := widget.NewPainter()
+	t.Cleanup(painter.Close)
+	p := NewPagePainter(painter, weather.NewClient(), nil, nil)
+	p.UsePhotos(db, sources)
+	return p, db, ids
+}
+
+// whole is a page as a frame has it.
+func whole(t *testing.T, db *gorm.DB, layout string, items ...model.PageItem) *model.Page {
+	t.Helper()
+	page, err := CheckedPage(db, layout, items)
+	require.NoError(t, err)
+	page.ID = 7
+	return page
+}
+
+func shownOnce(t *testing.T, p *PagePainter, page *model.Page, frame model.Device) []uint {
+	t.Helper()
+	var last model.DeviceHistory
+	p.db.Order("id desc").Limit(1).Find(&last)
+	painted, err := p.PaintPage(context.Background(), page, frame, PagePicture{Width: 800, Height: 480})
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 800, 480), painted.Image.Bounds())
+	painted.Record()
+	var ids []uint
+	require.NoError(t, p.db.Model(&model.DeviceHistory{}).Where("id > ?", last.ID).Order("id").Pluck("image_id", &ids).Error)
+	return ids
+}
+
+func TestPaintPageWithPhotos(t *testing.T) {
+	p, db, ids := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60}, [2]int{80, 60}, [2]int{80, 60})
+	frame := model.Device{Name: "Hall"}
+	require.NoError(t, db.Create(&frame).Error)
+	photos := map[string]any{"source": "gallery"}
+	page := whole(t, db, widget.LayoutDashboard, photoItem("cards", photos), photoItem("cards", photos))
+
+	// Two at a time, none twice until all were there
+	first, second := shownOnce(t, p, page, frame), shownOnce(t, p, page, frame)
+	assert.ElementsMatch(t, ids, append(first, second...))
+
+	// In date order it goes on where it was, apart from the frame's own photos
+	page = whole(t, db, widget.LayoutPanel, photoItem("photo", map[string]any{"source": "gallery", "rotation_order": "oldest_first"}))
+	assert.Equal(t, ids[:1], shownOnce(t, p, page, frame))
+	require.NoError(t, RecordServed(db, frame.ID, "", ids[3:]))
+	assert.Equal(t, ids[1:2], shownOnce(t, p, page, frame))
+}
+
+// How far a frame got with the photos on a page is forgotten with the choice
+// of them.
+func TestRoundsGoWithTheirPhotos(t *testing.T) {
+	db := setupGoogleDB(t)
+	page := namedPage(t, db, widget.LayoutPanel, photoItem("photo", nil))
+	frame := model.Device{Name: "Hall"}
+	require.NoError(t, db.Create(&frame).Error)
+	choose := func(schedule, source string) string {
+		spots := map[string]model.Spot{"a": {Settings: map[string]any{"photos": map[string]any{"source": source}}}}
+		if schedule == "" {
+			_, err := SetDevicePage(db, frame.ID, model.SourcePage, PageChoice{&page.ID, &spots})
+			require.NoError(t, err)
+		} else {
+			_, err := SetScheduleBinding(db, frame.ID, schedule, model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
+			require.NoError(t, err)
+		}
+		choice := PhotoChoice{Source: source}
+		require.NoError(t, choice.check(db))
+		round := choice.round(page.ID)
+		db.Create(&model.DeviceRoundImage{DeviceID: frame.ID, ScheduleID: round, ImageID: 1})
+		return round
+	}
+	rounds := func() (names []string) {
+		db.Model(&model.DeviceRoundImage{}).Order("schedule_id").Pluck("schedule_id", &names)
+		return names
+	}
+	gallery := choose("", "gallery")
+	immich := choose("00000001", "immich")
+	assert.ElementsMatch(t, []string{gallery, immich}, rounds())
+	pexels := choose("", "pexels")
+	assert.ElementsMatch(t, []string{pexels, immich}, rounds())
+	require.NoError(t, db.Where("1 = 1").Delete(&model.DeviceScheduleBinding{}).Error)
+	require.NoError(t, db.Model(&frame).Update("source", model.SourceGallery).Error)
+	require.NoError(t, DeletePage(db, page.ID))
+	assert.Empty(t, rounds())
+}
+
+// Without a photo a page is drawn all the same, unless it lies on it.
+func TestPaintPageWithoutPhotos(t *testing.T) {
+	p, db, _ := pagePhotos(t)
+	card := whole(t, db, widget.LayoutDashboard, photoItem("cards", map[string]any{"source": "gallery"}))
+	assert.Empty(t, shownOnce(t, p, card, model.Device{ID: 1}))
+	panel := whole(t, db, widget.LayoutPanel, photoItem("photo", map[string]any{"source": "gallery"}))
+	_, err := p.PaintPage(context.Background(), panel, model.Device{ID: 1}, PagePicture{Width: 800, Height: 480})
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+func TestPhotosFitTheirSpace(t *testing.T) {
+	p, db, ids := pagePhotos(t, [2]int{60, 80}, [2]int{80, 60})
+	// The tall one beside two others
+	tall, wide := photoItem("cards", map[string]any{"source": "gallery"}), photoItem("cards", map[string]any{"source": "gallery"})
+	tall.Size = widget.CardTall
+	date := model.PageItem{Zone: "cards", Widget: widget.Date}
+	page := whole(t, db, widget.LayoutDashboard, tall, wide, date)
+	for range 3 {
+		require.NoError(t, db.Where("1 = 1").Delete(&model.DeviceRoundImage{}).Error)
+		require.NoError(t, db.Where("1 = 1").Delete(&model.DeviceHistory{}).Error)
+		assert.Equal(t, ids, shownOnce(t, p, page, model.Device{ID: 1}))
+	}
+}
+
+// A preview takes real photos, always the same, and counts none as shown.
+func TestPreviewPhotos(t *testing.T) {
+	p, db, _ := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60}, [2]int{80, 60})
+	preview := func(choice map[string]any) string {
+		page, err := CheckedPage(db, widget.LayoutPanel, []model.PageItem{photoItem("photo", choice)})
+		require.NoError(t, err)
+		html, boxes, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, "")
+		require.NoError(t, err)
+		assert.Len(t, boxes, 1)
+		return html
+	}
+	first := preview(map[string]any{"source": "gallery"})
+	for range 4 {
+		assert.Equal(t, first, preview(map[string]any{"source": "gallery"}))
+	}
+	var shown int64
+	db.Model(&model.DeviceHistory{}).Count(&shown)
+	assert.Zero(t, shown)
+	example := preview(map[string]any{})
+	assert.NotEqual(t, first, example)
+	assert.NotContains(t, example, `base64,"`, "an example until a source is chosen")
+	assert.Equal(t, example, preview(map[string]any{"source": "ai_generation", "ai_provider": "openai", "ai_prompt": "a cat"}), "nothing is made for it")
+}
+
+// What a frame still has to choose is an example, not an empty place.
+func TestPreviewOfAPageNotSetUp(t *testing.T) {
+	p, db, _ := pagePhotos(t)
+	preview := func(item model.PageItem) string {
+		page, err := CheckedPage(db, widget.LayoutDashboard, []model.PageItem{item})
+		require.NoError(t, err)
+		html, _, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, "")
+		require.NoError(t, err)
+		return html
+	}
+	for _, id := range []string{widget.Calendar, widget.Weather, widget.HAValue} {
+		sample := widget.Find(id).Sample
+		require.NotEmpty(t, sample.Data, id)
+		assert.NotContains(t, preview(model.PageItem{Zone: "cards", Widget: id}), "Nothing planned", id)
+	}
+	assert.Contains(t, preview(model.PageItem{Zone: "cards", Widget: widget.Calendar}), "Today")
+}
+
+func TestPreviewPhotosAreKeptForAWhile(t *testing.T) {
+	var c previewPhotos
+	asked := 0
+	fetch := func() (*imagesource.Response, error) { asked++; return &imagesource.Response{}, nil }
+	for i := range maxPreviewPhotos + 5 {
+		_, _ = c.get(fmt.Sprint(i), fetch)
+		_, _ = c.get(fmt.Sprint(i), fetch)
+	}
+	assert.Equal(t, maxPreviewPhotos+5, asked)
+	assert.Len(t, c.kept, maxPreviewPhotos)
+	for range 2 {
+		_, err := c.get("broken", func() (*imagesource.Response, error) { asked++; return nil, errors.New("gone") })
+		assert.Error(t, err)
+	}
+	assert.Equal(t, maxPreviewPhotos+7, asked, "asked again")
 }
 
 func TestPushPage(t *testing.T) {
@@ -226,21 +612,38 @@ func TestPushPage(t *testing.T) {
 	frame := newPushFrame(t, `{"width":800,"height":480,"display_type":"spectra6","version":"2.28.0"}`)
 	dev := &model.Device{Name: "Hall", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 800, Height: 480}
 	require.NoError(t, db.Create(dev).Error)
-	day, err := SavePage(db, dev.ID, 0, "Day", widget.LayoutDashboard, []model.PageItem{{Zone: "cards", Widget: widget.Date}})
-	require.NoError(t, err)
-	panel, err := SavePage(db, dev.ID, 0, "Panel", widget.LayoutPanel, nil)
-	require.NoError(t, err)
+	photos, _, _ := pagePhotos(t, [2]int{80, 60})
+	s.pages.UsePhotos(photos.db, photos.sources)
+	day := namedPage(t, db, widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.Date})
+	panel := namedPage(t, db, widget.LayoutPanel, photoItem("photo", nil))
 
 	require.NoError(t, s.PushPage(context.Background(), dev.ID, day.ID))
 	assert.Len(t, frame.pushed(), 1)
 	assert.NotEmpty(t, s.LargePicturePath(dev.ID))
-	assert.ErrorIs(t, s.PushPage(context.Background(), dev.ID, panel.ID), ErrInvalidPage)
+	assert.ErrorIs(t, s.PushPage(context.Background(), dev.ID, panel.ID), ErrNoPhotoChosen)
+	spots := map[string]model.Spot{"a": {Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}}
+	_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&panel.ID, &spots})
+	require.NoError(t, err)
+	require.NoError(t, s.PushPage(context.Background(), dev.ID, panel.ID), "as its schedule has it")
+	var shown int64
+	photos.db.Model(&model.DeviceHistory{}).Where("device_id = ?", dev.ID).Count(&shown)
+	assert.EqualValues(t, 1, shown, "its photo is counted")
 	assert.ErrorIs(t, s.PushPage(context.Background(), dev.ID, 99), ErrPageNotFound)
 	assert.ErrorIs(t, s.PushPage(context.Background(), 99, day.ID), ErrDeviceNotFound)
 
-	// A photo sent to it is shown all the same
-	require.NoError(t, SetFramePage(db, dev.ID, PageChoice{Set: true, ID: &day.ID}))
-	require.NoError(t, s.PushToDevice(context.Background(), dev.ID, writePNG(t, 80, 48), PhotoTaken{}))
-	require.Len(t, frame.pushed(), 2)
-	assert.NotEqual(t, frame.pushed()[0], frame.pushed()[1])
+	// A photo sent to the frame is on the page it shows its photos on
+	send := func() []byte {
+		require.NoError(t, s.PushToDevice(context.Background(), dev.ID, writePNG(t, 80, 48), PhotoTaken{}))
+		pushed := frame.pushed()
+		return pushed[len(pushed)-1]
+	}
+	onPanel := send()
+	_, err = SetScheduleBinding(db, dev.ID, "00000001", "", nil, "", nil, nil, PageChoice{})
+	require.NoError(t, err)
+	alone := send()
+	assert.NotEqual(t, onPanel, alone)
+	require.NoError(t, db.Model(dev).Updates(map[string]any{"source": model.SourcePage, "page_id": day.ID}).Error)
+	assert.Equal(t, alone, send(), "or by itself, if that has none to be around")
+	photos.db.Model(&model.DeviceHistory{}).Where("device_id = ?", dev.ID).Count(&shown)
+	assert.EqualValues(t, 1, shown)
 }

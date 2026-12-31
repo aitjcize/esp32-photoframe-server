@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -54,6 +55,8 @@ func (c ColorModel) Inks() widget.Inks {
 		return widget.InksFour
 	case c == ColorOnDevice:
 		return widget.InksAny
+	case c.GrayLevels() == 2:
+		return widget.InksTwo
 	case c.GrayLevels() > 0:
 		return widget.InksGray
 	default:
@@ -217,6 +220,24 @@ func (s *ProcessorService) MapFlatSettings(palette *photoframe.Palette, colors C
 	}, palette, colors)
 	opts[losslessInput] = ""
 	return opts
+}
+
+// TonePhoto adjusts a photo for a panel as MapProcessingSettings has a whole
+// picture adjusted, but without dithering it: for a page with flat colors
+// around the photo.
+func (s *ProcessorService) TonePhoto(photo image.Image, settings *photoframe.ProcessingSettings, palette *photoframe.Palette, colors ColorModel) (image.Image, error) {
+	opts := s.MapProcessingSettings(settings, palette, colors)
+	size := photo.Bounds()
+	opts["dimension"] = fmt.Sprintf("%dx%d", size.Dx(), size.Dy())
+	opts["scale-mode"] = "cover"
+	opts["skip-dithering"] = ""
+	opts["format"] = "png"
+	delete(opts, "background-color")
+	toned, _, err := s.ProcessImage(photo, opts)
+	if err != nil {
+		return nil, err
+	}
+	return png.Decode(bytes.NewReader(toned))
 }
 
 // losslessInput is an option for ProcessImage itself: a picture with flat

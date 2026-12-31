@@ -89,6 +89,21 @@
     return this.places();
   },
 
+  // Where the items are that can be seen; -1 is the photo
+  boxes() {
+    const box = (item, element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { item, x, y, width, height };
+    };
+    const photo = document.querySelector('.photo-area');
+    return [
+      ...(photo ? [box(-1, photo)] : []),
+      ...[...document.querySelectorAll('.slot')].map((slot) =>
+        box(Number(slot.id.slice(5)), slot.closest('.card') ?? slot)
+      ),
+    ];
+  },
+
   // Pictures lie on whole pixels; the fraction is drawn into them
   async show(pictures) {
     for (const { x, y, png, text } of pictures) {

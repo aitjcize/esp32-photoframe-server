@@ -26,6 +26,7 @@ const (
 	SizeOverlay = "overlay" // on top of a photo
 	SizePanel   = "panel"   // the side panel
 	SizeCard    = "card"    // a card on a dashboard
+	SizePhoto   = "photo"   // the photo of a layout that has one: for core/photo only
 )
 
 // Sizes are the known shapes.
@@ -43,9 +44,12 @@ const (
 	TypeDateFormat = "date_format"
 	// An entity ID of Home Assistant, or a list of them with multiple
 	TypeEntity = "ha_entity"
+	// Where photos come from, as for a frame: {source, connection_id,
+	// album_ids, …}. For core/photo only
+	TypePhotos = "photos"
 )
 
-var settingTypes = []string{TypeText, TypeNumber, TypeSwitch, TypeChoice, TypePlace, TypeCalendar, TypeDateFormat, TypeEntity}
+var settingTypes = []string{TypeText, TypeNumber, TypeSwitch, TypeChoice, TypePlace, TypeCalendar, TypeDateFormat, TypeEntity, TypePhotos}
 
 // Manifest is a widget.yaml.
 type Manifest struct {
@@ -56,7 +60,11 @@ type Manifest struct {
 	Version     string   `yaml:"version" json:"version"`
 	Sizes       []string `yaml:"sizes" json:"sizes"`
 	// Fills: it takes what room is left, so it is laid out after the others
-	Fills    bool                `yaml:"fills" json:"-"`
+	Fills bool `yaml:"fills" json:"-"`
+	// Color is what its card has until the user picks one, white without
+	Color string `yaml:"color" json:"color,omitempty"`
+	// Edge: it is a picture that fills its card up to the edges
+	Edge     bool                `yaml:"edge" json:"edge,omitempty"`
 	Settings Settings            `yaml:"settings" json:"settings"`
 	Data     map[string]DataSpec `yaml:"data" json:"-"`
 }
@@ -76,6 +84,12 @@ type Setting struct {
 	// one), and whether it can be several
 	Domain   oneOrMore `yaml:"domain" json:"domain,omitempty"`
 	Multiple bool      `yaml:"multiple" json:"multiple,omitempty"`
+}
+
+// OfFrame reports whether a setting is what a frame shows rather than how: it
+// is not part of a page, but of its setup for a frame.
+func (s *Setting) OfFrame() bool {
+	return slices.Contains([]string{TypePhotos, TypePlace, TypeCalendar, TypeEntity}, s.Type)
 }
 
 // oneOrMore is a list that can be written as its only item.
@@ -145,8 +159,12 @@ const (
 	FromCamera  = "home_assistant.camera"
 )
 
+// FromPhotos is a photo from a source of the user's.
+const FromPhotos = "photos"
+
 // sources are the known data sources: the setting type each argument takes.
 var sources = map[string]map[string]string{
+	FromPhotos:  {"photos": TypePhotos},
 	"time":      {"format": TypeDateFormat},
 	"photo":     {"format": TypeDateFormat},
 	"weather":   {"place": TypePlace},
@@ -222,8 +240,11 @@ func (m *Manifest) validate() error {
 	if len(m.Sizes) == 0 {
 		wrong("sizes: name at least one of %s", strings.Join(Sizes, ", "))
 	}
+	if m.Color != "" && !slices.Contains(Colors, m.Color) {
+		wrong("color: %q is none of %s", m.Color, strings.Join(Colors, ", "))
+	}
 	for _, size := range m.Sizes {
-		if !slices.Contains(Sizes, size) {
+		if !slices.Contains(Sizes, size) && !(size == SizePhoto && m.ID == Photo) {
 			wrong("sizes: %q is none of %s", size, strings.Join(Sizes, ", "))
 		}
 	}
@@ -238,6 +259,9 @@ func (m *Manifest) validate() error {
 		seen[s.Key] = true
 		if !slices.Contains(settingTypes, s.Type) {
 			wrong("setting %s: type %q is none of %s", s.Key, s.Type, strings.Join(settingTypes, ", "))
+		}
+		if s.Type == TypePhotos && m.ID != Photo {
+			wrong("setting %s: only %s can pick photos", s.Key, Photo)
 		}
 		if strings.TrimSpace(s.Label) == "" {
 			wrong("setting %s: label missing", s.Key)
@@ -364,6 +388,11 @@ func (s *Setting) Check(value any) error {
 		lon, hasLon := number(place["lon"])
 		if !hasLat || !hasLon || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
 			return fmt.Errorf("%s: not a place", s.Label)
+		}
+	case TypePhotos:
+		picked, _ := value.(map[string]any)
+		if source, _ := picked["source"].(string); source == "" {
+			return fmt.Errorf("%s: missing", s.Label)
 		}
 	case TypeCalendar:
 		picked, ok := value.(map[string]any)

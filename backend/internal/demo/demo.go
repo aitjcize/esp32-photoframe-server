@@ -182,9 +182,9 @@ var changes = map[string]bool{
 	"PUT /api/devices/:id/albums":                true,
 	"PUT /api/devices/:id/schedules/:sid":        true,
 	"PUT /api/devices/:id/schedules/:sid/albums": true,
-	"POST /api/devices/:id/pages":                true,
-	"PUT /api/devices/:id/pages/:page":           true,
-	"DELETE /api/devices/:id/pages/:page":        true,
+	"POST /api/pages":                            true,
+	"PUT /api/pages/:id":                         true,
+	"DELETE /api/pages/:id":                      true,
 
 	"POST /api/layout-preview": true,
 	"POST /api/crop-position":  true,

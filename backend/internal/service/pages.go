@@ -1,10 +1,12 @@
 package service
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,135 +23,184 @@ var (
 )
 
 const (
-	maxPages    = 20 // of one frame
+	maxPages    = 100
 	maxPageName = 60
 )
 
-// PageChoice is a page in a request: not named (nothing changes), null, or
-// its number, with 0 for the standard one.
-type PageChoice struct {
-	Set bool
-	ID  *uint
-}
-
-// UnmarshalJSON is only called for a field that is there.
-func (p *PageChoice) UnmarshalJSON(data []byte) error {
-	p.Set, p.ID = true, nil
-	return json.Unmarshal(data, &p.ID)
-}
-
-// PageOf is the page a frame shows, after ApplyScheduleBinding that of the
-// schedule. Without one, or with one that can't be drawn, it is the standard
-// page.
-func PageOf(db *gorm.DB, d *model.Device) widget.Page {
-	if d.PageID == nil || *d.PageID == 0 {
-		return ClassicPage(d)
-	}
-	stored, err := FindPage(db, d.ID, *d.PageID)
-	if err != nil {
-		log.Printf("device %d: page %d: %v", d.ID, *d.PageID, err)
-		return ClassicPage(d)
-	}
-	page := WidgetPage(stored)
-	if err := page.Check(); err != nil {
-		log.Printf("device %d: page %d: %v", d.ID, *d.PageID, err)
-		return ClassicPage(d)
-	}
-	return page
-}
-
 // WidgetPage is a stored page to draw, without the widgets there are no more.
-func WidgetPage(stored *model.FramePage) widget.Page {
+func WidgetPage(stored *model.Page) widget.Page {
 	page := widget.Page{Layout: stored.Layout}
 	for _, item := range stored.Items {
 		if w := widget.Find(item.Widget); w != nil {
-			page.Items = append(page.Items, widget.Item{Zone: item.Zone, Card: item.Size, Widget: w, Settings: item.Settings})
+			page.Items = append(page.Items, widget.Item{
+				Zone: item.Zone, Card: item.Size, Color: item.Color, Widget: w, Settings: item.Settings,
+			})
 		}
 	}
 	return page
 }
 
-// CheckedPage is a page as it is stored, or what is wrong with it. unfinished
-// lets widgets be without the settings they need, for a preview.
-func CheckedPage(layout string, items []model.PageItem, unfinished bool) (*model.FramePage, error) {
-	page := &model.FramePage{Layout: layout, Items: []model.PageItem{}}
-	invalid := func(format string, args ...any) (*model.FramePage, error) {
-		return nil, fmt.Errorf("%w: %s", ErrInvalidPage, fmt.Sprintf(format, args...))
+func invalidPage(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidPage, fmt.Sprintf(format, args...))
+}
+
+// checkedItem is an item with only the settings its widget has. unfinished
+// lets it be without those it needs.
+func checkedItem(db *gorm.DB, layout string, item model.PageItem, unfinished bool) (model.PageItem, error) {
+	w := widget.Find(item.Widget)
+	if w == nil {
+		return item, invalidPage("there is no widget %q", item.Widget)
 	}
+	if !slices.Contains(w.Sizes, widget.SizeOf(layout, item.Zone)) {
+		return item, invalidPage("%s can't be shown there", w.Name)
+	}
+	kept := map[string]any{}
+	for _, setting := range w.Settings {
+		value, empty := settingOf(item.Settings, &setting)
+		if err := setting.Check(value); err != nil && !(unfinished && empty) {
+			return item, invalidPage("%s: %v", w.Name, err)
+		}
+		if empty {
+			continue
+		}
+		if setting.Type == widget.TypePhotos {
+			choice, err := photoChoiceOf(value)
+			if err == nil {
+				err = choice.check(db)
+			}
+			// Not yet with all its source needs
+			if errors.Is(err, errUnfinishedChoice) && unfinished {
+				continue
+			}
+			if err != nil {
+				return item, invalidPage("%s: %v", w.Name, err)
+			}
+			value = choice.setting()
+		}
+		kept[setting.Key] = value
+	}
+	item.Settings = kept
+	return item, nil
+}
+
+// settingOf is the value of a setting, and whether that is none.
+func settingOf(settings map[string]any, setting *widget.Setting) (any, bool) {
+	value, set := settings[setting.Key]
+	empty := !set || value == nil || value == ""
+	if list, ok := value.([]any); ok {
+		empty = len(list) == 0
+	}
+	if picked, ok := value.(map[string]any); ok && setting.Type == widget.TypePhotos {
+		empty = picked["source"] == nil || picked["source"] == ""
+	}
+	return value, empty
+}
+
+// CheckedPage is a page with what a frame has on it, or what is wrong with
+// it. Widgets can still be without the settings they need, for a preview.
+func CheckedPage(db *gorm.DB, layout string, items []model.PageItem) (*model.Page, error) {
+	page := &model.Page{Layout: layout, Items: []model.PageItem{}}
 	for _, item := range items {
-		w := widget.Find(item.Widget)
-		if w == nil {
-			return invalid("there is no widget %q", item.Widget)
+		checked, err := checkedItem(db, layout, item, true)
+		if err != nil {
+			return nil, err
 		}
-		if !slices.Contains(w.Sizes, widget.SizeOf(layout, item.Zone)) {
-			return invalid("%s can't be shown there", w.Name)
-		}
-		kept := map[string]any{}
-		for _, setting := range w.Settings {
-			value, set := item.Settings[setting.Key]
-			empty := !set || value == nil || value == ""
-			if list, ok := value.([]any); ok {
-				empty = len(list) == 0
-			}
-			if err := setting.Check(value); err != nil && !(unfinished && empty) {
-				return invalid("%s: %v", w.Name, err)
-			}
-			if !empty {
-				kept[setting.Key] = value
-			}
-		}
-		item.Settings = kept
-		page.Items = append(page.Items, item)
+		page.Items = append(page.Items, checked)
 	}
 	drawn := WidgetPage(page)
 	if err := drawn.Check(); err != nil {
-		return invalid("%v", err)
+		return nil, invalidPage("%v", err)
 	}
 	return page, nil
 }
 
-// PagesFor lists the pages of a frame.
-func PagesFor(db *gorm.DB, deviceID uint) ([]model.FramePage, error) {
-	pages := []model.FramePage{}
-	return pages, db.Where("device_id = ?", deviceID).Order("id").Find(&pages).Error
+// Pages lists all pages, in the order they were made.
+func Pages(db *gorm.DB) ([]model.Page, error) {
+	pages := []model.Page{}
+	return pages, db.Order("id").Find(&pages).Error
 }
 
-// FindPage is a page of that frame.
-func FindPage(db *gorm.DB, deviceID, pageID uint) (*model.FramePage, error) {
-	var page model.FramePage
-	err := db.Where("device_id = ? AND id = ?", deviceID, pageID).Take(&page).Error
+// FindPage is the page of that number.
+func FindPage(db *gorm.DB, id uint) (*model.Page, error) {
+	var page model.Page
+	err := db.Where("id = ?", id).Take(&page).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrPageNotFound
 	}
 	return &page, err
 }
 
-// SavePage stores a new page of a frame, or changes the one numbered pageID.
-func SavePage(db *gorm.DB, deviceID, pageID uint, name, layout string, items []model.PageItem) (*model.FramePage, error) {
-	page, err := CheckedPage(layout, items, false)
+var spotID = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// asTemplate leaves out of a page what each frame has of its own on it, and
+// gives its items their IDs.
+func asTemplate(items []model.PageItem) ([]model.PageItem, error) {
+	seen := map[string]bool{}
+	out := slices.Clone(items)
+	for i := range out {
+		item := &out[i]
+		if w := widget.Find(item.Widget); w != nil {
+			item.Settings = maps.Clone(item.Settings)
+			for _, setting := range w.Settings {
+				if setting.OfFrame() {
+					delete(item.Settings, setting.Key)
+				}
+			}
+		}
+		if item.ID == "" {
+			item.ID = newSpotID()
+		}
+		if !spotID.MatchString(item.ID) || seen[item.ID] {
+			return nil, invalidPage("each widget needs an id of its own")
+		}
+		seen[item.ID] = true
+	}
+	return out, nil
+}
+
+func newSpotID() string { return strings.ToLower(rand.Text()[:8]) }
+
+// SavePage stores a new page, or changes the one numbered id.
+func SavePage(db *gorm.DB, id uint, name, layout string, items []model.PageItem) (*model.Page, error) {
+	items, err := asTemplate(items)
 	if err != nil {
 		return nil, err
+	}
+	page, err := CheckedPage(db, layout, items)
+	if err != nil {
+		return nil, err
+	}
+	hasPhoto := slices.ContainsFunc(page.Items, func(i model.PageItem) bool { return i.Zone == widget.ZonePhoto })
+	if widget.HasPhoto(layout) && !hasPhoto {
+		return nil, invalidPage("this layout needs a photo")
 	}
 	page.Name = strings.TrimSpace(name)
 	if page.Name == "" || len([]rune(page.Name)) > maxPageName {
 		return nil, fmt.Errorf("%w: enter a name of up to %d letters", ErrInvalidPage, maxPageName)
 	}
-	page.DeviceID = deviceID
 	err = db.Transaction(func(tx *gorm.DB) error {
-		if pageID != 0 {
-			stored, err := FindPage(tx, deviceID, pageID)
+		if id != 0 {
+			stored, err := FindPage(tx, id)
 			if err != nil {
 				return err
+			}
+			for i, item := range page.Items {
+				// What frames have there is for the widget it was
+				if slices.ContainsFunc(stored.Items, func(was model.PageItem) bool {
+					return was.ID == item.ID && was.Widget != item.Widget
+				}) {
+					page.Items[i].ID = newSpotID()
+				}
 			}
 			page.ID, page.CreatedAt = stored.ID, stored.CreatedAt
 			return tx.Save(page).Error
 		}
 		var count int64
-		if err := tx.Model(&model.FramePage{}).Where("device_id = ?", deviceID).Count(&count).Error; err != nil {
+		if err := tx.Model(&model.Page{}).Count(&count).Error; err != nil {
 			return err
 		}
 		if count >= maxPages {
-			return fmt.Errorf("%w: a frame can have up to %d pages", ErrInvalidPage, maxPages)
+			return fmt.Errorf("%w: there can be up to %d pages", ErrInvalidPage, maxPages)
 		}
 		return tx.Create(page).Error
 	})
@@ -159,112 +210,33 @@ func SavePage(db *gorm.DB, deviceID, pageID uint, name, layout string, items []m
 	return page, nil
 }
 
-// DeletePage removes a page. What showed it goes back to what it would show
-// without: the frame to the standard page, a schedule to the frame's.
-func DeletePage(db *gorm.DB, deviceID, pageID uint) error {
+// DeletePage removes a page, unless a frame shows it.
+func DeletePage(db *gorm.DB, id uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if _, err := FindPage(tx, deviceID, pageID); err != nil {
-			return err
-		}
-		if err := tx.Model(&model.Device{}).Where("id = ? AND page_id = ?", deviceID, pageID).
-			Update("page_id", nil).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("device_id = ? AND page_id = ? AND source = ''", deviceID, pageID).
-			Delete(&model.DeviceScheduleBinding{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&model.DeviceScheduleBinding{}).Where("device_id = ? AND page_id = ?", deviceID, pageID).
-			Update("page_id", nil).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&model.FramePage{}, pageID).Error
-	})
-}
-
-// CheckPageChoice tells whether a frame has the page.
-func CheckPageChoice(db *gorm.DB, deviceID uint, page PageChoice) error {
-	if !page.Set || page.ID == nil || *page.ID == 0 {
-		return nil
-	}
-	return errOr(FindPage(db, deviceID, *page.ID))
-}
-
-func errOr[T any](_ T, err error) error { return err }
-
-// SetFramePage sets the page of a frame, for its schedules without their own.
-func SetFramePage(db *gorm.DB, deviceID uint, page PageChoice) error {
-	if !page.Set {
-		return nil
-	}
-	if err := CheckPageChoice(db, deviceID, page); err != nil {
-		return err
-	}
-	var id any
-	if page.ID != nil && *page.ID != 0 {
-		id = *page.ID
-	}
-	return db.Model(&model.Device{}).Where("id = ?", deviceID).Update("page_id", id).Error
-}
-
-// SetSchedulePage sets the page of a schedule: nil for the frame's. It returns
-// the binding, nil if the schedule is left without one.
-func SetSchedulePage(db *gorm.DB, deviceID uint, scheduleID string, page *uint) (*model.DeviceScheduleBinding, error) {
-	if !model.ValidScheduleID(scheduleID) {
-		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
-	}
-	if err := CheckPageChoice(db, deviceID, PageChoice{Set: true, ID: page}); err != nil {
-		return nil, err
-	}
-	var b model.DeviceScheduleBinding
-	err := db.Transaction(func(tx *gorm.DB) error {
-		where := "device_id = ? AND schedule_id = ?"
-		err := tx.Where(where, deviceID, scheduleID).Take(&b).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) && page == nil {
-			return nil
-		}
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			b = model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, PageID: page,
-				RotationOrder: model.RotationRandom, URL: storedScheduleURL(tx, deviceID, scheduleID)}
-			return tx.Create(&b).Error
-		}
+		page, err := FindPage(tx, id)
 		if err != nil {
 			return err
 		}
-		if page == nil && b.Source == "" {
-			b = model.DeviceScheduleBinding{}
-			return clearScheduleBindings(tx, deviceID, []string{scheduleID})
+		if users, err := FramesShowingPage(tx, id); err != nil {
+			return err
+		} else if len(users) > 0 {
+			return &InUseError{What: fmt.Sprintf("the page %q", page.Name), Devices: users}
 		}
-		b.PageID = page
-		return tx.Model(&model.DeviceScheduleBinding{}).Where(where, deviceID, scheduleID).Update("page_id", page).Error
-	})
-	if err != nil || b.ScheduleID == "" {
-		return nil, err
-	}
-	return &b, nil
-}
-
-// pagesWithCalendar are the pages that show a calendar of the connection.
-func pagesWithCalendar(db *gorm.DB, connectionID uint) ([]uint, error) {
-	var pages []model.FramePage
-	if err := db.Find(&pages).Error; err != nil {
-		return nil, err
-	}
-	ids := []uint{}
-	for _, page := range pages {
-		for _, item := range page.Items {
-			for _, value := range item.Settings {
-				if picked, ok := value.(map[string]any); ok && calendarConnection(picked) == connectionID {
-					ids = append(ids, page.ID)
-				}
+		// Where another source is shown now, it was only remembered
+		for _, table := range []any{&model.Device{}, &model.DeviceScheduleBinding{}} {
+			if err := tx.Model(table).Where("page_id = ?", id).Update("page_id", nil).Error; err != nil {
+				return err
 			}
 		}
-	}
-	return ids, nil
+		if err := tx.Where("schedule_id LIKE ?", roundsOf(id)).Delete(&model.DeviceRoundImage{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&model.Page{}, id).Error
+	})
 }
 
-// calendarConnection is the account of a calendar setting, 0 for the first.
-func calendarConnection(picked map[string]any) uint {
+// connectionOf is the connection_id of a setting, 0 for the first or any.
+func connectionOf(picked map[string]any) uint {
 	switch id := picked["connection_id"].(type) {
 	case *uint: // From a frame's settings
 		if id != nil {
@@ -274,4 +246,13 @@ func calendarConnection(picked map[string]any) uint {
 		return uint(id)
 	}
 	return 0
+}
+
+// asJSON is a value as it comes back from the database.
+func asJSON(in, out any) error {
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, out)
 }

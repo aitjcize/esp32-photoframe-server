@@ -14,7 +14,7 @@
 
   // Its narrowest and widest without a fixed width, 0 with nothing to show
   widths() {
-    if (this.root.className === 'card') {
+    if (this.root.classList.contains('card')) {
       const shows =
         this.root.innerText.trim() || this.root.querySelector('img, svg, canvas');
       return shows ? { min: 1, max: 1 } : { min: 0, max: 0 };
@@ -32,7 +32,7 @@
   // Leaves out [data-drop] elements from the last on until the rest fits, but
   // never the first
   fit(width, height) {
-    const card = this.root.className === 'card';
+    const card = this.root.classList.contains('card');
     this.root.style.width = `${width}px`;
     if (card) this.root.style.height = `${height}px`;
     const high = () =>

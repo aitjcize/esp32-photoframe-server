@@ -25,8 +25,9 @@ img.photo {
       <div class="zone zone-end">{{template "zone" .End}}</div>
     </div>
     {{end}}
-    <div class="cards">
-      {{range .Cards}}<div class="card {{call $.Card .}}"><div class="slot" id="slot-{{.}}"></div></div>{{end}}
+    <div class="cards" style="grid-template: repeat({{.Rows}}, minmax(0, 1fr)) / repeat({{.Cols}}, minmax(0, 1fr))">
+      {{range .Cards}}<div class="card {{.Kind}}" style="grid-area: {{.Row}} / {{.Col}} / span {{.Rows}} / span {{.Cols}}; background: {{.Paper}}"><div class="slot" id="slot-{{.Item}}"></div></div>
+      {{end}}
     </div>
   </div>
   {{else}}

@@ -106,7 +106,7 @@ func TestCoreWidgetsLoad(t *testing.T) {
 	// What the web page gets of one
 	data, err := json.Marshal(Find(HACamera))
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"id":"core/ha-camera","name":"Camera","version":"1.0.0","sizes":["card"],
+	assert.JSONEq(t, `{"id":"core/ha-camera","name":"Camera","version":"1.0.0","sizes":["card"],"edge":true,
 		"description":"A picture from a camera of Home Assistant, taken when the frame updates",
 		"settings":[{"key":"entity","type":"ha_entity","label":"Camera","domain":["camera","image"],"required":true}]}`, string(data))
 	assert.Nil(t, Find("core/clock"))

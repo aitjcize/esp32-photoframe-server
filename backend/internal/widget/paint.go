@@ -14,6 +14,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -129,7 +130,8 @@ type Drawn struct {
 func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
 	defer cancel()
-	page, items, done, err := p.compose(ctx, &scene, true)
+	scene.SendPhoto = true
+	page, items, done, err := p.compose(ctx, &scene)
 	if err != nil {
 		return Result{}, err
 	}
@@ -150,35 +152,67 @@ func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
 
 // PreviewHTML is the scene as a page for a browser to show at its width ×
 // height. The widgets in it are pictures, so none of their code runs there. It
-// has no photo: each one's address is "data:image/jpeg;base64,", for the
-// browser to put one there. The scene's only decides where cover crops it.
-func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, error) {
+// has no photo without SendPhoto: each one's address is
+// "data:image/jpeg;base64,", for the browser to put one there. The scene's only
+// decides where cover crops it. The boxes are where its items are.
+func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, []Box, error) {
 	if len(scene.Items) == 0 {
 		if err := scene.Check(); err != nil {
-			return "", err
+			return "", nil, err
 		}
-		return scene.html(false)
+		html, err := scene.html(func(int) bool { return true })
+		return html, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
 	defer cancel()
-	page, _, done, err := p.compose(ctx, &scene, false)
+	page, _, done, err := p.compose(ctx, &scene)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer done()
+	boxes := []Box{}
+	if err := call(page, layoutJS, "boxes", &boxes); err != nil {
+		return "", nil, fmt.Errorf("failed to read the page: %w", err)
+	}
+	for i, item := range scene.Items {
+		if item.Zone == ZonePhoto {
+			boxes = slices.Insert(boxes, 0, photoBox(boxes, i)...)
+		}
+	}
 	html, err := page.HTML()
 	if err != nil {
-		return "", fmt.Errorf("failed to read the page: %w", err)
+		return "", nil, fmt.Errorf("failed to read the page: %w", err)
 	}
-	return "<!DOCTYPE html>\n" + html, nil
+	return "<!DOCTYPE html>\n" + html, slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 }), nil
 }
 
-func (s *Scene) html(withPhoto bool) (string, error) {
+// Box is where an item is on the page, in px.
+type Box struct {
+	Item   int     `json:"item"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// photoBox is the box of the page's photo, which the page calls item -1.
+func photoBox(boxes []Box, item int) []Box {
+	for _, b := range boxes {
+		if b.Item == -1 {
+			b.Item = item
+			return []Box{b}
+		}
+	}
+	return nil
+}
+
+// html is the page before its widgets are put on it, with room for those shown.
+func (s *Scene) html(shown func(i int) bool) (string, error) {
 	photo, position := "", ""
 	if HasPhoto(s.Layout) {
 		position = s.photoPosition()
 	}
-	if withPhoto && s.Photo != nil {
+	if s.SendPhoto && s.Photo != nil {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, s.Photo, &jpeg.Options{Quality: 90}); err != nil {
 			return "", fmt.Errorf("failed to encode photo: %w", err)
@@ -189,13 +223,28 @@ func (s *Scene) html(withPhoto bool) (string, error) {
 	for i, item := range s.Items {
 		zones[item.Zone] = append(zones[item.Zone], i)
 	}
+	type card struct {
+		cell
+		Item        int
+		Paper, Kind string
+	}
+	board, items := s.grid(shown)
+	var cards []card
+	for n, i := range items {
+		one := card{cell: board.Cells[n], Item: i, Kind: s.Items[i].color()}
+		one.Col, one.Row = one.Col+1, one.Row+1 // CSS counts from 1
+		one.Paper, _, _ = s.itemColors(s.Items[i])
+		if s.Items[i].Widget.Edge {
+			one.Kind += " edge"
+		}
+		cards = append(cards, one)
+	}
 	var out strings.Builder
 	err := layoutTemplate.Execute(&out, map[string]any{
 		"CSS": layoutCSS, "Layout": s.Layout, "Width": s.Width, "Height": s.Height, "Portrait": s.portrait(),
 		"Fit": s.DisplayMode == "fit", "Bars": s.Bars, "PhotoPosition": position, "Photo": photo,
 		"Sizes": s.textSizes(), "Any": len(s.Items) > 0,
-		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody], "Cards": zones[ZoneCards],
-		"Card": func(i int) string { return s.Items[i].Card },
+		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody], "Cards": cards, "Cols": board.Cols, "Rows": board.Rows,
 	})
 	return out.String(), err
 }
@@ -206,7 +255,7 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 	for _, setting := range item.Widget.Settings {
 		// For the data only. A calendar's id is an email address.
 		switch setting.Type {
-		case TypePlace, TypeCalendar, TypeEntity:
+		case TypePlace, TypeCalendar, TypeEntity, TypePhotos:
 			delete(settings, setting.Key)
 		}
 	}
@@ -223,17 +272,14 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 	if err != nil {
 		return "", err
 	}
-	font, ink := "", "#000"
+	font := ""
 	if strings.Contains(item.Widget.HTML, "icon") {
 		font = p.font
 	}
-	if s.Layout == LayoutOverlay {
-		ink = "#fff"
-	}
 	var out strings.Builder
 	err = widgetTemplate.Execute(&out, map[string]any{
-		"CSS": baseCSS, "Font": font, "Ink": ink, "Sizes": s.variables(),
-		"Card": item.Zone == ZoneCards, "Given": string(given), "HTML": item.Widget.HTML,
+		"CSS": baseCSS, "Font": font, "Sizes": s.variables(item),
+		"Card": item.Zone == ZoneCards, "Edge": item.Widget.Edge, "Given": string(given), "HTML": item.Widget.HTML,
 	})
 	return out.String(), err
 }
@@ -340,7 +386,7 @@ func each(drawings []*drawing, do func(i int, d *drawing) error) {
 }
 
 // compose returns the page with everything in its place. Call done after.
-func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.Page, []Drawn, func(), error) {
+func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, func(), error) {
 	if err := s.Check(); err != nil {
 		return nil, nil, nil, err
 	}
@@ -361,6 +407,8 @@ func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.P
 	drawings := make([]*drawing, len(s.Items))
 	for i, item := range s.Items {
 		drawings[i] = &drawing{widget: item.Widget, card: item.Zone == ZoneCards, limit: p.limit(item.Widget), free: func() {}}
+		// The photo is part of the layout
+		drawings[i].Empty = item.Zone == ZonePhoto
 	}
 	// At the same time: one that is stuck takes a while
 	freeAll := sync.OnceFunc(func() {
@@ -409,7 +457,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene, withPhoto bool) (*rod.P
 		return nil
 	})
 
-	html, err := s.html(withPhoto)
+	html, err := s.html(func(i int) bool { return drawings[i].Err == nil && !drawings[i].Empty })
 	if err != nil {
 		done()
 		return nil, nil, nil, err

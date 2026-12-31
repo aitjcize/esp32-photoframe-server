@@ -251,6 +251,9 @@ func (t *TopicSource) SetSyncTopics(topics []string) error {
 			// Album has no soft-delete, so this is a real DELETE and the album's
 			// image_album_memberships drop via ON DELETE CASCADE; the now-orphaned
 			// images are swept by gcOrphanImagesForSource below.
+			if e := forgetOnPages(tx, nil, []uint{a.ID}); e != nil {
+				return e
+			}
 			if e := tx.Delete(&model.Album{}, a.ID).Error; e != nil {
 				return e
 			}

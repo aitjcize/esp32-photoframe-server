@@ -24,7 +24,6 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
-	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/labstack/echo/v4"
@@ -179,12 +178,16 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		service.ApplyScheduleBinding(h.db, &device, c.Request().Header.Get("X-Rotation-Schedule"))
 		source = device.Source
 	}
-	page := widget.Page{Layout: widget.LayoutOverlay}
-	if deviceFound {
-		page = service.PageOf(h.db, &device)
+	// A page of widgets, in place of a photo with the frame's own page on it
+	var page *model.Page
+	if source == model.SourcePage {
+		var err error
+		if page, err = service.PageToShow(h.db, &device); err != nil {
+			h.pushWithoutImage(c, device)
+			return respondError(c, http.StatusNotFound, "the page of this device is gone: choose another one in the server")
+		}
 	}
-	withPhoto := widget.HasPhoto(page.Layout)
-	if source == "" && withPhoto {
+	if source == "" {
 		if deviceFound {
 			h.pushWithoutImage(c, device)
 		}
@@ -300,21 +303,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	var smallPhoto []byte
 	var servedImageIDs []uint
 	var taken service.PhotoTaken
-	if withPhoto {
+	if page == nil {
 		// 1.5. Get Device History for Exclusion
 		var excludeIDs []uint
 		if deviceFound {
-			// History retention: ensure we don't repeat recent 50 images
-			// Get last 50 served images for this device
-			var history []model.DeviceHistory
-			if err := h.db.Where("device_id = ?", device.ID).
-				Order("served_at desc").
-				Limit(50).
-				Find(&history).Error; err == nil {
-				for _, h := range history {
-					excludeIDs = append(excludeIDs, h.ImageID)
-				}
-			}
+			excludeIDs = service.RecentlyServed(h.db, device.ID)
 		}
 
 		// All image sources — synthetic (AI, fractal, DLA) and library-backed
@@ -393,18 +386,49 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		}
 	}
 
-	// 2. Draw the frame's page around the photo
-	var imgWithOverlay image.Image
-	if len(page.Items) > 0 || !withPhoto {
-		imgWithOverlay, err = h.pages.Paint(c.Request().Context(), page, service.PagePicture{
-			Photo: img, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH,
-			Colors: service.ColorModelFor(&device),
-		})
+	// Parse X-Color-Palette header if present
+	var palette *photoframe.Palette
+	if paletteStr := c.Request().Header.Get("X-Color-Palette"); paletteStr != "" {
+		palette = &photoframe.Palette{}
+		if err := json.Unmarshal([]byte(paletteStr), palette); err != nil {
+			fmt.Printf("Failed to parse X-Color-Palette header: %v\n", err)
+			palette = nil
+		}
+	}
+
+	// Color model (gray levels, on-device dithering): prefer the
+	// device-reported display type, falling back to the board name for
+	// firmware that predates the display_type field. Only for a known device.
+	colors := service.ColorPalette
+	if deviceFound {
+		colors = service.ColorModelFor(&device)
+	}
+
+	// 2. Draw the page, or the frame's own around the photo
+	var drawn image.Image
+	pic := service.PagePicture{
+		Photo: img, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors,
+	}
+	if page != nil {
+		pic.Tone = func(photo image.Image) (image.Image, error) {
+			return h.processor.TonePhoto(photo, settings, palette, colors)
+		}
+		painted, err := h.pages.PaintPage(c.Request().Context(), page, device, pic)
 		if err != nil {
+			h.pushWithoutImage(c, device)
+			if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, service.ErrNoPhotoChosen) {
+				return respondError(c, http.StatusNotFound, "no photos found for the page of this device")
+			}
+			return respondError(c, http.StatusInternalServerError, "render failed: "+err.Error())
+		}
+		drawn = painted.Image
+		go painted.Record()
+	} else if own := service.ClassicPage(&device); len(own.Items) > 0 {
+		if drawn, err = h.pages.Paint(c.Request().Context(), own, pic); err != nil {
 			return respondError(c, http.StatusInternalServerError, "render failed: "+err.Error())
 		}
 	} else {
-		imgWithOverlay = service.CropToFaces(img, displayMode, logicalW, logicalH)
+		drawn = service.CropToFaces(img, displayMode, logicalW, logicalH)
 	}
 
 	// 3. Tone Mapping + Thumbnail (CLI)
@@ -434,26 +458,8 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	// (X-Processing-Settings was parsed above, before the layout decision)
 
-	// 3.6. Parse X-Color-Palette header if present
-	var palette *photoframe.Palette
-	if paletteStr := c.Request().Header.Get("X-Color-Palette"); paletteStr != "" {
-		palette = &photoframe.Palette{}
-		if err := json.Unmarshal([]byte(paletteStr), palette); err != nil {
-			fmt.Printf("Failed to parse X-Color-Palette header: %v\n", err)
-			palette = nil
-		}
-	}
-
-	// Color model (gray levels, on-device dithering): prefer the
-	// device-reported display type, falling back to the board name for
-	// firmware that predates the display_type field. Only for a known device.
-	colors := service.ColorPalette
-	if deviceFound {
-		colors = service.ColorModelFor(&device)
-	}
-
 	headerOpts := h.processor.MapProcessingSettings(settings, palette, colors)
-	if !withPhoto {
+	if page != nil {
 		headerOpts = h.processor.MapFlatSettings(palette, colors)
 	}
 	for k, v := range headerOpts {
@@ -465,8 +471,8 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 	// A page that looks as it did needs no refresh of the panel. Not when there
 	// are settings to deliver: the frame takes none with a 304.
 	synced := false
-	if !withPhoto {
-		tag := pictureTag(imgWithOverlay, procOptions)
+	if page != nil {
+		tag := pictureTag(drawn, procOptions)
 		if tag != "" {
 			c.Response().Header().Set("ETag", tag)
 		}
@@ -477,11 +483,11 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 				return c.NoContent(http.StatusNotModified)
 			}
 		}
-		c.Response().Header().Set("X-Image-Id", fmt.Sprintf("page-%d", *device.PageID))
+		c.Response().Header().Set("X-Image-Id", fmt.Sprintf("page-%d", page.ID))
 	}
 
 	log.Println("Processing image with options: ", procOptions)
-	processedBytes, large, err := h.processor.ProcessImage(imgWithOverlay, procOptions)
+	processedBytes, large, err := h.processor.ProcessImage(drawn, procOptions)
 	if err != nil {
 		fmt.Printf("Processor failed: %v\n", err)
 		return respondError(c, http.StatusInternalServerError, "processor service failed: "+err.Error())

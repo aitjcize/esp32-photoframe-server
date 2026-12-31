@@ -1,0 +1,11 @@
+api: 1
+id: core/photo
+name: Photo
+description: Photos from one of your sources, another one each time the frame updates
+version: 1.0.0
+sizes: [photo, card]
+edge: true
+settings:
+  photos: { type: photos, label: Photos from, required: true }
+data:
+  photo: { from: photos, photos: $photos }

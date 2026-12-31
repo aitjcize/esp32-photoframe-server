@@ -18,6 +18,23 @@
     font-size: var(--secondary-size);
     white-space: nowrap;
   }
+  .card .item {
+    font-size: 1em;
+    line-height: 1.25;
+    padding-top: 0.38em;
+    gap: 0 0.5em;
+    font-weight: 500;
+  }
+  .card .head {
+    padding-bottom: 0.2em;
+  }
+  .ring {
+    flex: none;
+    width: 1.05em;
+    height: 1.05em;
+    border: max(2px, 0.13em) solid var(--ink);
+    border-radius: 50%;
+  }
   .nothing {
     font-size: var(--body-size);
     padding-top: 0.3em;
@@ -34,21 +51,26 @@
   const { name, items, stale, error } = widget.data.list;
   const card = widget.size.name === 'card';
   const list = document.getElementById('list');
-  if (card || items?.length) {
-    list.append(
-      make(
-        'h2',
-        '',
-        (widget.settings.title || name || '\u00a0') + (stale ? ` (${stale})` : '')
-      )
-    );
+  const icon = (name) => make('span', 'icon', name);
+  const title = make(
+    'h2',
+    '',
+    (widget.settings.title || name || '\u00a0') + (stale ? ` (${stale})` : '')
+  );
+  if (card) {
+    list.append(make('div', 'head', make('span', 'dot', icon('check')), title));
+  } else if (items?.length) {
+    list.append(title);
   }
+  const lines = make('div', card ? 'lines-of' : '');
+  lines.style.setProperty('--lines', (items?.length ?? 0) + 1);
+  list.append(lines);
   for (const { title, due } of items || []) {
-    const item = make('div', 'item', make('span', 'icon', 'check_box_outline_blank'));
+    const item = make('div', 'item', card ? make('span', 'ring') : icon('circle'));
     item.dataset.drop = '';
     item.append(make('span', 'what', title));
     if (due) item.append(make('span', 'due', due));
-    list.append(item);
+    lines.append(item);
   }
   if (card && !items?.length) {
     list.append(make('div', 'nothing', error ? '–' : 'Nothing to do'));

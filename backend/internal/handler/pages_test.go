@@ -4,15 +4,18 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant/hatest"
 )
 
-func pagesPath(d model.Device) string { return fmt.Sprintf("/api/devices/%d/pages", d.ID) }
+const pagesPath = "/api/pages"
 
 func dashboard(items ...map[string]any) map[string]any {
 	if items == nil {
@@ -21,11 +24,11 @@ func dashboard(items ...map[string]any) map[string]any {
 	return map[string]any{"name": "Morning", "layout": "dashboard", "items": items}
 }
 
-func (a *testApp) page(d model.Device, body map[string]any) model.FramePage {
+func (a *testApp) page(body map[string]any) model.Page {
 	a.t.Helper()
-	rec := a.admin(http.MethodPost, pagesPath(d), body)
+	rec := a.admin(http.MethodPost, pagesPath, body)
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
-	return decodeJSON[model.FramePage](a.t, rec)
+	return decodeJSON[model.Page](a.t, rec)
 }
 
 // home connects the server to a Home Assistant.
@@ -36,56 +39,182 @@ func (a *testApp) home(answers map[string]string) *hatest.Home {
 	return home
 }
 
+// noPages deletes those the server comes with.
+func (a *testApp) noPages() {
+	a.t.Helper()
+	for id := 1; id <= 2; id++ {
+		require.Equal(a.t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("%s/%d", pagesPath, id), nil).Code)
+	}
+	require.Equal(a.t, "[]\n", a.admin(http.MethodGet, pagesPath, nil).Body.String())
+}
+
+// The pages the server comes with look as the frame's own settings made a
+// photo look, so nothing changes for a frame moved to them.
+func TestDefaultPages(t *testing.T) {
+	a := newTestApp(t)
+	pages, err := service.Pages(a.db)
+	require.NoError(t, err)
+	require.Len(t, pages, 2)
+	d := model.Device{ShowDate: true, ShowPhotoDate: true, ShowWeather: true, ShowCalendar: true, WeatherLat: 1, WeatherLon: 2}
+	zones := func(page widget.Page) map[string][]string {
+		out := map[string][]string{}
+		for _, item := range page.Items {
+			if item.Widget.ID != widget.Photo {
+				out[item.Zone] = append(out[item.Zone], item.Widget.ID)
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		page          model.Page
+		layout        string
+		width, height int
+	}{
+		{pages[0], widget.LayoutOverlay, 800, 480}, {pages[0], widget.LayoutOverlay, 480, 800},
+		{pages[1], widget.LayoutPanel, 800, 480}, {pages[1], widget.LayoutStrip, 480, 800},
+	} {
+		d.Layout = c.layout
+		shown := service.WidgetPage(&c.page).Turned(c.width, c.height)
+		assert.Equal(t, c.layout, shown.Layout)
+		assert.Equal(t, zones(service.ClassicPage(&d)), zones(shown))
+		// As they are, they can be saved
+		body := map[string]any{"name": c.page.Name, "layout": c.page.Layout, "items": c.page.Items}
+		assert.Equal(t, http.StatusOK, a.admin(http.MethodPut, fmt.Sprintf("%s/%d", pagesPath, c.page.ID), body).Code)
+	}
+}
+
+func spots(id, key string, value any) map[string]any {
+	return map[string]any{id: map[string]any{"settings": map[string]any{key: value}}}
+}
+
 func TestPagesAPI(t *testing.T) {
 	a := newTestApp(t)
 	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery})
 	other, _ := a.device(model.Device{Name: "Study"})
-	value := map[string]any{"zone": "cards", "widget": "core/ha-value", "size": "wide", "settings": map[string]any{"entity": "sensor.a"}}
-	page := a.page(d, dashboard(value))
-	one := fmt.Sprintf("%s/%d", pagesPath(d), page.ID)
+	a.noPages()
+	value := map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value", "size": "wide", "color": "red",
+		"settings": map[string]any{"entity": "sensor.a", "title": "Attic"}}
+	page := a.page(dashboard(value))
+	one := fmt.Sprintf("%s/%d", pagesPath, page.ID)
 
-	rec := a.admin(http.MethodPut, one, map[string]any{"name": "Evening", "layout": "dashboard", "items": []any{value, value}})
+	rec := a.admin(http.MethodPut, one, map[string]any{"name": "Evening", "layout": "dashboard", "items": []any{value}})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	pages := decodeJSON[[]model.FramePage](t, a.admin(http.MethodGet, pagesPath(d), nil))
-	require.Len(t, pages, 1)
-	assert.Equal(t, "Evening", pages[0].Name)
-	assert.Equal(t, "sensor.a", pages[0].Items[1].Settings["entity"])
-	assert.Equal(t, "[]\n", a.admin(http.MethodGet, pagesPath(other), nil).Body.String())
+	type listed struct {
+		model.Page
+		Devices []struct {
+			Name       string
+			Unfinished bool
+		}
+	}
+	list := func() []listed { return decodeJSON[[]listed](t, a.admin(http.MethodGet, pagesPath, nil)) }
+	require.Len(t, list(), 1)
+	assert.Equal(t, "Evening", list()[0].Name)
+	assert.Equal(t, map[string]any{"title": "Attic"}, list()[0].Items[0].Settings, "what it shows is up to each frame")
+	assert.Equal(t, "red", list()[0].Items[0].Color)
+	assert.Contains(t, a.admin(http.MethodGet, pagesPath, nil).Body.String(), `"devices":[]`)
 
 	// Clients read settings without looking whether there are any
-	bare := a.admin(http.MethodPost, pagesPath(other), dashboard(map[string]any{"zone": "start", "widget": "core/date"}))
+	bare := a.admin(http.MethodPost, pagesPath, dashboard(map[string]any{"zone": "start", "widget": "core/date"}))
 	assert.Contains(t, bare.Body.String(), `"settings":{}`)
-	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, pagesPath(d), map[string]any{"name": "x", "layout": "grid"}).Code)
-	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodPut, fmt.Sprintf("%s/%d", pagesPath(other), page.ID), dashboard()).Code)
-	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, "/api/devices/999/pages", nil).Code)
-	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, pagesPath(d), nil, "").Code)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, pagesPath, map[string]any{"name": "x", "layout": "grid"}).Code)
+	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodPut, pagesPath+"/999", dashboard()).Code)
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodGet, pagesPath, nil, "").Code)
 
-	// The frame's page; a client that doesn't know of pages leaves it
+	// As the source of a frame; a client that doesn't know of pages leaves it
 	device := fmt.Sprintf("/api/devices/%d", d.ID)
 	put := func(path string, body map[string]any) int { return a.admin(http.MethodPut, path, body).Code }
-	assert.Equal(t, http.StatusOK, put(device, map[string]any{"name": "Hall", "page_id": page.ID}))
-	assert.Equal(t, http.StatusOK, put(device, map[string]any{"name": "Hall"}))
-	assert.Equal(t, page.ID, *a.reload(d).PageID)
-	assert.Equal(t, http.StatusNotFound, put(device, map[string]any{"name": "Renamed", "page_id": 999}))
+	on := func(page any, spots any) map[string]any {
+		return map[string]any{"name": "Hall", "source": "page", "page_id": page, "page_spots": spots}
+	}
+	assert.Equal(t, http.StatusBadRequest, put(device, map[string]any{"name": "Renamed", "source": "page"}))
+	assert.Equal(t, http.StatusNotFound, put(device, map[string]any{"name": "Renamed", "source": "page", "page_id": 999}))
+	bad := on(page.ID, spots("a", "entity", "nothing"))
+	bad["name"] = "Renamed"
+	assert.Equal(t, http.StatusBadRequest, put(device, bad))
 	assert.Equal(t, "Hall", a.reload(d).Name, "nothing changed")
-	assert.Equal(t, http.StatusOK, put(device, map[string]any{"name": "Hall", "page_id": 0}))
-	assert.Nil(t, a.reload(d).PageID)
+	assert.Equal(t, http.StatusNotFound, put("/api/devices/999", on(page.ID, nil)))
+	assert.Equal(t, http.StatusOK, put(device, on(page.ID, spots("a", "entity", "sensor.hall"))))
+	assert.Equal(t, http.StatusOK, put(device, map[string]any{"name": "Hall", "source": "page"}))
+	assert.Equal(t, page.ID, *a.reload(d).PageID)
 
-	// And that of a schedule
-	schedule := schedulePath(d, morningID)
-	assert.Equal(t, http.StatusOK, put(schedule, map[string]any{"source": "", "page_id": page.ID}))
-	assert.Equal(t, page.ID, *a.bindings(d)[0].PageID)
-	assert.Equal(t, http.StatusOK, put(schedule, map[string]any{"source": model.SourceFractal}))
+	// And of a schedule of another, with its own on it
+	schedule := schedulePath(other, morningID)
+	assert.Equal(t, http.StatusBadRequest, put(schedule, map[string]any{"source": "page"}))
+	assert.Equal(t, http.StatusNotFound, put(schedule, map[string]any{"source": "page", "page_id": 999}))
+	assert.Equal(t, http.StatusBadRequest, put(schedule, on(page.ID, map[string]any{})), "no entity")
+	assert.Empty(t, a.bindings(other))
+	assert.Equal(t, http.StatusOK, put(schedule, on(page.ID, spots("a", "entity", "sensor.study"))))
+	assert.Equal(t, page.ID, *a.bindings(other)[0].PageID)
+	require.Len(t, list()[0].Devices, 2)
+	assert.Equal(t, "Study", list()[0].Devices[1].Name)
+	devices := decodeJSON[[]model.Device](t, a.admin(http.MethodGet, "/api/devices", nil))
+	assert.Equal(t, "sensor.hall", devices[0].PageSetups[0].Spots["a"].Settings["entity"])
+	assert.Equal(t, "sensor.study", devices[1].PageSetups[0].Spots["a"].Settings["entity"])
+	assert.Equal(t, morningID, devices[1].PageSetups[0].ScheduleID)
+
+	// A widget added later: the frames that need setting up are named
+	assert.False(t, list()[0].Devices[0].Unfinished)
+	more := map[string]any{"zone": "cards", "widget": "core/ha-value"}
+	require.Equal(t, http.StatusOK, put(one, map[string]any{"name": "Evening", "layout": "dashboard", "items": []any{value, more}}))
+	assert.True(t, list()[0].Devices[0].Unfinished)
+
+	rec = a.admin(http.MethodDelete, one, nil)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"code":"in_use"`)
+	assert.Contains(t, rec.Body.String(), "Hall")
 	assert.Equal(t, http.StatusOK, put(schedule, map[string]any{"source": ""}))
-	assert.Equal(t, page.ID, *a.bindings(d)[0].PageID)
-	assert.Equal(t, http.StatusNotFound, put(schedule, map[string]any{"source": model.SourceFractal, "page_id": 999}))
-	assert.Empty(t, a.bindings(d)[0].Source, "nothing changed")
-	assert.Equal(t, http.StatusOK, put(schedule, map[string]any{"source": "", "page_id": nil}))
-	assert.Empty(t, a.bindings(d))
-
-	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodDelete, fmt.Sprintf("%s/%d", pagesPath(other), page.ID), nil).Code)
+	assert.Empty(t, a.bindings(other))
+	assert.Equal(t, http.StatusOK, put(device, map[string]any{"name": "Hall", "source": "gallery"}))
+	assert.Equal(t, page.ID, *a.reload(d).PageID, "remembered")
 	assert.Equal(t, http.StatusOK, a.admin(http.MethodDelete, one, nil).Code)
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodDelete, one, nil).Code)
+}
+
+// Looking at the pages takes nothing from a frame that only remembers one.
+func TestListingPagesChangesNothing(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", DeviceConfig: `{"rotate_schedules":[{"id":"` + morningID + `","source":"storage"}]}`})
+	page := uint(1)
+	require.NoError(t, a.db.Model(d).Updates(map[string]any{"source": "page", "page_id": page}).Error)
+	require.NoError(t, a.db.Create(&model.DeviceScheduleBinding{DeviceID: d.ID, ScheduleID: morningID, Source: "page", PageID: &page}).Error)
+	body := a.admin(http.MethodGet, pagesPath, nil).Body.String()
+	assert.NotContains(t, body, "Hall", "it shows its own pictures")
+	assert.Equal(t, "page", a.reload(d).Source)
+	assert.Len(t, a.bindings(d), 1)
+
+	// Nor is a page unfinished for what a schedule only remembers of it
+	hall := a.page(dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value"}))
+	e, _ := a.device(model.Device{Host: "study.local", DeviceConfig: `{"rotate_schedules":[{"id":"` + morningID + `","source":"storage"},
+		{"id":"11111111","source":"url","url":"http://server/image"}]}`})
+	require.NoError(t, a.db.Model(e).Update("name", "").Error)
+	require.NoError(t, a.db.Create(&model.DeviceScheduleBinding{DeviceID: e.ID, ScheduleID: morningID, Source: "page", PageID: &hall.ID}).Error)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(e, "11111111"),
+		map[string]any{"source": "page", "page_id": hall.ID, "page_spots": spots("a", "entity", "sensor.a")}).Code)
+	body = a.admin(http.MethodGet, pagesPath, nil).Body.String()
+	assert.Contains(t, body, `"name":"study.local"`)
+	assert.NotContains(t, body, "unfinished")
+}
+
+// An album a frame has on its page can't be deleted, and the answer names the
+// frame.
+func TestAlbumOnAPage(t *testing.T) {
+	a := newTestApp(t)
+	rec := a.admin(http.MethodPost, "/api/gallery/albums", map[string]any{"name": "Trips"})
+	require.Less(t, rec.Code, 300, rec.Body.String())
+	album := decodeJSON[struct{ ID uint }](t, rec)
+	d, _ := a.device(model.Device{Name: "Hall"})
+	page := a.page(dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/photo"}))
+	device := fmt.Sprintf("/api/devices/%d", d.ID)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, device, map[string]any{"name": "Hall", "source": "page", "page_id": page.ID,
+		"page_spots": spots("a", "photos", map[string]any{"source": "gallery", "album_ids": []uint{album.ID}})}).Code)
+	path := fmt.Sprintf("/api/gallery/albums/%d", album.ID)
+	rec = a.admin(http.MethodDelete, path, nil)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"name":"Hall"`)
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, device, map[string]any{"name": "Hall", "source": "gallery"}).Code)
+	assert.Equal(t, http.StatusOK, a.admin(http.MethodDelete, path, nil).Code)
+	devices := a.admin(http.MethodGet, "/api/devices", nil).Body.String()
+	assert.NotContains(t, devices, "album_ids", "nor remembered")
 }
 
 func TestWidgetsAPI(t *testing.T) {
@@ -100,7 +229,7 @@ func TestWidgetsAPI(t *testing.T) {
 			Sizes map[string]string
 		}
 	}](t, rec)
-	assert.Equal(t, "core/date", got.Widgets[0].ID)
+	assert.Equal(t, "core/photo", got.Widgets[0].ID)
 	assert.Equal(t, "dashboard", got.Layouts[0].ID)
 	assert.False(t, got.Layouts[0].Photo)
 	assert.Equal(t, "card", got.Layouts[0].Sizes["cards"])
@@ -136,7 +265,12 @@ func TestPreviewOfAPage(t *testing.T) {
 		rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{
 			"width": 800, "height": 480, "display_type": "bwry", "page": dashboard(items...)})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		return decodeJSON[struct{ HTML string }](t, rec).HTML
+		got := decodeJSON[struct {
+			HTML  string
+			Boxes []struct{ Item int }
+		}](t, rec)
+		assert.Len(t, got.Boxes, len(items))
+		return got.HTML
 	}
 	html := ask(map[string]any{"zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}},
 		map[string]any{"zone": "cards", "widget": "core/ha-todo"})
@@ -159,8 +293,9 @@ func TestServePageWithoutAPhoto(t *testing.T) {
 	})
 	// No photo source is needed
 	d, token := a.device(model.Device{Name: "Hall", Width: 800, Height: 480, DisplayType: "spectra6"})
-	page := a.page(d, dashboard(map[string]any{"zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}}))
-	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, morningID), map[string]any{"source": "", "page_id": page.ID}).Code)
+	page := a.page(dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value"}))
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, morningID),
+		map[string]any{"source": "page", "page_id": page.ID, "page_spots": spots("a", "entity", "sensor.a")}).Code)
 	get := func(headers ...string) (int, http.Header, int) {
 		rec := a.request(http.MethodGet, "/image", nil, token, headers...)
 		return rec.Code, rec.Header(), rec.Body.Len()
@@ -197,4 +332,41 @@ func TestServePageWithoutAPhoto(t *testing.T) {
 	code, header, _ = get(again...)
 	assert.Equal(t, http.StatusOK, code)
 	assert.NotEqual(t, tag, header.Get("ETag"))
+}
+
+// Two photos from the gallery on one page: the frame's own source isn't asked.
+func TestServePageWithPhotos(t *testing.T) {
+	requireConverter(t)
+	needsChrome(t)
+	a := newTestApp(t)
+	d, token := a.device(model.Device{Name: "Hall", Width: 800, Height: 480, DisplayType: "spectra6", Source: model.SourcePage})
+	photo := func(id, zone string) map[string]any {
+		return map[string]any{"id": id, "zone": zone, "widget": "core/photo"}
+	}
+	from := func(source string) any {
+		return map[string]any{"settings": map[string]any{"photos": map[string]any{"source": source}}}
+	}
+	show := func(page model.Page, spots map[string]any) {
+		require.Equal(t, http.StatusOK, a.admin(http.MethodPut, fmt.Sprintf("/api/devices/%d", d.ID),
+			map[string]any{"name": "Hall", "source": "page", "page_id": page.ID, "page_spots": spots}).Code)
+	}
+	require.Equal(t, http.StatusNotFound, a.request(http.MethodGet, "/image", nil, token).Code, "no page chosen")
+	page := a.page(dashboard(photo("a", "cards"), photo("b", "cards")))
+	show(page, map[string]any{"a": from("gallery"), "b": from("gallery")})
+	a.uploadPhoto(80, 48)
+	a.uploadPhoto(90, 48)
+
+	rec := a.request(http.MethodGet, "/image", nil, token)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, fmt.Sprintf("page-%d", page.ID), rec.Header().Get("X-Image-Id"))
+	assert.Eventually(t, func() bool {
+		var shown int64
+		a.db.Model(&model.DeviceHistory{}).Where("device_id = ?", d.ID).Distinct("image_id").Count(&shown)
+		return shown == 2
+	}, 5*time.Second, 20*time.Millisecond)
+
+	// Without the photo it lies on there is nothing to send
+	panel := a.page(map[string]any{"name": "Panel", "layout": "side_panel", "items": []any{photo("a", "photo")}})
+	show(panel, map[string]any{"a": from("immich")})
+	assert.Equal(t, http.StatusNotFound, a.request(http.MethodGet, "/image", nil, token).Code)
 }

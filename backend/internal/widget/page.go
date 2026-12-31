@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/faces"
@@ -14,7 +16,7 @@ const (
 	LayoutStrip   = "photo_info"    // a photo and an info strip
 	LayoutOverlay = "photo_overlay" // widgets over the bottom of a photo
 	LayoutPanel   = "side_panel"    // a photo and a side panel
-	// LayoutDashboard is a heading and cards in two columns, without a photo
+	// LayoutDashboard is a heading and cards
 	LayoutDashboard = "dashboard"
 )
 
@@ -24,6 +26,7 @@ const (
 	ZoneEnd   = "end"   // the heading's right; not in a side panel
 	ZoneBody  = "body"  // below the heading; not in an overlay
 	ZoneCards = "cards" // on a dashboard only
+	ZonePhoto = "photo" // the photo, one: not on a dashboard
 )
 
 // The spaces a card can take: one by default, or two or four of them.
@@ -35,16 +38,45 @@ const (
 
 // layoutZones are a layout's zones, in the order they are laid out.
 var layoutZones = map[string][]string{
-	LayoutStrip:   {ZoneStart, ZoneEnd, ZoneBody},
-	LayoutOverlay: {ZoneStart, ZoneEnd},
-	LayoutPanel:   {ZoneStart, ZoneBody},
+	LayoutStrip:   {ZonePhoto, ZoneStart, ZoneEnd, ZoneBody},
+	LayoutOverlay: {ZonePhoto, ZoneStart, ZoneEnd},
+	LayoutPanel:   {ZonePhoto, ZoneStart, ZoneBody},
 
 	LayoutDashboard: {ZoneStart, ZoneEnd, ZoneCards},
+}
+
+// Turned is the page for a frame that hangs the other way: the panel is beside
+// the photo on a lying one, and below it on an upright one, unless one of its
+// widgets isn't made for that.
+func (p Page) Turned(width, height int) Page {
+	as := p
+	from, to := ZoneEnd, ZoneStart
+	switch {
+	case p.Layout == LayoutPanel && height > width:
+		p.Layout, from, to = LayoutStrip, ZoneStart, ZoneEnd
+	case p.Layout == LayoutStrip && width > height:
+		p.Layout = LayoutPanel
+	default:
+		return p
+	}
+	p.Items = slices.Clone(p.Items)
+	for i := range p.Items {
+		// The weather is what the strip has at its right
+		if item := &p.Items[i]; item.Zone == from && (to == ZoneStart || item.Widget.ID == Weather) {
+			item.Zone = to
+		}
+		if item := p.Items[i]; !slices.Contains(item.Widget.Sizes, SizeOf(p.Layout, item.Zone)) {
+			return as
+		}
+	}
+	return p
 }
 
 // SizeOf is the shape of the space in a zone.
 func SizeOf(layout, zone string) string {
 	switch {
+	case zone == ZonePhoto:
+		return SizePhoto
 	case layout == LayoutOverlay:
 		return SizeOverlay
 	case layout == LayoutPanel:
@@ -80,10 +112,13 @@ func Layouts() []Layout {
 // MaxItems bounds the browser pages a picture takes.
 const MaxItems = 12
 
+// MaxPhotos bounds the photos on a page: each is fetched and converted.
+const MaxPhotos = 4
+
 // HasPhoto reports whether a layout shows a photo.
 func HasPhoto(layout string) bool { return layout != LayoutDashboard }
 
-// Page is what a frame shows next to its photo, or in place of one.
+// Page is what a frame shows: widgets, which can be next to a photo.
 type Page struct {
 	Layout string
 	Items  []Item // in a zone, in this order
@@ -93,8 +128,11 @@ type Page struct {
 type Item struct {
 	Zone     string
 	Card     string // The space it takes in ZoneCards, "" for one
+	Color    string // Of its card, "" for the widget's own
 	Widget   *Widget
 	Settings map[string]any
+	// Data is what its widget gets, when it is there already
+	Data map[string]any
 	// Sample: with its own made-up data in place of the scene's
 	Sample bool
 	// NoData: as if none of its data could be fetched
@@ -108,6 +146,8 @@ type Scene struct {
 	Inks          Inks
 	Photo         image.Image
 	DisplayMode   string // "cover" (the default) or "fit"
+	// SendPhoto: with the photo in it, also in a preview
+	SendPhoto bool
 	// Bars is the color around a photo shown whole, in place of its blurred copy
 	Bars string
 	// Now is the time to show, in the frame's time zone
@@ -132,7 +172,8 @@ type Inks int
 const (
 	InksSix  Inks = iota // red, yellow, blue and green
 	InksFour             // red and yellow
-	InksGray             // shades of gray, at least by dithering
+	InksGray             // shades of gray
+	InksTwo              // none
 	InksAny              // the frame finds the nearest to any color itself
 )
 
@@ -145,19 +186,88 @@ func (i Inks) colors() [][2]string {
 		blue, green = "#000", "#000"
 	case InksGray:
 		red, yellow, blue, green = "#000", "#aaa", "#000", "#000"
+	case InksTwo:
+		red, yellow, blue, green = "#000", "#000", "#000", "#000"
 	}
 	return [][2]string{{"red", red}, {"yellow", yellow}, {"blue", blue}, {"green", green}}
 }
 
-// variables are the CSS variables a widget can use.
-func (s *Scene) variables() [][2]string {
+// variables are the CSS variables an item's widget can use.
+func (s *Scene) variables(item Item) [][2]string {
 	// The converter does the same to a page with a photo as a whole, and so
 	// does a frame that finds the colors itself
 	brightness := "1"
 	if !HasPhoto(s.Layout) && s.Inks != InksAny {
 		brightness = "0.78"
 	}
-	return append(append(s.textSizes(), s.Inks.colors()...), [2]string{"photo-brightness", brightness})
+	paper, ink, accent := s.itemColors(item)
+	colors := s.Inks.colors()
+	if item.Zone == ZoneCards && item.color() != White {
+		// On a colored card only one is sure to be seen
+		for i := range colors {
+			colors[i][1] = ink
+		}
+	}
+	return append(append(s.textSizes(), colors...), [][2]string{
+		{"paper", paper}, {"ink", ink}, {"accent", accent}, {"photo-brightness", brightness},
+	}...)
+}
+
+// The colors a card can have.
+const (
+	White  = "white"
+	Black  = "black"
+	Red    = "red"
+	Yellow = "yellow"
+	Blue   = "blue"
+	Green  = "green"
+)
+
+// Colors are the known ones.
+var Colors = []string{White, Black, Red, Yellow, Blue, Green}
+
+// color is what an item's card has.
+func (i *Item) color() string {
+	if i.Color != "" {
+		return i.Color
+	}
+	if i.Widget.Color != "" {
+		return i.Widget.Color
+	}
+	return White
+}
+
+// itemColors are what an item is drawn on, with, and what stands out there.
+func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
+	switch {
+	case item.Zone == ZoneCards:
+		return s.Inks.card(item.color())
+	case s.Layout == LayoutOverlay:
+		return "#000", "#fff", "#fff"
+	}
+	return s.Inks.card(White)
+}
+
+// card are the colors of a card as CSS: the paper, what is written on it, and
+// what stands out there. A color the panel lacks is one it can show.
+func (i Inks) card(color string) (paper, ink, accent string) {
+	for _, one := range i.colors() {
+		if one[0] == color {
+			paper = one[1]
+		}
+	}
+	blue := i.colors()[2][1]
+	switch {
+	case color == Black, paper == "#000":
+		return "#000", "#fff", "#fff"
+	case color == Yellow && i == InksGray:
+		return "#fff", "#000", blue // Text is hard to read on dots
+	case color == Yellow:
+		return paper, "#000", "#000"
+	case paper == "":
+		return "#fff", "#000", blue
+	}
+	return paper, "#fff", "#fff"
 }
 
 // Check tells what is wrong with the page.
@@ -169,6 +279,7 @@ func (p *Page) Check() error {
 	if len(p.Items) > MaxItems {
 		return fmt.Errorf("more than %d widgets on a page", MaxItems)
 	}
+	photos, main := 0, 0
 	for _, item := range p.Items {
 		if item.Widget == nil {
 			return fmt.Errorf("a widget on the page is missing")
@@ -179,6 +290,19 @@ func (p *Page) Check() error {
 		}
 		if !found {
 			return fmt.Errorf("layout %s has no zone %q", p.Layout, item.Zone)
+		}
+		if item.Widget.ID == Photo {
+			if photos++; photos > MaxPhotos {
+				return fmt.Errorf("more than %d photos on a page", MaxPhotos)
+			}
+		}
+		if item.Zone == ZonePhoto {
+			if main++; main > 1 {
+				return fmt.Errorf("a page has one photo to put widgets on")
+			}
+		}
+		if item.Color != "" && (item.Zone != ZoneCards || !slices.Contains(Colors, item.Color)) {
+			return fmt.Errorf("only a card can have a color, one of %s", strings.Join(Colors, ", "))
 		}
 		switch item.Card {
 		case "":
@@ -207,7 +331,8 @@ func (s *Scene) textSizes() [][2]string {
 		{name: "icon-size", over: 13.5, small: 9.0, large: 8.8},
 		{name: "small-icon-size", over: 8.3, small: 6.0, large: 5.5},
 		{name: "padding", over: 3.6, small: 2.4, large: 3.1},
-		{name: "gap", over: 2.6, small: 1.6, large: 2.1},
+		{name: "gap", over: 2.6, small: 1.8, large: 2.4},
+		{name: "radius", over: 3, small: 2.4, large: 3.4}, // Of a card's corners
 		// The one number a widget is about
 		{name: "value-size", over: 9, small: 7.5, large: 8.4},
 	}

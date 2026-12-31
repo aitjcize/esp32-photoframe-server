@@ -26,7 +26,7 @@ func database(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "demo.db")), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Setting{}, &model.Device{}, &model.DeviceScheduleBinding{}))
+	require.NoError(t, db.AutoMigrate(&model.User{}, &model.UserSession{}, &model.Setting{}, &model.Device{}, &model.DeviceScheduleBinding{}, &model.PageSetup{}))
 	// What Prepare closes is closed for the whole process
 	only, transport := photoframe.Only, imageops.Download.Transport
 	t.Cleanup(func() {

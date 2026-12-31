@@ -1,16 +1,20 @@
 package widget
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
+	"image/png"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -207,12 +211,76 @@ func TestCalendarPicksItsEvents(t *testing.T) {
 	}
 }
 
+// Without its data a widget may have nothing to say, but it doesn't fail.
+func TestCoreWidgetsWithoutData(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	for _, w := range All() {
+		if w.ID == Photo || !slices.Contains(w.Sizes, "card") {
+			continue
+		}
+		s := scene(LayoutDashboard, 800, 480, Item{Zone: ZoneCards, Widget: w, NoData: true})
+		item := paint(t, p, s).Items[0]
+		assert.NoError(t, item.Err, w.ID)
+		assert.Empty(t, item.Problems, w.ID)
+	}
+}
+
+// Cards from the smallest to the tallest show whole events, as many as fit.
+func TestCardsFitWhatTheyShow(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	var titles []string
+	for i := range 10 {
+		titles = append(titles, fmt.Sprintf("Event %d.", i))
+	}
+	for _, size := range [][2]int{{800, 480}, {400, 300}, {480, 800}} {
+		events := Item{Zone: ZoneCards, Widget: Find(Calendar)}
+		weather := Item{Zone: ZoneCards, Widget: Find(Weather)}
+		s := scene(LayoutDashboard, size[0], size[1], events, weather, weather, events, weather, weather)
+		s.Sources["calendar"] = always(dayOf(titles...))
+		s.Sources["weather"] = always(map[string]any{"temperature": -12.0, "humidity": 100, "description": "Thunderstorm", "icon": "cloud"})
+		for i, item := range paint(t, p, s).Items {
+			require.NoError(t, item.Err)
+			if s.Items[i].Widget.ID == Calendar {
+				assert.Contains(t, item.Text, "Event 0.", size)
+				assert.NotContains(t, item.Text, "Event 9.", size)
+			} else {
+				assert.Contains(t, item.Text, "-12°", size)
+				assert.Contains(t, item.Text, "100%", size)
+			}
+			assert.False(t, item.Cut, "%v: %d %s", size, i, item.Text)
+		}
+	}
+}
+
+// A card stays when there is nothing on it, and says so.
+func TestCalendarCardWithoutEvents(t *testing.T) {
+	t.Parallel()
+	s := scene(LayoutDashboard, 800, 480, Item{Zone: ZoneCards, Widget: Find(Calendar)})
+	s.Sources["calendar"] = always(map[string]any{"events": []any{}})
+	card := paint(t, painter(t), s).Items[0]
+	assert.False(t, card.Empty)
+	assert.False(t, card.Cut)
+	assert.Regexp(t, `Today\s+Nothing planned$`, card.Text)
+}
+
+// An example keeps what is set already, and the sample stays as it is.
+func TestSampleKeepsTheLook(t *testing.T) {
+	item := Item{Widget: Find(HAValues), Sample: true}
+	usual := item.values()["title"]
+	require.NotEmpty(t, usual)
+	item.Settings = map[string]any{"title": "Attic"}
+	assert.Equal(t, "Attic", item.values()["title"])
+	assert.Equal(t, usual, item.Widget.Sample.Settings["title"])
+}
+
 // The preview has the widgets as pictures: none of their code runs in the
 // browser that shows it.
 func TestPreviewHasNoWidgetCode(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	html, err := p.PreviewHTML(context.Background(), scene(LayoutOverlay, 800, 480,
+	html, _, err := p.PreviewHTML(context.Background(), scene(LayoutOverlay, 800, 480,
 		Item{Zone: ZoneStart, Widget: custom(`<b>Hello</b><script>window.name = "x"</script>`)}))
 	require.NoError(t, err)
 	assert.NotContains(t, html, "<script")
@@ -525,6 +593,7 @@ func TestDashboard(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	fills := custom(`<style>#all { height: 100%; background: #00f; color: #fff }</style><div id="all">A</div>`)
+	fills.ID = "core/test" // With the time for ours, on a busy machine
 	card := func(size string) Item { return Item{Zone: ZoneCards, Widget: fills, Card: size} }
 	for _, size := range [][2]int{{800, 480}, {480, 800}, {400, 300}, {1600, 1200}} {
 		w, h := size[0], size[1]
@@ -543,15 +612,76 @@ func TestDashboard(t *testing.T) {
 		}
 	}
 
-	// A tall one next to two, and an empty one leaves its place to the next
-	s := scene(LayoutDashboard, 800, 480, card(CardTall), Item{Zone: ZoneCards, Widget: custom(`<div></div>`)}, card(""), card(""))
+	// An empty one leaves its place to the others
+	s := scene(LayoutDashboard, 800, 480, card(""), Item{Zone: ZoneCards, Widget: custom(`<div></div>`)}, card(""))
 	res := paint(t, p, s)
 	assert.True(t, res.Items[1].Empty)
-	assert.True(t, isBlue(res.Image, 200, 240))
-	assert.True(t, isBlue(res.Image, 600, 120) && isBlue(res.Image, 600, 360))
-	assert.False(t, isBlue(res.Image, 600, 240))
+	assert.True(t, isBlue(res.Image, 200, 60) && isBlue(res.Image, 600, 420))
+
+	// A card has its color up to its edges
+	red := card("")
+	red.Widget, red.Color = custom(`<b id="word">A</b>`), Red
+	res = paint(t, p, scene(LayoutDashboard, 800, 480, red))
+	r, g, _, _ := res.Image.At(400, 440).RGBA()
+	assert.True(t, r > 0xf000 && g < 0x1000)
 
 	paint(t, p, scene(LayoutDashboard, 800, 480)) // Nothing on it yet
+}
+
+func dataPhoto(t *testing.T, img image.Image) string {
+	t.Helper()
+	var out bytes.Buffer
+	require.NoError(t, png.Encode(&out, img))
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out.Bytes())
+}
+
+// A photo fills its card, with its faces in view.
+func TestPhotoCard(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	// Blue at its left end
+	photo := solid(400, 100, color.RGBA{0, 255, 0, 255}).(*image.RGBA)
+	draw.Draw(photo, image.Rect(0, 0, 60, 100), image.NewUniform(blue), image.Point{}, draw.Src)
+	data := map[string]any{"image": dataPhoto(t, photo), "width": 400, "height": 100}
+	show := func() image.Image {
+		item := Item{Zone: ZoneCards, Widget: Find(Photo), Data: map[string]any{"photo": data}}
+		res := paint(t, p, scene(LayoutDashboard, 480, 480, item))
+		require.NoError(t, res.Items[0].Err)
+		assert.Empty(t, res.Items[0].Problems)
+		return res.Image
+	}
+	assert.False(t, isBlue(show(), 60, 240), "around the center")
+	data["keep"] = map[string]any{"x": 0, "y": 0.2, "w": 0.1, "h": 0.5}
+	img := show()
+	assert.True(t, isBlue(img, 60, 240) && isBlue(img, 60, 30))
+	assert.False(t, dark(img, 13, 13), "round corners")
+	data = map[string]any{"error": "not available"}
+	show()
+}
+
+// The boxes tell where to tap an item in a preview.
+func TestPreviewBoxes(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: Find(Date)}, Item{Zone: ZonePhoto, Widget: Find(Photo)})
+	html, boxes, err := p.PreviewHTML(context.Background(), s)
+	require.NoError(t, err)
+	assert.Contains(t, html, `base64,"`, "for the browser to fill in")
+	require.Len(t, boxes, 2)
+	assert.Equal(t, Box{Item: 1, Width: 640, Height: 480}, boxes[0], "the photo, below the others")
+	assert.Equal(t, 0, boxes[1].Item)
+	assert.Greater(t, boxes[1].X, 640.0)
+	s.SendPhoto = true
+	html, _, err = p.PreviewHTML(context.Background(), s)
+	require.NoError(t, err)
+	assert.NotContains(t, html, `base64,"`)
+
+	card := Item{Zone: ZoneCards, Widget: Find(Date)}
+	_, boxes, err = p.PreviewHTML(context.Background(), scene(LayoutDashboard, 800, 480, card, Item{Zone: ZoneCards, Widget: custom("")}, card))
+	require.NoError(t, err)
+	require.Len(t, boxes, 2)
+	assert.Equal(t, []int{0, 2}, []int{boxes[0].Item, boxes[1].Item}, "not one that shows nothing")
+	assert.Greater(t, boxes[0].Width, 350.0, "the whole card")
 }
 
 func TestCardDropsWhatDoesNotFit(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 )
 
@@ -20,11 +21,16 @@ func respondInUse(c echo.Context, err error) (bool, error) {
 	if !errors.As(err, &inUse) {
 		return false, nil
 	}
-	devices := make([]map[string]any, 0, len(inUse.Devices))
-	for i, d := range inUse.Devices {
-		devices = append(devices, map[string]any{"id": d.ID, "name": inUse.DeviceNames()[i]})
-	}
 	return true, c.JSON(http.StatusConflict, map[string]any{
-		"error": inUse.Error(), "code": inUseCode, "devices": devices,
+		"error": inUse.Error(), "code": inUseCode, "devices": namedDevices(inUse.Devices),
 	})
+}
+
+func namedDevices(devices []model.Device) []namedDevice {
+	names := (&service.InUseError{Devices: devices}).DeviceNames()
+	out := make([]namedDevice, 0, len(devices))
+	for i, d := range devices {
+		out = append(out, namedDevice{ID: d.ID, Name: names[i]})
+	}
+	return out
 }
