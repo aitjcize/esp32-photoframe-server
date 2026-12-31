@@ -1,26 +1,24 @@
 package btwake
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant"
 )
 
 // Longer than the integration's own limit, whose answer says what happened
 const homeAssistantTimeout = 40 * time.Second
 
 var (
-	ErrHomeAssistantAddress = errors.New("enter an address such as http://homeassistant.local:8123")
-	ErrHomeAssistantToken   = errors.New("Home Assistant refused the access token")
+	ErrHomeAssistantAddress = homeassistant.ErrAddress
+	ErrHomeAssistantToken   = homeassistant.ErrToken
 	ErrHomeAssistantService = errors.New("Home Assistant cannot wake frames yet: install or update its ESP32 PhotoFrame integration and add a frame to it")
 	ErrHomeAssistantOffline = errors.New("Home Assistant did not answer at this address")
 
@@ -140,25 +138,5 @@ func (h *HomeAssistant) Check(ctx context.Context) error {
 }
 
 func (h *HomeAssistant) request(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
-	base, err := url.Parse(strings.TrimSpace(h.URL))
-	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
-		return 0, nil, ErrHomeAssistantAddress
-	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(base.String(), "/")+path, bytes.NewReader(body))
-	if err != nil {
-		return 0, nil, ErrHomeAssistantAddress
-	}
-	req.Header.Set("Authorization", "Bearer "+h.Token)
-	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{
-		// The token is for this address only
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	return resp.StatusCode, answer, err
+	return (&homeassistant.Client{URL: h.URL, Token: h.Token}).Do(ctx, method, path, body)
 }
