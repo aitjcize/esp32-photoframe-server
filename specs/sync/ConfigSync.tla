@@ -373,7 +373,7 @@ DashRetry ==
     /\ \E t \in SavePushes(db.ver, db.cfg, db.p, db.rec) : tasks' = tasks \cup {t}
     /\ UNCHANGED <<now, db, fr, fx, locked, tried, want, fails, crashes, stale>>
 
-\* A schedule shown in the dashboard gets a photo source of its own
+\* A schedule shown in the dashboard gets a photo source or page of its own
 Bind ==
     /\ ~db.cfg.old
     /\ \E i \in db.cfg.s \ db.bind : db' = [db EXCEPT !.bind = db.bind \cup {i}]

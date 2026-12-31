@@ -32,6 +32,7 @@ This is the optional companion server of [ESP32 PhotoFrame](https://github.com/a
 - **Gives every frame its own plan.** Family albums in the morning and art in the evening: each schedule has its own source and albums.
 - **Fits the picture to the frame.** It crops to the frame's shape without cutting off faces, and can put two photos side by side when one would leave half the frame empty.
 - **Adds what you want to see.** Today's date, when the photo was taken, the weather and your calendar, over the picture or beside it.
+- **Shows your home.** Make a dashboard of Home Assistant's values, charts, calendars and to-do lists, and have the frame show it in the morning and photos for the rest of the day.
 - **Manages the frames.** Change their settings here, even while they sleep: they pick them up when they next wake.
 
 | Photos from all your sources | The date and weather, as the frame will show them |

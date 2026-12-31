@@ -1,6 +1,6 @@
 # Widgets: design
 
-Status, 2026-12-31: step 1 is built and not released. The rest is a plan.
+Status, 2026-12-31: steps 1 and 2 are built and not released. The rest is a plan.
 
 ## Goal
 
@@ -39,7 +39,7 @@ A **page** is what a frame shows: a layout, and the widgets in its zones.
 
 - A page belongs to one frame. "Copy to another frame" makes a separate copy, so
   editing one frame never changes another.
-- A frame has a default page. Each rotation schedule can use another one, for
+- A frame has a page, the standard photo page until another is chosen. Each rotation schedule can use another one, for
   example a dashboard at 7:00 and photos for the rest of the day.
 - A layout names its zones and gives their shape for landscape and portrait. The
   same page therefore works on every panel and in both orientations.
@@ -49,7 +49,7 @@ First layouts:
 | Layout | Zones |
 |---|---|
 | Photo with info strip, photo with overlay, photo with side panel | As today |
-| Dashboard | A header, and a grid of two columns. No photo |
+| Dashboard | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them. No photo |
 
 Zones rather than free placement, because positions chosen on an 800×480
 landscape panel don't carry over to a 1200×1600 portrait one. A layout with more
@@ -62,7 +62,12 @@ zones can be added later without changing any widget.
   downloads then replaces its copy instead of filling its storage with
   dashboards.
 - It sends an `ETag`. The firmware already skips the screen refresh when the
-  server answers 304, so an unchanged dashboard costs less battery.
+  server answers 304, so an unchanged dashboard costs less battery. While
+  settings wait to be sent to the frame it gets the whole picture, since the
+  firmware reads them only with one.
+
+It is converted without the adjustments made for photos. Fitting white to the
+panel's range left stray dots all over the paper.
 
 ## A widget
 
@@ -84,7 +89,7 @@ id: aitjcize/room-climate
 name: Room climate
 description: Temperature now and over the last day
 version: 1.0.0
-sizes: [strip, overlay, panel]   # the kinds of space it is made for
+sizes: [strip, overlay, panel, card]   # the kinds of space it is made for
 settings:
   sensor: { type: ha_entity, domain: sensor, label: Sensor, required: true }
   title:  { type: text, label: Title }
@@ -113,7 +118,7 @@ the page before the widget's own code runs:
 |---|---|
 | `settings` | What the user entered, without secrets |
 | `data` | One entry for each item under `data`, with the time it was fetched, or `error` |
-| `size` | The kind of space (`strip`, `overlay`, `panel`), whether the frame is small and hangs upright, and its width and height |
+| `size` | The kind of space (`strip`, `overlay`, `panel`, `card`), whether the frame is small and hangs upright, and its width and height |
 | `time` | The time and time zone to show. Widgets use this instead of the clock, so previews and tests can be repeated exactly |
 
 It can use:
@@ -124,13 +129,17 @@ It can use:
 - `widget.ready = promise` if it needs time before it is drawn
 - `fills: true` in the manifest to be laid out last, in the space that is left
 
-It also gets our CSS variables for text sizes, spacing and the text color, which
-grow with the panel as the overlay's always did. The panel's other colors follow
-in step 2.
+- `class="photo"` for a picture, so that it is no brighter than the paper around it
 
-**Settings types:** text, number, switch, choice, place, calendar, Home Assistant
-entity, and secret. The web page and the app both build their forms from these,
-so a new widget needs no change in either.
+It also gets our CSS variables for text sizes, spacing and colors. The sizes grow
+with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and
+`--green` are the panel's inks, and black where it lacks one.
+
+**Settings types:** `text`, `number`, `switch`, `choice`, `date_format`, `place`,
+`calendar` and `ha_entity`, and later `secret`. An `ha_entity` can name the kinds
+to pick from with `domain`, and take several with `multiple: true`. The web page
+builds its forms from these, and later the app will too, so a new widget needs no
+change in either.
 
 **IDs:** `core/…` ships with the server, `local/…` exists only on this server,
 and `author/name` comes from the registry.
@@ -143,7 +152,7 @@ The server fetches the data and the widget only receives the result.
 |---|---|---|
 | `time`, `photo` | Today's date, and when the photo was taken | 1 |
 | `weather`, `calendar` | What the overlay uses today | 1 |
-| `home_assistant.state`, `.history` | An entity's value, unit and name, or its past values | 2 |
+| `home_assistant.state`, `.states`, `.history` | An entity's value, unit, name and icon, those of several, or its past values | 2 |
 | `home_assistant.calendar`, `.todo`, `.camera` | Events, list items, a still picture | 2 |
 | `web` | JSON from a web address | 4 |
 
@@ -162,8 +171,9 @@ other data, so a widget can't send Home Assistant values out in an address.
 Addresses in the home network are refused unless the user typed them in. Secrets
 go into the server's request and never to the widget.
 
-**When a source fails,** the widget gets the last good value with its age, or
-`error` if there is none.
+**When a source fails,** the widget gets the last good value of the past day with
+`stale`, the time it is from, or `error` if there is none. A camera's picture is
+never an old one.
 
 ## Drawing
 
@@ -235,17 +245,19 @@ settings aren't converted into widgets. The advantages:
   can still be reinstalled.
 - App versions already installed keep working. They read and write the same
   settings.
-- "Customize" on a classic page creates a real page from it. From then on, the
+- "Customize" on the classic page, which the dashboard calls the standard photo
+  page, creates a real page from it. From then on, the
   old settings are kept but have no effect on that frame. Going back to the
   classic page is always possible.
 
 One detail to keep: today the date uses the time zone of the weather location,
 and only when weather is on. Otherwise it uses the server's. Classic pages keep
-doing that. New pages have a time zone setting.
+doing that. A page without weather uses Home Assistant's time zone if there is
+one.
 
-New tables: `pages` (frame, name, layout) and `page_widgets` (page, zone, order,
-widget, settings). `devices` and `device_schedule_bindings` each get an optional
-`page_id`.
+New table: `frame_pages` (frame, name, layout, and its widgets in order as JSON).
+`devices` and `device_schedule_bindings` each have an optional `page_id`. A
+schedule can have a page without a photo source of its own.
 
 ## Registry
 
