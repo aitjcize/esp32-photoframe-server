@@ -482,10 +482,7 @@ describe('Settings device dialog', () => {
       },
     });
     await click(editButton(0));
-    const advanced = Array.from(
-      document.querySelectorAll('.v-expansion-panel-title')
-    ).find((t) => t.textContent?.includes('Advanced')) as HTMLElement;
-    await click(advanced);
+    await click(tab('Firmware')!);
     expect(document.body.textContent).toContain(
       'Reopen these settings while the original frame is awake'
     );
@@ -508,11 +505,7 @@ describe('Settings device dialog', () => {
       },
     });
     await click(editButton(0));
-    await click(
-      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
-        (t) => t.textContent?.includes('Advanced')
-      ) as HTMLElement
-    );
+    await click(tab('Firmware')!);
     const selector = wrapper
       .findComponent({ name: 'ReleaseChannel' })
       .findComponent({ name: 'VSelect' });
@@ -542,26 +535,25 @@ describe('Settings device dialog', () => {
     expect(backend.calls('PUT devices/1/ota/channel')).toHaveLength(1);
   });
 
-  it('never opens an empty Advanced panel', async () => {
-    const panel = () =>
-      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
-        (t) => (t.textContent || '').includes('Advanced')
-      ) as HTMLElement | undefined;
+  it('says why there is no release channel to choose', async () => {
     await mountSettings({
       'GET devices/1/ota/channel': {
         data: { channel: '', pending: '', state: 'unsupported' },
       },
     });
     await click(editButton(0));
-    await click(panel()!);
+    await click(tab('Firmware')!);
+    expect(document.body.textContent).toContain('Current version: v2.21.0');
     expect(document.body.textContent).toContain(
       "This frame's firmware has no release channels."
     );
     // At a host not saved yet there is nothing to ask
     await click(tab('Network')!);
     await typeInto(inputByLabel('Host / IP'), '192.168.1.99');
-    await click(tab('General')!);
-    expect(panel()).toBeUndefined();
+    await click(tab('Firmware')!);
+    expect(document.body.textContent).toContain(
+      "Save the frame's new address to see its release channel."
+    );
   });
 
   it('says that a frame that never told its channel is unreachable', async () => {
@@ -571,11 +563,7 @@ describe('Settings device dialog', () => {
       },
     });
     await click(editButton(0));
-    await click(
-      Array.from(document.querySelectorAll('.v-expansion-panel-title')).find(
-        (t) => t.textContent?.includes('Advanced')
-      ) as HTMLElement
-    );
+    await click(tab('Firmware')!);
     expect(document.body.textContent).toContain('Frame unreachable.');
     expect(document.body.textContent).not.toContain('no release channels');
   });
@@ -591,11 +579,8 @@ describe('Settings device dialog', () => {
       },
     });
     await click(editButton(0));
-    const advanced = Array.from(
-      document.querySelectorAll('.v-expansion-panel-title')
-    ).find((t) => (t.textContent || '').includes('Advanced')) as HTMLElement;
-    await click(advanced);
-    // The panel is open: the auto update switch the firmware reports renders.
+    await click(tab('Firmware')!);
+    // The switch is there as the firmware reports auto_update
     expect(document.body.textContent).toContain(
       'Update firmware automatically'
     );

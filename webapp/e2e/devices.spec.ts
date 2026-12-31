@@ -533,7 +533,7 @@ test('switches the release channel independently of config sync', async ({
   const f = await frame({ channel: 'stable', config: { auto_update: false } });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await d.getByRole('tab', { name: 'Firmware' }).click();
   await choose(app, d.getByLabel('Release channel'), 'Dev');
   await expect.poll(() => f.state.channel).toBe('dev');
   await save(app);
@@ -554,7 +554,7 @@ test('the mirror setting older firmware reports is neither shown nor sent', asyn
   });
   await addFrame(app, f.host);
   const d = dialog(app);
-  await d.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await d.getByRole('tab', { name: 'Firmware' }).click();
   const autoUpdate = d.getByLabel('Update firmware automatically');
   await expect(autoUpdate).toBeVisible();
   await expect(d.getByLabel('Release channel')).toHaveCount(0);

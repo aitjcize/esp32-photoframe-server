@@ -97,6 +97,6 @@ The frame keeps its clock with a POSIX TZ rule, so a zone with daylight-saving t
 
 ## Firmware release channel
 
-On supported frames, open the frame in the **Frames** tab → **General** → **Advanced** and choose **Stable** or **Dev**. Dev follows the web flasher’s development builds and may be unstable. Automatic updates follow the selected channel. To return from a Dev build to Stable, select Stable and use **Check** and **Install** in the frame’s web interface. Selecting a channel sends a separate request right away, even if you later close the dialog without saving other settings.
+On supported frames, open the frame in the **Frames** tab → **Firmware** and choose **Stable** or **Dev**. Dev follows the web flasher’s development builds and may be unstable. Automatic updates follow the selected channel. To return from a Dev build to Stable, select Stable and use **Check** and **Install** in the frame’s web interface. Selecting a channel sends a separate request right away, even if you later close the dialog without saving other settings.
 
 If the frame is asleep or busy, the server keeps the request across restarts. It retries when the frame asks for an image. Choose **Retry now** while the frame is awake or **Cancel change** to discard a queued request. The server must be able to reach the frame’s saved address and authenticate to its HTTP API. Frames that can only make outbound connections can still switch channels in their own web interface.

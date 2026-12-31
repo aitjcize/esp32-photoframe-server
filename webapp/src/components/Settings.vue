@@ -675,6 +675,7 @@
             >Palette</v-tab
           >
           <v-tab v-if="isGrayscale" value="grayscale">Grayscale</v-tab>
+          <v-tab value="firmware">Firmware</v-tab>
         </v-tabs>
         <v-card-text>
           <v-alert
@@ -880,35 +881,6 @@
                   ></v-text-field>
                 </v-col>
               </v-row>
-              <!-- Advanced, collapsed by default. The auto update
-                             switch renders only when the firmware reports
-                             auto_update. -->
-              <v-expansion-panels
-                v-if="showsReleaseChannel || deviceSupportsAutoUpdate"
-                class="mt-2"
-                variant="accordion"
-              >
-                <v-expansion-panel title="Advanced" elevation="0">
-                  <v-expansion-panel-text>
-                    <ReleaseChannel
-                      v-if="editingDevice.id && showsReleaseChannel"
-                      :key="editingDevice.id + ':' + editingDeviceSavedHost"
-                      :device-id="editingDevice.id"
-                      :host="editingDeviceSavedHost"
-                    />
-                    <v-switch
-                      v-if="deviceSupportsAutoUpdate"
-                      v-model="deviceConfig.auto_update"
-                      label="Update firmware automatically"
-                      color="primary"
-                      density="compact"
-                      class="mt-4"
-                      hint="Checks daily and installs available updates. Returning from Dev to Stable requires a manual install."
-                      persistent-hint
-                    ></v-switch>
-                  </v-expansion-panel-text>
-                </v-expansion-panel>
-              </v-expansion-panels>
             </v-tabs-window-item>
 
             <!-- Network Tab: how this server reaches the frame. The
@@ -2168,6 +2140,33 @@
                 "
                 >Reset to defaults</v-btn
               >
+            </v-tabs-window-item>
+
+            <!-- Firmware Tab: what the frame's firmware reports of these -->
+            <v-tabs-window-item v-if="!isAddingDevice" value="firmware">
+              <div v-if="editingDevice.firmware_version" class="text-body-2">
+                Current version: {{ editingDevice.firmware_version }}
+              </div>
+              <ReleaseChannel
+                v-if="editingDevice.id && showsReleaseChannel"
+                :key="editingDevice.id + ':' + editingDeviceSavedHost"
+                class="mt-4"
+                :device-id="editingDevice.id"
+                :host="editingDeviceSavedHost"
+              />
+              <div v-else class="text-body-2 text-medium-emphasis mt-4">
+                Save the frame's new address to see its release channel.
+              </div>
+              <v-switch
+                v-if="deviceSupportsAutoUpdate"
+                v-model="deviceConfig.auto_update"
+                label="Update firmware automatically"
+                color="primary"
+                density="compact"
+                class="mt-4"
+                hint="Checks daily and installs available updates. Returning from Dev to Stable requires a manual install."
+                persistent-hint
+              ></v-switch>
             </v-tabs-window-item>
           </v-tabs-window>
         </v-card-text>
