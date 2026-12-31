@@ -57,8 +57,12 @@ export const defaultPaletteOf = (
 
 // How a board's picture is turned when the frame hangs as it is meant to:
 // BOARD_HAL_DISPLAY_ROTATION_DEG in the firmware's board_*.h.
+const UPSIDE_DOWN_PANELS = [
+  'waveshare_photopainter_73',
+  'paperlesspaper_openpaper7',
+];
 export const usualRotation = (board?: string) =>
-  board === 'waveshare_photopainter_73' ? 180 : 0;
+  board && UPSIDE_DOWN_PANELS.includes(board) ? 180 : 0;
 
 // Whether it is flipped from that; firmware takes no other angle. Without the
 // board there is no telling.

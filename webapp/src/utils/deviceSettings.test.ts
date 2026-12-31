@@ -492,6 +492,8 @@ describe('isUpsideDown', () => {
     // Its picture is turned when it hangs as it is meant to
     ['waveshare_photopainter_73', 180, false],
     ['waveshare_photopainter_73', 0, true],
+    ['paperlesspaper_openpaper7', 180, false],
+    ['paperlesspaper_openpaper7', 0, true],
     ['waveshare_photopainter_73', undefined, false],
     [undefined, 180, false],
     // Frames never took these, which the server used to offer
