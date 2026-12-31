@@ -1090,6 +1090,10 @@ func (h *ImageHandler) GetDeviceConfig(c echo.Context) error {
 	resp := map[string]interface{}{
 		"config_last_updated": device.ConfigLastUpdated,
 	}
+	// Saving them again, unchanged, then retries the push
+	if device.ConfigUndelivered || device.ScheduleEditPending {
+		resp["undelivered"] = true
+	}
 
 	if device.DeviceConfig != "" && device.DeviceConfig != "{}" {
 		shared := service.StripWakeConfig(device.DeviceConfig)

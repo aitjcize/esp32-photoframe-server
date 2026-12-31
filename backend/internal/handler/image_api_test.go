@@ -447,6 +447,13 @@ func TestGetDeviceConfigReturnsStoredSettings(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"config":{"a":1},"color_palette":{"p":2},"config_last_updated":7,"server_urls":[]}`, rec.Body.String())
 
+	for _, column := range []string{"config_undelivered", "schedule_edit_pending"} {
+		require.NoError(t, a.db.Model(d).Update(column, true).Error)
+		rec = a.admin(http.MethodGet, fmt.Sprintf("/api/devices/%d/config", d.ID), nil)
+		assert.Equal(t, true, decodeJSON[map[string]any](t, rec)["undelivered"], column)
+		require.NoError(t, a.db.Model(d).Update(column, false).Error)
+	}
+
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, "/api/devices/999/config", nil).Code)
 }
 

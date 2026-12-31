@@ -443,11 +443,12 @@ test('a frame that cannot be reached is added with defaults and saved for later'
   await addFrame(app, host);
   const d = dialog(app);
   await expect(d.locator('.v-card-title')).toHaveText(host);
+  await d.getByLabel('Frame name').fill('Attic');
   await save(app);
   await expect(snackbar(app)).toHaveText(
     'Frame saved. It is offline and gets its settings with its next picture.'
   );
-  await expect(frameTile(app, host)).toContainText('800x480');
+  await expect(frameTile(app, 'Attic')).toContainText('800x480');
 });
 
 test('a frame with a password asks for it, and works once it is entered', async ({
@@ -536,6 +537,10 @@ test('switches the release channel independently of config sync', async ({
   await d.getByRole('tab', { name: 'Firmware' }).click();
   await choose(app, d.getByLabel('Release channel'), 'Dev');
   await expect.poll(() => f.state.channel).toBe('dev');
+  // The channel is saved already
+  const saves = d.getByRole('button', { name: 'Save', exact: true });
+  await expect(saves).toBeDisabled();
+  await d.getByLabel('Update firmware automatically').check();
   await save(app);
   await expect(snackbar(app)).toContainText('Frame saved');
   expect(f.requests('/api/ota/channel')).toHaveLength(1);

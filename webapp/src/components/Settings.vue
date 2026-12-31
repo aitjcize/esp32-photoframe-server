@@ -2190,16 +2190,24 @@
             @click="showEditDeviceDialog = false"
             >Cancel</v-btn
           >
-          <v-btn
-            color="primary"
-            @click="saveDevice"
-            :loading="savingDeviceConfig"
-            :disabled="
-              framePasswordBusy ||
-              (!isAddingDevice && deviceConfigState !== 'ready')
-            "
-            >{{ isAddingDevice ? 'Add' : 'Save' }}</v-btn
-          >
+          <!-- A disabled button doesn't show its own tooltip -->
+          <v-tooltip location="top" :disabled="!saveNote" :text="saveNote">
+            <template #activator="{ props: tip }">
+              <span v-bind="tip">
+                <v-btn
+                  color="primary"
+                  @click="saveDevice"
+                  :loading="savingDeviceConfig"
+                  :disabled="
+                    framePasswordBusy ||
+                    (!isAddingDevice &&
+                      (deviceConfigState !== 'ready' || !deviceNeedsSave))
+                  "
+                  >{{ isAddingDevice ? 'Add' : 'Save' }}</v-btn
+                >
+              </span>
+            </template>
+          </v-tooltip>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -3368,6 +3376,9 @@ const loadDeviceConfig = async (
 
     // Config
     const cfg = parse(data.config);
+    saveDue.value = data.undelivered
+      ? "The frame doesn't have all of these settings yet. Save sends them again."
+      : '';
     serverUrls.value = Array.isArray(data.server_urls) ? data.server_urls : [];
     // Update device name from device config if available
     if (cfg.device_name) {
@@ -3467,6 +3478,15 @@ const loadDeviceConfig = async (
     tzPicked.value = null;
     tzRuleOpened.value = tzChoice.value.kind !== 'zone';
 
+    // One without schedules is given this server's address by a save
+    if (
+      !deviceSupportsSchedules.value &&
+      serverSource.value &&
+      deviceConfig.image_url !== getImageUrl()
+    ) {
+      saveDue.value ||= `Save to have the frame fetch from ${getImageUrl()}.`;
+    }
+
     // Processing settings
     const proc = parse(data.processing_settings);
     Object.assign(deviceProcessing, {
@@ -3485,6 +3505,7 @@ const loadDeviceConfig = async (
     if (Object.keys(proc).length === 0 && isGrayscale.value) {
       // New grayscale frame (no saved settings): default to the grayscale preset.
       applyProcessingPreset('grayscale');
+      saveDue.value ||= 'Save to use the settings shown for this panel.';
     }
     // Layout fields are initialized on EVERY load -- even when the device has
     // no stored processing settings -- falling back to the legacy server-side
@@ -3530,6 +3551,76 @@ const loadDeviceConfig = async (
   }
 };
 
+// What a save stores, compared with what was loaded: Save works on a change.
+// Empty, missing and off are the same to the server; an angle of 0 isn't.
+const formText = (value: unknown) =>
+  JSON.stringify(value, (_, v) => (v === 0 ? v : v || undefined));
+const albumsText = (idsOf: (source: string) => number[] | undefined) =>
+  formText(
+    orderedSources.map((source) =>
+      [...(idsOf(source) || [])].sort((a, b) => a - b)
+    )
+  );
+const deviceForm = (device: Partial<Device> = editingDevice) => {
+  const { rotate_schedules, image_url, ...config } = deviceConfig;
+  return {
+    device: formText([
+      editingDevice.name,
+      device.host,
+      device.enable_collage,
+      device.show_date,
+      device.show_photo_date,
+      device.show_weather,
+      device.weather_lat,
+      device.weather_lon,
+      device.ai_provider,
+      device.ai_model,
+      device.ai_prompt,
+      device.layout || 'photo_overlay',
+      device.show_calendar,
+      device.calendar_id,
+      device.calendar_connection_id || calendarAccounts.value[0]?.id,
+      device.date_format,
+      device.max_calendar_events,
+      device.rotation_order,
+      deviceAddresses.value.trim(),
+    ]),
+    config: formText([
+      config,
+      deviceSupportsSchedules.value
+        ? null
+        : [image_url, useThisServer.value, deviceSourceKey.value],
+      deviceProcessing,
+      devicePalette,
+      grayscaleCal,
+    ]),
+    schedules: formText(
+      (rotate_schedules as ScheduleItem[]).map(({ raw, binding, ...s }) => {
+        const { albums, ...shown } = binding;
+        return [s, scheduleFromServer({ ...s, raw, binding }) && shown];
+      })
+    ),
+    albums: albumsText((source) => frameAlbumIds[source]?.value),
+  };
+};
+const loadedForm = ref<ReturnType<typeof deviceForm> | null>(null);
+// Something to save that isn't a change here: settings the frame never got, or
+// defaults the server doesn't have
+const saveDue = ref('');
+const deviceNeedsSave = computed(() => {
+  const loaded = loadedForm.value;
+  if (!loaded) return false;
+  if (saveDue.value || deviceHttpPassword.value) return true;
+  const form = deviceForm();
+  return (Object.keys(loaded) as (keyof typeof form)[]).some(
+    (part) => form[part] !== loaded[part]
+  );
+});
+const saveNote = computed(() => {
+  if (isAddingDevice.value || !loadedForm.value) return '';
+  return deviceNeedsSave.value ? saveDue.value : 'No changes to save';
+});
+
 const reloadEditedDevice = async () => {
   const device = availableDevices.value.find((d) => d.id === editingDevice.id);
   if (device) await editDevice(device);
@@ -3573,11 +3664,18 @@ const syncFromDevice = async () => {
     // photo sources, which a save would otherwise clear
     reread = true;
     await loadDeviceConfig(editingDevice.id!, generation);
+    const read = deviceForm(updated);
     if (stale() || deviceConfigState.value !== 'ready') return;
     await loadScheduleBindings(editingDevice as Device, generation);
     await frameAlbumsLoaded;
     if (stale()) return;
     prefillUnboundSchedules();
+    // The frame's albums aren't read again: a change to them is still unsaved
+    loadedForm.value = {
+      ...read,
+      schedules: deviceForm().schedules,
+      ...(loadedForm.value && { albums: loadedForm.value.albums }),
+    };
     reread = false;
     showMessage('Settings synced from the frame');
   } catch (e: any) {
@@ -3789,6 +3887,7 @@ const editDevice = async (device: Device) => {
   showEditDeviceDialog.value = true;
   frameAlbumsUnread = new Set();
   scheduleSourcesReady.value = false;
+  loadedForm.value = null;
   const generation = ++editLoadGeneration;
   deviceConfigState.value = 'loading';
   deviceGalleryAlbumIds.value = [];
@@ -3808,6 +3907,9 @@ const editDevice = async (device: Device) => {
   }
   // Load device remote config
   await loadDeviceConfig(device.id, generation);
+  // Right away: the form can be edited while the rest loads
+  const read = deviceForm(device);
+  const readAlbums: Record<string, number[]> = {};
   await loadScheduleBindings(device, generation);
   if (generation !== editLoadGeneration) return;
   // Load the synced albums of every connection plus this device's bindings
@@ -3850,7 +3952,7 @@ const editDevice = async (device: Device) => {
         }
         if (generation !== editLoadGeneration) return;
         synced.value = albums.data || [];
-        if (selected) ids.value = selected;
+        if (selected) ids.value = readAlbums[source] = selected;
         else frameAlbumsUnread.add(source);
       } catch (e) {
         // Non-fatal: leave bindings empty
@@ -3861,6 +3963,11 @@ const editDevice = async (device: Device) => {
   await frameAlbumsLoaded;
   if (generation !== editLoadGeneration) return;
   prefillUnboundSchedules();
+  loadedForm.value = {
+    ...read,
+    schedules: deviceForm().schedules,
+    albums: albumsText((source) => readAlbums[source]),
+  };
   scheduleSourcesReady.value = true;
 };
 
