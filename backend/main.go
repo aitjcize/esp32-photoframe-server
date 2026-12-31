@@ -20,6 +20,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widgetcmd"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 	"github.com/labstack/echo/v4"
 	echoMiddleware "github.com/labstack/echo/v4/middleware"
@@ -27,6 +28,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "widget" {
+		os.Exit(widgetcmd.Run(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
 	// Initialize Database
 	dbPath := os.Getenv("DB_PATH")
 	if dbPath == "" {

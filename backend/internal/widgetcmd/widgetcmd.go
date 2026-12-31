@@ -1,0 +1,298 @@
+// Package widgetcmd is the command for people, agents and CI who make widgets:
+//
+//	photoframe-server widget check [--json] <folder>
+//	photoframe-server widget preview [--out <folder>] <folder>
+package widgetcmd
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"image"
+	"image/color"
+	"io"
+	"log"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+)
+
+const usage = `Usage:
+  widget check [--json] <folder>            find mistakes in a widget
+  widget preview [--out <folder>] <folder>  draw it as it looks on e-paper
+`
+
+// Run runs the command and returns its exit code: 1 for a widget with
+// mistakes, 2 for a wrong call.
+func Run(args []string, out, errOut io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(errOut, usage)
+		return 2
+	}
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(errOut)
+	flags.Usage = func() { fmt.Fprint(errOut, usage) }
+	asJSON, to := false, ""
+	switch args[0] {
+	case "check":
+		flags.BoolVar(&asJSON, "json", false, "")
+	case "preview":
+		flags.StringVar(&to, "out", "", "")
+	default:
+		flags.Usage()
+		return 2
+	}
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 1 {
+		if err == nil {
+			flags.Usage()
+		}
+		return 2
+	}
+	folder := flags.Arg(0)
+
+	// The server's log is of no use here
+	before := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(before)
+
+	w, err := widget.Load(os.DirFS(folder))
+	if args[0] == "check" {
+		return report(w, check(w, err), asJSON, out)
+	}
+	if err != nil {
+		return report(w, check(w, err), false, out)
+	}
+	if to == "" {
+		to = filepath.Join(folder, "preview")
+	}
+	if err := preview(w, to, out); err != nil {
+		fmt.Fprintf(errOut, "error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// Problem is something wrong with a widget.
+type Problem struct {
+	Where   string `json:"where"`
+	Message string `json:"message"`
+}
+
+func report(w *widget.Widget, problems []Problem, asJSON bool, out io.Writer) int {
+	code := 0
+	if len(problems) > 0 {
+		code = 1
+	}
+	if asJSON {
+		encoder := json.NewEncoder(out)
+		encoder.SetIndent("", "  ")
+		encoder.SetEscapeHTML(false)
+		_ = encoder.Encode(map[string]any{"id": w.ID, "ok": code == 0, "problems": problems})
+		return code
+	}
+	for _, p := range problems {
+		fmt.Fprintf(out, "%s: %s\n", p.Where, p.Message)
+	}
+	if code == 0 {
+		fmt.Fprintf(out, "%s %s is fine\n", w.ID, w.Version)
+	}
+	return code
+}
+
+// panel is a kind of e-paper a widget is drawn for.
+type panel struct {
+	name          string
+	width, height int
+	colors        service.ColorModel
+}
+
+var panels = []panel{
+	{"six-colors-7in", 800, 480, service.ColorPalette},
+	{"six-colors-13in", 1600, 1200, service.ColorPalette},
+	{"four-colors-4in", 400, 300, service.ColorFourInks},
+	{"four-grays-7in", 800, 480, service.ColorModel(4)},
+}
+
+// view is a widget in one of its sizes on a panel, hung one way.
+type view struct {
+	size, hung    string
+	panel         panel
+	width, height int
+}
+
+func (v view) String() string {
+	return fmt.Sprintf("%s, %s, %s", v.size, v.panel.name, v.hung)
+}
+
+func views(w *widget.Widget) []view {
+	var out []view
+	for _, size := range w.Sizes {
+		for _, p := range panels {
+			out = append(out, view{size, "landscape", p, p.width, p.height}, view{size, "portrait", p, p.height, p.width})
+		}
+	}
+	return out
+}
+
+// places are where a widget of each size is drawn alone.
+var places = map[string]struct{ layout, zone string }{
+	widget.SizeStrip:   {widget.LayoutStrip, widget.ZoneBody},
+	widget.SizeOverlay: {widget.LayoutOverlay, widget.ZoneStart},
+	widget.SizePanel:   {widget.LayoutPanel, widget.ZoneBody},
+}
+
+func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image, widget.Drawn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	at := places[v.size]
+	res, err := p.Paint(ctx, widget.Scene{
+		Page: widget.Page{Layout: at.layout, Items: []widget.Item{
+			{Zone: at.zone, Widget: w, Sample: !noData, NoData: noData},
+		}},
+		Width: v.width, Height: v.height, Photo: landscape(),
+		// Always the same, so that pictures can be compared
+		Now: time.Date(2026, 12, 31, 9, 30, 0, 0, time.UTC),
+	})
+	if err != nil {
+		return nil, widget.Drawn{}, err
+	}
+	return res.Image, res.Items[0], nil
+}
+
+// check draws a widget everywhere it can be, with and without its data.
+// loading is what was wrong with its files.
+func check(w *widget.Widget, loading error) []Problem {
+	problems := []Problem{}
+	if loading != nil {
+		for _, line := range strings.Split(loading.Error(), "\n") {
+			problems = append(problems, Problem{"files", line})
+		}
+		return problems
+	}
+	p := widget.NewPainter()
+	defer p.Close()
+	all := views(w)
+	found := make([][]string, len(all)+1)
+	forEach(len(found), func(i int) {
+		noData := i == len(all)
+		v := all[min(i, len(all)-1)]
+		_, drawn, err := draw(p, w, v, noData)
+		if err == nil {
+			err = drawn.Err
+		}
+		if err != nil {
+			found[i] = []string{err.Error()}
+			return
+		}
+		found[i] = drawn.Problems
+		if noData {
+			return // Showing nothing is fine
+		}
+		if drawn.Empty {
+			found[i] = append(found[i], "shows nothing with the data in sample.json")
+		}
+		if drawn.Cut {
+			found[i] = append(found[i], fmt.Sprintf("does not fit: %q", drawn.Text))
+		}
+	})
+	for i, messages := range found {
+		where := "without its data"
+		if i < len(all) {
+			where = all[i].String()
+		}
+		for _, message := range messages {
+			problems = append(problems, Problem{where, message})
+		}
+	}
+	return problems
+}
+
+// preview writes a widget in every view as the panel shows it, in the panel's
+// own colors.
+func preview(w *widget.Widget, to string, out io.Writer) error {
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		return err
+	}
+	p := widget.NewPainter()
+	defer p.Close()
+	processor := service.NewProcessorService()
+	all := views(w)
+	errs := make([]error, len(all))
+	forEach(len(all), func(i int) {
+		v := all[i]
+		img, drawn, err := draw(p, w, v, false)
+		if err == nil {
+			err = drawn.Err
+		}
+		if err != nil {
+			errs[i] = err
+			return
+		}
+		options := processor.MapProcessingSettings(nil, nil, v.panel.colors)
+		options["dimension"] = fmt.Sprintf("%dx%d", v.width, v.height)
+		options["format"] = "png"
+		options["use-perceived-output"] = ""
+		shown, _, err := processor.ProcessImage(img, options)
+		if err != nil {
+			errs[i] = fmt.Errorf("epaper-image-convert: %w", err)
+			return
+		}
+		errs[i] = os.WriteFile(filepath.Join(to, name(v)), shown, 0o644)
+	})
+	for i, v := range all {
+		if errs[i] != nil {
+			return fmt.Errorf("%s: %w", v, errs[i])
+		}
+		fmt.Fprintln(out, filepath.Join(to, name(v)))
+	}
+	return nil
+}
+
+func name(v view) string { return fmt.Sprintf("%s_%s_%s.png", v.size, v.panel.name, v.hung) }
+
+// forEach runs do for 0 to n-1, a few at a time.
+func forEach(n int, do func(i int)) {
+	slots := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			do(i)
+		}()
+	}
+	wg.Wait()
+}
+
+// landscape is the photo in previews: hills under an evening sky.
+var landscape = sync.OnceValue(func() image.Image {
+	const w, h = 800, 600
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for x := range w {
+		far := 330 + 40*math.Sin(float64(x)/90)
+		near := 430 + 50*math.Sin(float64(x)/140+2)
+		for y := range h {
+			t := float64(y) / h
+			c := color.RGBA{uint8(90 + 260*t*0.6), uint8(140 + 60*t), uint8(210 - 90*t), 255}
+			switch {
+			case float64(y) > near:
+				c = color.RGBA{40, 92, 52, 255}
+			case float64(y) > far:
+				c = color.RGBA{78, 120, 108, 255}
+			case (x-560)*(x-560)+(y-190)*(y-190) < 45*45:
+				c = color.RGBA{250, 214, 120, 255}
+			}
+			img.SetRGBA(x, y, c)
+		}
+	}
+	return img
+})
