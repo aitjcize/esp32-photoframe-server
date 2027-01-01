@@ -52,8 +52,6 @@ func respondPageError(c echo.Context, err error) error {
 		return respondError(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrPageNotFound):
 		return respondError(c, http.StatusNotFound, err.Error())
-	case errors.Is(err, service.ErrBuiltInPage):
-		return respondError(c, http.StatusForbidden, "Built-in pages can't be deleted")
 	}
 	return respondError(c, http.StatusInternalServerError, err.Error())
 }
@@ -144,8 +142,7 @@ func (h *PagesHandler) Markup(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]string{"html": html})
 }
 
-// Delete removes a page; a 409 names the frames that show it, and a 403 is for
-// a built-in one.
+// Delete removes a page; a 409 names the frames that show it.
 // DELETE /api/pages/:id
 func (h *PagesHandler) Delete(c echo.Context) error {
 	page, err := strconv.ParseUint(c.Param("id"), 10, 32)

@@ -20,7 +20,6 @@ var (
 	// ErrInvalidPage is a page a client may not store (a 400).
 	ErrInvalidPage  = errors.New("invalid page")
 	ErrPageNotFound = errors.New("page not found")
-	ErrBuiltInPage  = errors.New("built-in pages can't be deleted")
 )
 
 const (
@@ -167,10 +166,10 @@ func CheckedPage(db *gorm.DB, layout, html string, items []model.PageItem) (*mod
 	return page, nil
 }
 
-// Pages lists all pages in the order they were made, the built-in ones first.
+// Pages lists all pages in the order they were made, "Day at a glance" first.
 func Pages(db *gorm.DB) ([]model.Page, error) {
 	pages := []model.Page{}
-	return pages, db.Order("built_in DESC, id").Find(&pages).Error
+	return pages, db.Order("position, id").Find(&pages).Error
 }
 
 // FindPage is the page of that number.
@@ -273,7 +272,7 @@ func SavePage(db *gorm.DB, id uint, name, layout, html string, items []model.Pag
 					return err
 				}
 			}
-			page.ID, page.CreatedAt, page.BuiltIn = stored.ID, stored.CreatedAt, stored.BuiltIn
+			page.ID, page.CreatedAt, page.Position = stored.ID, stored.CreatedAt, stored.Position
 			return tx.Save(page).Error
 		}
 		var count int64
@@ -291,15 +290,12 @@ func SavePage(db *gorm.DB, id uint, name, layout, html string, items []model.Pag
 	return page, nil
 }
 
-// DeletePage removes a page, unless it is built in or a frame shows it.
+// DeletePage removes a page, unless a frame shows it.
 func DeletePage(db *gorm.DB, id uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		page, err := FindPage(tx, id)
 		if err != nil {
 			return err
-		}
-		if page.BuiltIn {
-			return ErrBuiltInPage
 		}
 		if users, err := FramesShowingPage(tx, id); err != nil {
 			return err

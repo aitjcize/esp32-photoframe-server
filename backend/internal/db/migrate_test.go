@@ -288,3 +288,27 @@ func TestBuiltInPages(t *testing.T) {
 	assert.Equal(t, builtIn, names("built_in"))
 	assert.Len(t, names("1"), 4)
 }
+
+// Those pages can be deleted again, and stay so. One changed already keeps its
+// colors.
+func TestPagesCanGo(t *testing.T) {
+	db, m := migratedTo(t, 62)
+	page := func() (items string) {
+		require.NoError(t, db.Raw(`SELECT json(items) FROM pages WHERE name = 'Day at a glance'`).Scan(&items).Error)
+		return items
+	}
+	before := page()
+	require.NoError(t, m.Migrate(63))
+	assert.Contains(t, page(), `"color":"#cce4fb","accent_color":"blue"`)
+	require.NoError(t, m.Migrate(62))
+	assert.Equal(t, before, page())
+
+	require.NoError(t, db.Exec(`UPDATE pages SET items = replace(items, '#accbff', 'yellow') WHERE id > 2`).Error)
+	require.NoError(t, db.Exec(`DELETE FROM pages WHERE id = 1`).Error)
+	mine := page()
+	require.NoError(t, m.Migrate(63))
+	assert.Equal(t, mine, page())
+	var names []string
+	require.NoError(t, db.Raw(`SELECT name FROM pages ORDER BY position, id`).Scan(&names).Error)
+	assert.Equal(t, []string{"Day at a glance", "Photo with info panel"}, names)
+}

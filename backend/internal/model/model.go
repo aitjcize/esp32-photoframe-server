@@ -421,8 +421,8 @@ type Page struct {
 	Name      string     `json:"name"`
 	Layout    string     `json:"layout"`
 	Items     []PageItem `gorm:"serializer:json" json:"items"`
-	HTML      string     `json:"html,omitempty"`     // Of the layout "html", which names its items
-	BuiltIn   bool       `json:"built_in,omitempty"` // Comes with the server, and stays
+	HTML      string     `json:"html,omitempty"` // Of the layout "html", which names its items
+	Position  int        `json:"-"`              // In the list, before its age
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }

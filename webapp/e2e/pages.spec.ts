@@ -72,15 +72,12 @@ test('a page is made once, and each frame has its own on it', async ({
   await addFrame(app, f.host);
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
 
-  // Three come with the server, and stay
+  // Three come with the server
   await app.getByRole('tab', { name: 'Pages' }).click();
   await expect(app.locator('.page-tile')).toHaveCount(3);
-  await pageTile(app, 'Day at a glance')
-    .getByLabel(/^More for/)
-    .click();
-  await expect(menuItem(app, 'Duplicate')).toBeVisible();
-  await expect(menuItem(app, 'Delete')).toHaveCount(0);
-  await app.keyboard.press('Escape');
+  await expect(app.locator('.page-tile').first()).toContainText(
+    'Day at a glance'
+  );
   await expect(previewIn(pageTile(app, 'Full photo'))).toBeVisible({
     timeout: 30_000,
   });
@@ -88,6 +85,13 @@ test('a page is made once, and each frame has its own on it', async ({
     timeout: 30_000,
   });
   await look('pages');
+  // One can go, and a new page can start as it
+  await pageTile(app, 'Day at a glance')
+    .getByLabel(/^More for/)
+    .click();
+  await menuItem(app, 'Delete').click();
+  await dialog(app).getByRole('button', { name: 'Confirm' }).click();
+  await expect(app.locator('.page-tile')).toHaveCount(2);
 
   await app.getByRole('button', { name: 'Add page' }).click();
   // Side by side, also where one has more words below it

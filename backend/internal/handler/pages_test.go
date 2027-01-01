@@ -44,11 +44,12 @@ func (a *testApp) home(answers map[string]string) *hatest.Home {
 	return home
 }
 
-// noPages removes those the server comes with, which no one can by the API.
+// noPages deletes those the server comes with.
 func (a *testApp) noPages() {
 	a.t.Helper()
-	require.Equal(a.t, http.StatusForbidden, a.admin(http.MethodDelete, pagesPath+"/1", nil).Code)
-	require.NoError(a.t, a.db.Exec(`DELETE FROM pages`).Error)
+	for id := 1; id <= 3; id++ {
+		require.Equal(a.t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("%s/%d", pagesPath, id), nil).Code)
+	}
 	require.Equal(a.t, "[]\n", a.admin(http.MethodGet, pagesPath, nil).Body.String())
 }
 
@@ -59,8 +60,9 @@ func TestDefaultPages(t *testing.T) {
 	pages, err := service.Pages(a.db)
 	require.NoError(t, err)
 	require.Len(t, pages, 3)
-	assert.Equal(t, "Day at a glance", pages[2].Name)
-	assert.Len(t, pages[2].Items, 5)
+	assert.Equal(t, "Day at a glance", pages[0].Name)
+	assert.Len(t, pages[0].Items, 5)
+	pages = append(pages[1:], pages[0])
 	d := model.Device{ShowDate: true, ShowPhotoDate: true, ShowWeather: true, ShowCalendar: true, WeatherLat: 1, WeatherLon: 2}
 	zones := func(page widget.Page) map[string][]string {
 		out := map[string][]string{}

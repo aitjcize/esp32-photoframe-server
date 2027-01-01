@@ -59,7 +59,7 @@
             </div>
             <div class="text-body-2 text-medium-emphasis">
               <template v-if="page.devices?.length">
-                {{ page.built_in ? 'Built-in, on' : 'On' }}
+                On
                 <template v-for="(d, i) in page.devices" :key="d.id"
                   ><template v-if="i">, </template
                   ><button
@@ -72,11 +72,7 @@
                   </button></template
                 >
               </template>
-              <template v-else>{{
-                page.built_in
-                  ? 'Built-in, not on a frame yet'
-                  : 'Not on a frame yet'
-              }}</template>
+              <template v-else>Not on a frame yet</template>
             </div>
             <div v-if="unfinishedOn(page)" class="text-body-2 text-error">
               Not all set up on {{ unfinishedOn(page) }}
@@ -111,7 +107,6 @@
                 @click="duplicate(page)"
               />
               <v-list-item
-                v-if="!page.built_in"
                 title="Delete"
                 prepend-icon="mdi-delete"
                 base-color="error"

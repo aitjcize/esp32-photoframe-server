@@ -315,16 +315,6 @@ describe('PagesTab', () => {
     }
   });
 
-  it('keeps the built-in pages', async () => {
-    await mountTab({
-      'GET pages': { data: [{ ...morning, devices: [], built_in: true }] },
-    });
-    expect(bodyText()).toContain('Built-in, not on a frame yet');
-    await more('Morning');
-    expect(bodyText()).toContain('Duplicate');
-    expect(bodyText()).not.toContain('Delete');
-  });
-
   it('says when the pages could not be loaded, and tries again', async () => {
     await mountTab({ 'GET pages': { status: 500, data: {} } });
     expect(bodyText()).toContain("Couldn't load the pages");
