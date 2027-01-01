@@ -122,10 +122,36 @@ const roundPrefix = "page-"
 // another choice starts a new one.
 func (c PhotoChoice) round(page uint) string {
 	c.Collage = false // Of the same photos
+	c.AlbumIDs = slices.Sorted(slices.Values(c.AlbumIDs))
 	raw, _ := json.Marshal(c)
 	sum := fnv.New32a()
 	_, _ = sum.Write(raw)
 	return fmt.Sprintf("%s%d-%08x", roundPrefix, page, sum.Sum32())
+}
+
+// KeepRounds has frames go on with their photos where they were when those
+// moved to a page: a migration can't name the rounds.
+func KeepRounds(db *gorm.DB) error {
+	var setups []model.PageSetup
+	if err := db.Find(&setups).Error; err != nil {
+		return err
+	}
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, s := range setups {
+			choice, err := photoChoiceOf(s.Spots["photo"].Settings["photos"])
+			if err != nil || choice.Source == "" {
+				continue
+			}
+			// Two schedules with the same photos go on from the later one
+			if err := tx.Exec(`INSERT INTO device_round_images (device_id, schedule_id, image_id, served_at)
+				SELECT device_id, ?, image_id, served_at FROM device_round_images WHERE device_id = ? AND schedule_id = ?
+				ON CONFLICT (device_id, schedule_id, image_id) DO UPDATE SET served_at = max(served_at, excluded.served_at)`,
+				choice.round(s.PageID), s.DeviceID, s.ScheduleID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // roundsOf matches the rounds of all photos on a page.

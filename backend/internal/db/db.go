@@ -49,6 +49,19 @@ func Init(dbPath string) (*gorm.DB, error) {
 	return db, nil
 }
 
+// WithSharedPages is the version in which what frames put on their photos moved
+// to pages.
+const WithSharedPages = 58
+
+// Version is that of the last migration that ran, 0 for a new database.
+func Version(db *gorm.DB) (version int, err error) {
+	if !db.Migrator().HasTable("schema_migrations") {
+		return 0, nil
+	}
+	err = db.Raw("SELECT version FROM schema_migrations").Scan(&version).Error
+	return version, err
+}
+
 func Migrate(db *gorm.DB, dbPath string) error {
 	sqlDB, err := db.DB()
 	if err != nil {

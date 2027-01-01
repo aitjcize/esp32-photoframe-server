@@ -27,6 +27,24 @@ import (
 	"gorm.io/gorm"
 )
 
+// migrateDatabase brings the database of an older server up to date.
+func migrateDatabase(database *gorm.DB, dbPath string) error {
+	before, err := db.Version(database)
+	if err != nil {
+		return err
+	}
+	if err := db.Migrate(database, dbPath); err != nil {
+		return err
+	}
+	if before < db.WithSharedPages {
+		// Without it, photos come again early: no reason not to start
+		if err := service.KeepRounds(database); err != nil {
+			log.Printf("Frames start over with their photos: %v", err)
+		}
+	}
+	return nil
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "widget" {
 		os.Exit(widgetcmd.Run(os.Args[2:], os.Stdout, os.Stderr))
@@ -53,8 +71,7 @@ func main() {
 		log.Fatal("Failed to initialize database:", err)
 	}
 
-	// Run Migrations
-	if err := db.Migrate(database, dbPath); err != nil {
+	if err := migrateDatabase(database, dbPath); err != nil {
 		log.Fatal("Failed to run database migrations:", err)
 	}
 
