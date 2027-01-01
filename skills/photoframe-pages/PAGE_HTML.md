@@ -58,7 +58,7 @@ Write only what goes in the `<body>`, and `<style>`. The server draws the page i
 | `class`, `style` | For your CSS.                                                                                                                                                                                                               |
 | A setting        | How the widget looks, from the list below.                                                                                                                                                                                  |
 
-What is inside a widget is drawn apart from your page: your fonts, sizes, colors and variables don't reach it. For larger text use `scale`, not `zoom`, which makes it blurry. Widgets with a list show as much as fits their space, without cutting a line in half.
+What is inside a widget is drawn apart from your page: your fonts, sizes, colors and variables don't reach it. For larger text use `scale`, not `zoom`, which makes it blurry. Widgets with a list show as much as fits their space, without cutting a line in half. As a card, the text of a list also grows by itself, up to half as large again, where there is room for it: fewer lines or a larger card do more there than a small change of `scale`.
 
 A card with a `color` has padding inside, and one without has none. To line their text up, give the latter `padding: calc(var(--gap) * 1.1) calc(var(--gap) * 1.3)`.
 
@@ -80,6 +80,7 @@ Which photos, calendar, place or entity of Home Assistant a widget shows is not 
 
 `format` is a date written as 2 January 2006 would be: `2006-01-02`, `Monday, January 2`. A page has up to 12 widgets, 4 of them photos.
 
+- The `core/ha-` widgets need a server that is [connected to Home Assistant](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md).
 - `core/calendar` is today only, from the calendars set up in the server. `core/ha-calendar` is the next days of one calendar in Home Assistant.
 - `max` is how many events at most, up to 10. Without it, it depends on the size of the frame.
 - `core/ha-chart` also says what the value is now, large as a card and small as a panel. For one large number and its history, it is enough by itself. In a card, the number grows with `scale` only as far as its width and height have room: make the card larger for more.
@@ -193,7 +194,7 @@ Three cards that each frame fills. With only two filled, those are wider:
 
 ### With a token for an AI agent
 
-Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent, for pages** (in the app: **Settings > Access tokens**). A frame's token won't do.
+Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent, for pages** or **AI agent, for pages and frames** (in the app: **Settings > Access tokens**). A frame's token won't do.
 
 | It can                                                                      | Request                                  |
 | --------------------------------------------------------------------------- | ---------------------------------------- |
@@ -205,3 +206,15 @@ Each request needs a token, as `Authorization: Bearer …`. Make one under **Set
 | preview a page                                                              | `POST /api/layout-preview`               |
 
 It can do nothing else: not delete pages, and not read your photos, calendars, Home Assistant or settings. Previews made with it have examples in their place, so nothing of yours is sent to an AI company. You can revoke it in the same place.
+
+One for pages and frames can also:
+
+| It can                                                                     | Request                                 |
+| -------------------------------------------------------------------------- | --------------------------------------- |
+| list each frame's schedules, and what they show                            | `GET /api/pages/frames`                 |
+| list the calendars, and where photos can come from, with their albums      | `GET /api/pages/choices`                |
+| list the names of Home Assistant's entities, of some kinds with `?domain=` | `GET /api/home-assistant/entities`      |
+| find a town for the weather                                                | `GET /api/weather/places?q=`            |
+| have a schedule of a frame show a page, from the frame's next picture on   | `PUT /api/pages/{id}/frames/{frame id}` |
+
+The last one takes `{"schedule": "1a2b3c4d", "spots": {"chart": {"settings": {"entity": "sensor.hall"}}}}`: by the `id` of a widget or placeholder, its settings that are chosen on each frame, and for a placeholder the `widget` in it. What you leave out stays as it is, and a new page gets the photos and the place the schedule shows now. The schedule has to get its pictures from this server already.

@@ -145,31 +145,36 @@ describe('SecurityTab device tokens', () => {
     expect(inputByLabel('Token name (e.g. Living Room Frame)').value).toBe('');
   });
 
-  it('makes one for an agent that only builds pages', async () => {
-    const agent = { id: 9, name: 'Agent', device_id: null, scope: 'pages' };
+  it.each([
+    ['pages', "can't delete pages", 'AI agent, for pages'],
+    ['frames', 'which page a frame shows', 'AI agent, for pages and frames'],
+  ])('makes one for an agent, for %s', async (scope, about, title) => {
+    const agent = { id: 9, name: 'Agent', device_id: null, scope };
     await mountTab({
       'GET auth/tokens': { data: [agent] },
       'POST auth/tokens': { data: { token: 'for-pages' } },
     });
     await typeInto(inputByLabel('Token name (e.g. Living Room Frame)'), 'A');
-    expect(bodyText()).not.toContain("can't delete pages");
+    expect(bodyText()).not.toContain(about);
     const user = wrapper
       .findAllComponents({ name: 'VSelect' })
       .find((s) => s.props('label') === 'Used by')!;
-    user.vm.$emit('update:modelValue', 'pages');
+    user.vm.$emit('update:modelValue', scope);
     await flushPromises();
-    expect(bodyText()).toContain("can't delete pages");
+    expect(bodyText()).toContain(about);
     expect(
       document.querySelector('a[href$="/docs/AI_AGENTS.md"]')
     ).toBeTruthy();
     await click(findButton('Generate'));
     expect(backend.calls('POST auth/tokens')[0].body).toEqual({
       name: 'A',
-      scope: 'pages',
+      scope,
     });
     // It can't be given to a frame
     expect(document.querySelector('tbody .v-select')).toBeNull();
-    expect(document.querySelector('tbody')!.textContent).toContain('AI agent');
+    expect(
+      document.querySelector('tbody td:nth-child(2)')!.textContent!.trim()
+    ).toBe(title);
     await click(findButton('Revoke'));
     expect(bodyText()).toContain('The agent will lose access.');
   });

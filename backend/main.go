@@ -261,7 +261,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		Connections: connh,
 		Google:      googleHandler,
 		AI:          handler.NewAIHandler(aiGenerationService),
-		Pages:       handler.NewPagesHandler(database, settingsService.HomeAssistantClient),
+		Pages:       handler.NewPagesHandler(database, settingsService.HomeAssistantClient, authService, connections),
 	})
 
 	// Static Files (Frontend)

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ func TestSkillForPages(t *testing.T) {
 		t.Skip("no python3")
 	}
 	a := newTestApp(t)
+	a.home(map[string]string{})
 	script, err := filepath.Abs("../skills/photoframe-pages/scripts/pages.py")
 	require.NoError(t, err)
 	server := httptest.NewServer(a.e)
@@ -60,7 +62,8 @@ func TestSkillForPages(t *testing.T) {
 	refused("sent us on", elsewhere.URL+"\n"+key+"\n", "login")
 	kept := filepath.Join(config, "photoframe-pages.json")
 	assert.NoFileExists(t, kept)
-	out, err := run(strings.TrimPrefix(server.URL, "http://")+"/\n"+key+"\n", "login")
+	refused("http:// or https://", strings.TrimPrefix(server.URL, "http://")+"\n"+key+"\n", "login")
+	out, err := run(server.URL+"/\n"+key+"\n", "login")
 	require.NoError(t, err, out)
 	assert.NotContains(t, out, key)
 	info, err := os.Stat(kept)
@@ -68,7 +71,7 @@ func TestSkillForPages(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 
 	assert.Contains(t, ok("widgets"), "core/ha-chart")
-	assert.Contains(t, ok("widgets"), "entity: chosen on each frame")
+	assert.Contains(t, ok("widgets"), "entity: chosen on each frame (an entity)")
 	page := filepath.Join(work, "hall.html")
 	write := func(html string) { require.NoError(t, os.WriteFile(page, []byte(html), 0o644)) }
 	write(`<h1>Grüße</h1><widget id="day" type="core/date"></widget>`)
@@ -89,6 +92,8 @@ func TestSkillForPages(t *testing.T) {
 	a.device(model.Device{Name: "Hall", Width: 800, Height: 480, Orientation: "portrait", DisplayType: "bw"})
 	assert.Contains(t, ok("frames"), "Hall: 480x800, bw")
 	refused("There are: Hall", "", "preview", page, "--frame", "Attic")
+	refused("only for pages", "", "show", "1", "--frame", "Hall")
+	refused("token is only for building pages", "", "entities")
 
 	needsChrome(t)
 	write(`<style>#flat{height:0} #wide{position:absolute;top:0;left:50vw;width:90vw;height:20vh}</style>
@@ -104,7 +109,88 @@ func TestSkillForPages(t *testing.T) {
 	assert.Contains(t, out, "! flat takes no space")
 	assert.Contains(t, out, "! wide goes over the edge")
 	assert.Contains(t, ok("preview", page, "--frame", "hall"), "hall-480x800-bw.jpg")
+	assert.Contains(t, ok("preview", page, "--frame", "hall", "--inks", "gc4"), "hall-480x800-gc4.jpg")
 	assert.Equal(t, 1, strings.Count(ok("preview", page, "--size", "640x384", "--inks", "bw"), ".jpg"))
+}
+
+// With a key for that it also puts a page on a frame.
+func TestSkillForFrames(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	a := newTestApp(t)
+	a.home(map[string]string{"/api/states": `[{"entity_id":"sensor.living","attributes":{"friendly_name":"Living Room Temperature"}},
+		{"entity_id":"sensor.attic","attributes":{"friendly_name":"Attic"}}]`})
+	d := a.hall(model.Device{Source: model.SourceGallery, DisplayType: "bw"})
+	server := httptest.NewServer(a.e)
+	defer server.Close()
+	key := a.agent("frames")
+	run := func(args ...string) (string, error) {
+		script, err := filepath.Abs("../skills/photoframe-pages/scripts/pages.py")
+		require.NoError(t, err)
+		cmd := exec.Command(python, append([]string{script}, args...)...)
+		cmd.Env = append(os.Environ(), "PHOTOFRAME_URL="+server.URL, "PHOTOFRAME_TOKEN="+key, "no_proxy=*")
+		out, err := cmd.CombinedOutput()
+		assert.NotContains(t, string(out), "Traceback")
+		return string(out), err
+	}
+	ok := func(args ...string) string {
+		t.Helper()
+		out, err := run(args...)
+		require.NoError(t, err, out)
+		return out
+	}
+	refused := func(want string, args ...string) {
+		t.Helper()
+		out, err := run(args...)
+		require.Error(t, err, out)
+		assert.Contains(t, strings.ToLower(out), strings.ToLower(want))
+	}
+	assert.Contains(t, ok("widgets"), "core/ha-chart")
+	frames := ok("frames")
+	assert.Contains(t, frames, `schedule aaaaaaaa (0 7 * * *): photos {"source": "gallery"`)
+	assert.Contains(t, frames, "schedule bbbbbbbb (0 19 * * *): not from this server")
+	assert.Equal(t, "sensor.living: Living Room Temperature\n", ok("entities", "living", "TEMP", "--domain", "sensor,switch"))
+	assert.Contains(t, ok("entities", "cellar"), "None of 2 entities")
+	assert.Contains(t, ok("choices"), `Gallery: {"source": "gallery"}`)
+
+	page := a.page(map[string]any{"name": "Living", "layout": "html",
+		"html": `<widget id="chart" type="core/ha-chart"></widget><placeholder id="more" label="More"></placeholder>`})
+	number := fmt.Sprint(page.ID)
+	refused("still to choose: entity for chart", "show", number, "--frame", "hall")
+	refused("ID.SETTING=VALUE", "show", number, "--frame", "hall", "--set", "entity=sensor.living")
+	refused("not JSON", "show", number, "--frame", "hall", "--set", "more.entities=[sensor.living]")
+	refused("from this server", "show", number, "--frame", "hall", "--schedule", "bbbbbbbb", "--set", "chart.entity=sensor.living")
+	out := ok("show", number, "--frame", "hall", "--set", "chart.entity=sensor.living",
+		"--widget", "more=core/ha-values", "--set", `more.entities=["sensor.living", "sensor.attic"]`)
+	assert.Contains(t, out, "Hall, schedule aaaaaaaa: page "+number+", Living")
+	assert.Contains(t, out, `chart: {"entity": "sensor.living"}`)
+	assert.Contains(t, out, `more: core/ha-values {"entities": ["sensor.living", "sensor.attic"]}`)
+	assert.Contains(t, ok("frames"), "page "+number+", Living")
+	require.NoError(t, a.db.Model(&d).Update("device_config", `{"auto_rotate":false,"rotate_schedules":[]}`).Error)
+	refused("0 schedules", "show", number, "--frame", "hall")
+	assert.Contains(t, ok("frames"), "doesn't change its picture by itself")
+}
+
+// Without Home Assistant an agent isn't told of widgets that can show nothing.
+func TestSkillWithoutHomeAssistant(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	a := newTestApp(t)
+	server := httptest.NewServer(a.e)
+	defer server.Close()
+	script, err := filepath.Abs("../skills/photoframe-pages/scripts/pages.py")
+	require.NoError(t, err)
+	cmd := exec.Command(python, script, "widgets")
+	cmd.Env = append(os.Environ(), "PHOTOFRAME_URL="+server.URL, "PHOTOFRAME_TOKEN="+a.agent("pages"), "no_proxy=*")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(out))
+	assert.Contains(t, string(out), "core/date")
+	assert.NotContains(t, string(out), "core/ha-")
+	assert.Contains(t, string(out), "isn't connected to it")
 }
 
 // Claude Code and Codex find the skill through this list.

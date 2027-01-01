@@ -428,20 +428,17 @@ func TestServePageWithPhotos(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, a.request(http.MethodGet, "/image", nil, token).Code)
 }
 
-// A key to build pages with reaches that and nothing else.
-func TestKeyForPages(t *testing.T) {
-	a := newTestApp(t)
-	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	key := decodeJSON[map[string]string](t, rec)["token"]
-	for _, bad := range []map[string]any{{"scope": "all"}, {"scope": "pages", "device_id": 1}} {
-		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/auth/tokens", bad).Code, bad)
-	}
+var routesForPages = []string{
+	"GET /api/widgets", "GET /api/pages", "GET /api/pages/frames", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
+	"POST /api/layout-preview",
+}
 
-	// Of all there is: a new route is not for it unless it is added here
-	reached := []string{}
+// reached is what a key can do of all there is: a new route is not for an
+// agent unless it is added to its list.
+func (a *testApp) reached(key string) []string {
+	out := []string{}
 	for _, route := range a.e.Routes() {
-		path := strings.NewReplacer(":id", "999", ":sid", "aaaaaaaa", ":source", "gallery", ":session", "x", "*", "x").Replace(route.Path)
+		path := strings.NewReplacer(":id", "999", ":sid", "aaaaaaaa", ":source", "gallery", ":session", "x", ":frame", "999", "*", "x").Replace(route.Path)
 		if strings.HasPrefix(route.Method, "echo") {
 			continue // What answers where there is no route
 		}
@@ -455,13 +452,23 @@ func TestKeyForPages(t *testing.T) {
 			continue // Open, and refuses nobody's password
 		}
 		if code := a.request(route.Method, path, nil, key).Code; code != http.StatusForbidden {
-			reached = append(reached, route.Method+" "+route.Path)
+			out = append(out, route.Method+" "+route.Path)
 		}
 	}
-	assert.ElementsMatch(t, []string{
-		"GET /api/widgets", "GET /api/pages", "GET /api/pages/frames", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
-		"POST /api/layout-preview",
-	}, reached)
+	return out
+}
+
+// A key to build pages with reaches that and nothing else.
+func TestKeyForPages(t *testing.T) {
+	a := newTestApp(t)
+	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	key := decodeJSON[map[string]string](t, rec)["token"]
+	for _, bad := range []map[string]any{{"scope": "all"}, {"scope": "pages", "device_id": 1}} {
+		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/auth/tokens", bad).Code, bad)
+	}
+
+	assert.ElementsMatch(t, routesForPages, a.reached(key))
 
 	rec = a.request(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html", "html": "<p>Hi</p>"}, key)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

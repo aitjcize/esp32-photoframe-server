@@ -19,7 +19,16 @@ func JWTMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
 // PagesMiddleware admits a key to build pages with, or a login session. What
 // it is on must not tell of photos, calendars or the home: an AI agent has it.
 func PagesMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
-	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == model.ScopePages })
+	return authMiddleware(authService, func(claims *service.JWTClaims) bool {
+		return claims.Scope == model.ScopePages || claims.Scope == model.ScopeFrames
+	})
+}
+
+// FramesMiddleware admits a key that also puts pages on frames, or a login
+// session. Such a key may know what there is to choose from: the names of
+// entities, calendars and albums, but not what is in them.
+func FramesMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
+	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == model.ScopeFrames })
 }
 
 // DeviceMiddleware admits a frame's device token, or a login session, on the
@@ -57,8 +66,11 @@ func authMiddleware(authService *service.AuthService, admits func(*service.JWTCl
 			}
 			if claims.IsDevice() && !admits(claims) {
 				why := "device tokens can only fetch images and sync config"
-				if claims.Scope == model.ScopePages {
+				switch claims.Scope {
+				case model.ScopePages:
 					why = "this token is only for building pages"
+				case model.ScopeFrames:
+					why = "this token is only for building pages and putting them on frames"
 				}
 				return c.JSON(http.StatusForbidden, map[string]string{"error": why})
 			}

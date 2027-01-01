@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lists, previews and saves the pages of an ESP32 PhotoFrame Server."""
+"""Lists, previews and saves the pages of an ESP32 PhotoFrame Server, and puts them on frames."""
 
 import argparse
 import base64
@@ -62,7 +62,7 @@ def call(method, path, body=None, to=None):
     except urllib.error.HTTPError as e:
         if e.code == 401:
             raise Failed("The server doesn't accept the token. It may have been revoked: log in with a new one.") from None
-        if e.code == 404 and path == "widgets":
+        if e.code == 404 and path in ("widgets", "pages"):
             raise Failed("There are no pages at this address. Is it the server's, and is the server up to date?") from None
         try:
             said = json.loads(e.read())["error"]
@@ -87,7 +87,8 @@ def ask(question, secret=False):
 def login(_):
     url = ask("Address of the server, such as http://homeassistant.local:9607: ").rstrip("/")
     if "://" not in url:
-        url = "http://" + url
+        # The token is never sent in the clear to a server that has https
+        raise Failed(f"Start the address with http:// or https://, as in the browser: http://{url}")
     parts = urllib.parse.urlsplit(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise Failed("That is not an address.")
@@ -116,31 +117,70 @@ def list_pages(_):
 
 
 def list_frames(_):
-    for f in call("GET", "pages/frames"):
+    frames = call("GET", "pages/frames")
+    names = {p["id"]: p["name"] for p in call("GET", "pages")} if any("rotates" in f for f in frames) else {}
+    for f in frames:
         print(f"{f['name']}: {f['width']}x{f['height']}, {f['display_type'] or 'spectra6'}")
+        if f.get("rotates") is False:
+            print("  doesn't change its picture by itself: automatic rotation is off")
+        for s in f.get("schedules") or []:
+            when = " and ".join(s["cron"] or []) or "never"
+            print(f"  schedule {s['id'] or '-'} ({when}): {shown(s, names)}")
 
 
-def frame_named(name):
+def shown(s, names):
+    if not s["here"]:
+        return "not from this server, so it can't show a page"
+    if s.get("page_id"):
+        has = "".join(
+            f"\n    {spot}: {' '.join(filter(None, [one.get('widget'), compact(one.get('settings') or {})]))}"
+            for spot, one in sorted((s.get("spots") or {}).items())
+        )
+        return f"page {s['page_id']}, {names.get(s['page_id'], 'which is gone')}{has}"
+    return f"photos {compact(s['photos'])}" if s.get("photos") else "nothing yet"
+
+
+def compact(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def frame_called(name):
     frames = call("GET", "pages/frames")
     for f in frames:
         if f["name"].casefold() == name.casefold():
-            return f["width"], f["height"], f["display_type"] or "spectra6"
+            return f
     raise Failed(f"There is no frame called {name}. There are: {', '.join(f['name'] for f in frames) or 'none'}.")
 
 
+def frame_named(name, inks):
+    f = frame_called(name)
+    return f["width"], f["height"], inks or f["display_type"] or "spectra6"
+
+
 def list_widgets(_):
-    for w in call("GET", "widgets")["widgets"]:
+    known = call("GET", "widgets")
+    home = known.get("home_assistant", True)
+    for w in known["widgets"]:
+        if not home and any(s["type"] == "ha_entity" for s in w.get("settings") or []):
+            continue
         # "photo" is the main photo of a layout, not for HTML
         print(f"{w['id']}: {w['description']}\n  forms: {', '.join(s for s in w['sizes'] if s != 'photo')}")
         for s in w.get("settings") or []:
             if s["type"] in ("photos", "place", "calendar", "ha_entity"):
-                print(f"  {s['key']}: chosen on each frame")
+                what = {"ha_entity": "an entity", "photos": "photos", "place": "a place", "calendar": "a calendar"}[s["type"]]
+                if s.get("domain"):
+                    what += " of " + ", ".join(s["domain"])
+                if s.get("multiple"):
+                    what = "a list: " + what
+                print(f"  {s['key']}: chosen on each frame ({what}{'' if s.get('required') else ', or none'})")
                 continue
             more = [s["type"].replace("date_format", "such as Monday, January 2")]
             if s.get("options"):
                 more.append("one of " + ", ".join(s["options"]))
             more += [f"{k} {s[k]}" for k in ("min", "max", "default") if s.get(k) is not None]
             print(f"  {s['key']}: {s['label']} ({', '.join(more)})")
+    if not home:
+        print("There are also widgets for Home Assistant, but the server isn't connected to it: the user can do that under Settings in its web page.")
 
 
 def page_of(number):
@@ -176,7 +216,7 @@ def preview(args):
     page = {"layout": "html", "html": read(args.file)}
     folder = args.out or os.path.join(os.path.dirname(os.path.abspath(args.file)), "preview")
     os.makedirs(folder, exist_ok=True)
-    views = [frame_named(name) for name in args.frame or []]
+    views = [frame_named(name, args.inks) for name in args.frame or []]
     views += [(*s, args.inks or "spectra6") for s in args.size or []]
     for width, height, inks in [] if views else VIEWS:
         views.append((width, height, args.inks or inks))
@@ -212,12 +252,91 @@ def save(args):
     print(f"Changed page {saved['id']}: {saved['name']}, on {frames_of(page)}. Frames show it from their next picture on.")
 
 
+def list_entities(args):
+    path = "home-assistant/entities"
+    if args.domain:
+        path += "?" + urllib.parse.urlencode({"domain": args.domain})
+    found = call("GET", path)
+    if not found["connected"]:
+        raise Failed("The server isn't connected to Home Assistant. The user can do that in its web page, under Settings.")
+    words = [w.casefold() for w in args.words]
+    entities = [e for e in found["entities"] if all(w in f"{e['id']} {e['name']}".casefold() for w in words)]
+    for e in entities:
+        print(f"{e['id']}: {e['name']}")
+    if not entities:
+        print(f"None of {len(found['entities'])} entities has all of these words.")
+
+
+def list_choices(_):
+    found = call("GET", "pages/choices")
+    print("Calendars:")
+    for c in found["calendars"]:
+        print(f"  {c['name']}: {compact({'id': c['id'], 'connection_id': c['connection_id']})}")
+    if not found["calendars"]:
+        print("  none")
+    print("  Those of Home Assistant, for core/ha-calendar, are in: entities --domain calendar")
+    print("Photos, with album_ids for some albums only:")
+    for p in found["photos"]:
+        print(f"  {p['name']}: {compact({k: p[k] for k in ('source', 'connection_id') if k in p})}")
+        for a in p["albums"]:
+            print(f"    album {a['id']}: {a['name']} ({a['photos']} photos)")
+    for problem in found["problems"]:
+        print(f"! {problem}")
+
+
+def list_places(args):
+    for p in call("GET", "weather/places?" + urllib.parse.urlencode({"q": " ".join(args.name)})):
+        more = ", ".join(p[k] for k in ("region", "country") if p.get(k))
+        print(f"{p['name']}, {more}: {compact({'lat': p['lat'], 'lon': p['lon'], 'name': p['name']})}")
+
+
+def value_of(text):
+    if text[:1] not in ("{", "["):
+        return text
+    try:
+        return json.loads(text)
+    except ValueError as e:
+        raise Failed(f"This is not JSON: {text} ({e})") from None
+
+
+def show(args):
+    spots = {}
+    for given in args.widget or []:
+        spot, equals, widget = given.partition("=")
+        if not equals:
+            raise Failed(f"Write --widget {given} as ID=WIDGET.")
+        spots.setdefault(spot, {})["widget"] = widget
+    for given in args.set or []:
+        where, equals, value = given.partition("=")
+        spot, dot, key = where.rpartition(".")
+        if not equals or not dot:
+            raise Failed(f"Write --set {given} as ID.SETTING=VALUE.")
+        spots.setdefault(spot, {}).setdefault("settings", {})[key] = value_of(value)
+    frame = frame_called(args.frame)
+    if "rotates" not in frame:
+        raise Failed("This token is only for pages. To put them on frames, the user has to make one for pages and frames.")
+    here = [s["id"] for s in frame.get("schedules") or [] if s["here"]]
+    schedule = args.schedule
+    if schedule is None:
+        if len(here) != 1:
+            raise Failed(
+                f"{frame['name']} has {len(here)} schedules that get their pictures from this server. "
+                + ("Say which with --schedule." if here else "The user has to choose This server as the source of one.")
+            )
+        schedule = here[0]
+    elif schedule == "-":
+        schedule = ""
+    now = call("PUT", f"pages/{args.page}/frames/{frame['id']}", {"schedule": schedule, "spots": spots})
+    print(f"{frame['name']}, schedule {schedule or '-'}: {shown({**now, 'here': True}, {args.page: page_of(args.page)['name']})}")
+    print("It shows this from its next picture on.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     commands.add_parser("login", help="connect to a server; for the user, in a terminal").set_defaults(run=login)
     commands.add_parser("list", help="list the pages and the frames that show them").set_defaults(run=list_pages)
-    commands.add_parser("frames", help="list the frames, their sizes and inks").set_defaults(run=list_frames)
+    commands.add_parser("frames", help="list the frames, their sizes and inks, and what they show").set_defaults(run=list_frames)
     commands.add_parser("widgets", help="list the widgets and their settings").set_defaults(run=list_widgets)
     p = commands.add_parser("html", help="print a page as HTML")
     p.add_argument("page", type=int, help="its number, from list")
@@ -234,6 +353,21 @@ def main():
     p.add_argument("--name", help="what the page is called")
     p.add_argument("--page", type=int, help="the number of the page to change; a new one without it")
     p.set_defaults(run=save)
+    p = commands.add_parser("entities", help="list the entities of Home Assistant")
+    p.add_argument("words", nargs="*", help="only those with all of these in the name or ID")
+    p.add_argument("--domain", help="only of these kinds, such as sensor,binary_sensor")
+    p.set_defaults(run=list_entities)
+    commands.add_parser("choices", help="list the calendars, and where photos can come from").set_defaults(run=list_choices)
+    p = commands.add_parser("places", help="find a town, for the weather")
+    p.add_argument("name", nargs="+")
+    p.set_defaults(run=list_places)
+    p = commands.add_parser("show", help="put a page on a frame, and say what it has there")
+    p.add_argument("page", type=int, help="its number, from list")
+    p.add_argument("--frame", required=True, help="the frame's name")
+    p.add_argument("--schedule", help="its ID, from frames; not needed if there is one")
+    p.add_argument("--set", action="append", metavar="ID.SETTING=VALUE", help="what a widget shows; can be repeated")
+    p.add_argument("--widget", action="append", metavar="ID=WIDGET", help="what a placeholder is, or none; can be repeated")
+    p.set_defaults(run=show)
     args = parser.parse_args()
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")  # Not what Windows has

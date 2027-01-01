@@ -433,7 +433,10 @@ install `local/` widgets and nothing else. Previews use sample data. Real entity
 names and values are sent only if the user turned that on for the token, because
 they may end up with an AI company. There is such a token for pages
 (`api_keys.scope`, see [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api)): it reaches a
-fixed list of routes, and its previews always use sample data.
+fixed list of routes, and its previews always use sample data. A second kind
+also puts pages on frames: it may know the names of entities, calendars and
+albums, but no values, and only changes which page a schedule shows and what is
+on it.
 
 ## Order of work
 

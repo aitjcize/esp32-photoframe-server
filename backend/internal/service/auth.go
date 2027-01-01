@@ -237,9 +237,10 @@ func (s *AuthService) GenerateDeviceToken(userID uint, username string, name str
 	return s.tokenOf(apiKey, username)
 }
 
-// GeneratePagesToken makes a key that can build pages, and do nothing else.
-func (s *AuthService) GeneratePagesToken(userID uint, username, name string) (string, error) {
-	apiKey := model.APIKey{UserID: userID, Name: name, Scope: model.ScopePages}
+// GenerateAgentToken makes a key for an AI agent, for what scope says and
+// nothing else.
+func (s *AuthService) GenerateAgentToken(userID uint, username, name, scope string) (string, error) {
+	apiKey := model.APIKey{UserID: userID, Name: name, Scope: scope}
 	if err := s.db.Create(&apiKey).Error; err != nil {
 		return "", err
 	}

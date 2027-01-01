@@ -40,11 +40,12 @@ type pagePreviews struct {
 func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	type item struct {
 		ID, Zone, Card, Color, Widget string
+		Scale                         float64
 		Settings                      map[string]any
 	}
 	items := []item{}
 	for _, one := range page.Items {
-		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Widget.ID, one.Settings})
+		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Widget.ID, one.Scale, one.Settings})
 	}
 	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples})
 	return sha256.Sum256(asked), err

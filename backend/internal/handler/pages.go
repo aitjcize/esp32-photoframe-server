@@ -23,10 +23,12 @@ import (
 type PagesHandler struct {
 	db            *gorm.DB
 	homeAssistant func() *homeassistant.Client
+	auth          *service.AuthService
+	conns         *service.ConnectionManager
 }
 
-func NewPagesHandler(db *gorm.DB, homeAssistant func() *homeassistant.Client) *PagesHandler {
-	return &PagesHandler{db: db, homeAssistant: homeAssistant}
+func NewPagesHandler(db *gorm.DB, homeAssistant func() *homeassistant.Client, auth *service.AuthService, conns *service.ConnectionManager) *PagesHandler {
+	return &PagesHandler{db: db, homeAssistant: homeAssistant, auth: auth, conns: conns}
 }
 
 // ListWidgets lists the widgets with their settings, and the layouts with the
@@ -90,32 +92,6 @@ func (h *PagesHandler) List(c echo.Context) error {
 			frames = append(frames, pageFrame{namedDevices([]model.Device{d.Device})[0], d.Unfinished})
 		}
 		out = append(out, shownPage{page, frames})
-	}
-	return c.JSON(http.StatusOK, out)
-}
-
-// Frames lists what there is to make pages for: each frame's name, its size as
-// it hangs, and its inks, for the display_type of a preview.
-// GET /api/pages/frames -> [{id, name, width, height, display_type}]
-func (h *PagesHandler) Frames(c echo.Context) error {
-	var devices []model.Device
-	if err := h.db.Order("id").Find(&devices).Error; err != nil {
-		return respondPageError(c, err)
-	}
-	type panel struct {
-		namedDevice
-		Width       int    `json:"width"`
-		Height      int    `json:"height"`
-		DisplayType string `json:"display_type"`
-	}
-	out := []panel{}
-	for i, named := range namedDevices(devices) {
-		d := devices[i]
-		w, hgt := d.Width, d.Height
-		if (d.Orientation == "portrait" && w > hgt) || (d.Orientation == "landscape" && w < hgt) {
-			w, hgt = hgt, w
-		}
-		out = append(out, panel{named, w, hgt, d.DisplayType})
 	}
 	return c.JSON(http.StatusOK, out)
 }

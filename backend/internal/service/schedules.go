@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -359,23 +360,74 @@ func ServerScheduleURLs(configRaw string, ours func(token string) bool) []string
 	seen := map[string]bool{}
 	out := []string{}
 	for _, s := range sources {
-		raw := strings.TrimSpace(s.URL)
-		if raw == "" || seen[raw] || !s.atImagePath() {
-			continue
-		}
-		token := s.AccessToken
-		if token == "" {
-			if u, err := url.Parse(raw); err == nil {
-				token = u.Query().Get("token")
-			}
-		}
-		if token != "" && ours(token) {
+		if raw := strings.TrimSpace(s.URL); !seen[raw] && s.fetchesHere(ours) {
 			seen[raw] = true
 			out = append(out, raw)
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// fetchesHere reports whether the schedule is at an image path with a token
+// that ours accepts.
+func (s scheduleSource) fetchesHere(ours func(token string) bool) bool {
+	raw := strings.TrimSpace(s.URL)
+	if raw == "" || !s.atImagePath() {
+		return false
+	}
+	token := s.AccessToken
+	if token == "" {
+		if u, err := url.Parse(raw); err == nil {
+			token = u.Query().Get("token")
+		}
+	}
+	return token != "" && ours(token)
+}
+
+// PictureSchedule is a schedule of a frame's config.
+type PictureSchedule struct {
+	ID   string   // "" for the only one of firmware without rotate_schedules
+	Cron []string // When it changes the picture
+	Here bool     // Whether it fetches from this server
+}
+
+// PictureSchedules are a frame's schedules in their order, and whether it
+// changes its picture by itself at all.
+func PictureSchedules(db *gorm.DB, d model.Device, ours func(token string) bool) (out []PictureSchedule, rotates bool, err error) {
+	var cfg struct {
+		Rotates   *bool `json:"auto_rotate"`
+		Schedules *[]struct {
+			ID   string   `json:"id"`
+			Cron []string `json:"cron"`
+			scheduleSource
+		} `json:"rotate_schedules"`
+		Cron  []string `json:"rotate_cron"`
+		Mode  string   `json:"rotation_mode"`
+		URL   string   `json:"image_url"`
+		Token string   `json:"access_token"`
+	}
+	if json.Unmarshal([]byte(d.DeviceConfig), &cfg) != nil {
+		return nil, false, nil // Never heard from
+	}
+	rotates = cfg.Rotates == nil || *cfg.Rotates
+	if cfg.Schedules == nil {
+		old := scheduleSource{Source: cfg.Mode, URL: cfg.URL, AccessToken: cfg.Token}
+		here := old.fetchesHere(ours) || d.Source != "" && strings.TrimSpace(old.URL) != "" && old.atImagePath()
+		return []PictureSchedule{{Cron: cfg.Cron, Here: here}}, rotates, nil
+	}
+	bindings, err := ScheduleBindingsFor(db, []uint{d.ID})
+	if err != nil {
+		return nil, false, err
+	}
+	for _, s := range *cfg.Schedules {
+		// One that is set up here may have a token of no frame in particular
+		here := s.fetchesHere(ours) || slices.ContainsFunc(bindings[d.ID], func(b model.DeviceScheduleBinding) bool {
+			return b.ScheduleID == s.ID && boundURL(b, s.scheduleSource)
+		})
+		out = append(out, PictureSchedule{s.ID, s.Cron, here})
+	}
+	return out, rotates, nil
 }
 
 // ScheduleURLs are the URLs of a config's schedules by id.

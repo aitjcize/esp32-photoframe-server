@@ -73,9 +73,10 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	colors := service.ColorModelFor(&model.Device{DisplayType: req.DisplayType})
 	if req.Page != nil {
-		// A key to build pages with doesn't show what there is at home, nor
+		// An agent's key doesn't show what there is at home, nor
 		// tell which accounts and albums there are
-		examples := c.Get("scope") == model.ScopePages
+		scope, _ := c.Get("scope").(string)
+		examples := scope != ""
 		if examples {
 			req.Page.Items = service.WithoutFrame(req.Page.Items)
 		}

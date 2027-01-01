@@ -122,7 +122,7 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 	var req struct {
 		Name     string `json:"name"`
 		DeviceID *uint  `json:"device_id"`
-		Scope    string `json:"scope"` // "pages", or none for a frame
+		Scope    string `json:"scope"` // "pages" or "frames" for an agent, or none for a frame
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -136,10 +136,10 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 	switch {
 	case req.Scope == "":
 		token, err = h.authService.GenerateDeviceToken(userID, username, req.Name, req.DeviceID)
-	case req.Scope == model.ScopePages && req.DeviceID == nil:
-		token, err = h.authService.GeneratePagesToken(userID, username, req.Name)
+	case (req.Scope == model.ScopePages || req.Scope == model.ScopeFrames) && req.DeviceID == nil:
+		token, err = h.authService.GenerateAgentToken(userID, username, req.Name, req.Scope)
 	default:
-		return respondError(c, http.StatusBadRequest, "scope must be \"pages\" without a frame, or empty")
+		return respondError(c, http.StatusBadRequest, "scope must be \"pages\" or \"frames\" without a frame, or empty")
 	}
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to generate token")

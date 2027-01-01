@@ -157,10 +157,7 @@
           ></v-text-field>
           <v-select
             v-model="newTokenUser"
-            :items="[
-              ...frames,
-              { title: 'AI agent, for pages', value: 'pages' },
-            ]"
+            :items="[...frames, ...agentKeys]"
             label="Used by"
             variant="outlined"
             density="compact"
@@ -172,12 +169,20 @@
           >
         </div>
         <p
-          v-if="newTokenUser === 'pages'"
+          v-if="newTokenUser === 'pages' || newTokenUser === 'frames'"
           class="text-body-2 text-medium-emphasis mt-3 mb-0"
         >
-          Your agent can add, change and preview pages with it, and nothing
-          else. Its previews have examples in place of your photos, calendars
-          and Home Assistant, and it can't delete pages.
+          <template v-if="newTokenUser === 'pages'">
+            Your agent can add, change and preview pages with it, and nothing
+            else. Its previews have examples in place of your photos, calendars
+            and Home Assistant, and it can't delete pages.
+          </template>
+          <template v-else>
+            Your agent can also choose which page a frame shows, and what is on
+            it. For that it sees the names of your albums, calendars and Home
+            Assistant entities, but no photos, events or values. It can't delete
+            pages or change other settings.
+          </template>
           <a
             href="https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md"
             target="_blank"
@@ -202,7 +207,7 @@
       <tbody>
         <tr v-for="token in authStore.tokens" :key="token.id">
           <td>{{ token.name }}</td>
-          <td v-if="token.scope === 'pages'">AI agent, for pages</td>
+          <td v-if="agentKey(token.scope)">{{ agentKey(token.scope) }}</td>
           <td v-else>
             <v-select
               :model-value="token.device_id"
@@ -263,8 +268,8 @@
               Revoke
             </v-btn>
           </div>
-          <div v-if="token.scope === 'pages'" class="text-body-2 mt-2">
-            AI agent, for pages
+          <div v-if="agentKey(token.scope)" class="text-body-2 mt-2">
+            {{ agentKey(token.scope) }}
           </div>
           <v-select
             v-else
@@ -319,7 +324,13 @@ const confirmDialog = ref();
 
 const generatedToken = ref('');
 const newTokenName = ref('');
-const newTokenUser = ref<number | 'pages' | null>(null);
+const newTokenUser = ref<number | 'pages' | 'frames' | null>(null);
+const agentKeys = [
+  { title: 'AI agent, for pages', value: 'pages' },
+  { title: 'AI agent, for pages and frames', value: 'frames' },
+];
+const agentKey = (scope?: string) =>
+  agentKeys.find((k) => k.value === scope)?.title;
 
 const copyToken = async () => {
   try {
@@ -372,7 +383,7 @@ const updateTokenDevice = async (tokenId: number, deviceId: number | null) => {
 const revokeToken = async (token: { id: number; scope?: string }) => {
   if (
     !(await confirmDialog.value.open(
-      `Revoke this token? The ${token.scope === 'pages' ? 'agent' : 'frame'} will lose access.`
+      `Revoke this token? The ${agentKey(token.scope) ? 'agent' : 'frame'} will lose access.`
     ))
   )
     return;

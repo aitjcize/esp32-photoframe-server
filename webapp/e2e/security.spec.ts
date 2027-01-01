@@ -101,12 +101,17 @@ test('a token for an agent builds pages and nothing else', async ({
     body: await app.screenshot(),
     contentType: 'image/png',
   });
-  const ask = async (method: string, path: string, body?: object) =>
+  const ask = async (
+    method: string,
+    path: string,
+    body?: object,
+    key = token
+  ) =>
     (
       await fetch(`${server.url}/api/${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${key}`,
           'Content-Type': 'application/json',
         },
         body: body && JSON.stringify(body),
@@ -116,6 +121,24 @@ test('a token for an agent builds pages and nothing else', async ({
   expect(await ask('POST', 'pages', page)).toBe(200);
   expect(await ask('GET', 'settings')).toBe(403);
   expect(await ask('DELETE', 'pages/3')).toBe(403);
+  expect(await ask('GET', 'pages/choices')).toBe(403);
+
+  // The other kind also knows what there is to show
+  await app.getByLabel('Token name (e.g. Living Room Frame)').fill('Helper');
+  await choose(
+    app,
+    app.getByLabel('Used by'),
+    'AI agent, for pages and frames'
+  );
+  await expect(app.getByText('which page a frame shows')).toBeVisible();
+  await app.getByRole('button', { name: 'Generate', exact: true }).click();
+  await expect(
+    app.locator('tbody tr').filter({ hasText: 'Helper' })
+  ).toContainText('AI agent, for pages and frames');
+  const other = await app.locator('.v-alert input[readonly]').inputValue();
+  expect(other).not.toBe(token);
+  expect(await ask('GET', 'pages/choices', undefined, other)).toBe(200);
+  expect(await ask('GET', 'settings', undefined, other)).toBe(403);
   await app.getByRole('tab', { name: 'Pages' }).click();
   await expect(app.getByText('By an agent')).toBeVisible();
 });

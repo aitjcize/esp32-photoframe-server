@@ -124,7 +124,7 @@ func TestAPasswordCheckedBeforeItChangedIsRefused(t *testing.T) {
 func TestPagesToken(t *testing.T) {
 	svc := NewAuthService(setupAuthDB(t), "s")
 	u := adminUser(t, svc)
-	token, err := svc.GeneratePagesToken(u.ID, u.Username, "Hall")
+	token, err := svc.GenerateAgentToken(u.ID, u.Username, "Hall", model.ScopePages)
 	require.NoError(t, err)
 	claims, err := svc.ValidateToken(token)
 	require.NoError(t, err)

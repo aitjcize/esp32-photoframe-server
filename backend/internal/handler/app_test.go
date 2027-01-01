@@ -130,7 +130,7 @@ func newTestApp(t *testing.T) *testApp {
 		Gallery:     NewGalleryHandler(database, conns, dataDir),
 		Images:      images,
 		AI:          NewAIHandler(ai),
-		Pages:       NewPagesHandler(database, settings.HomeAssistantClient),
+		Pages:       NewPagesHandler(database, settings.HomeAssistantClient, auth, conns),
 	})
 
 	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images, devices: deviceHandler, waker: waker,
