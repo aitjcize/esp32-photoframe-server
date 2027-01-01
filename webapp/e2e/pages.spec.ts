@@ -317,14 +317,18 @@ test('a frame without schedules moves its overlay to a page', async ({
     body: await app.screenshot(),
     contentType: 'image/png',
   });
-  await d.getByRole('button', { name: 'Remove' }).click();
   await choose(app, d.getByLabel('Source', { exact: true }), 'This server');
-  await choose(app, d.getByLabel('Source on this server'), 'Page');
-  await choose(
-    app,
-    d.getByLabel('Page', { exact: true }),
-    'Photo with info panel'
-  );
+  const add = d.getByRole('button', { name: 'Add date, weather or events' });
+  await add.scrollIntoViewIfNeeded();
+  await testInfo.attach('old-photos', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
+  await add.click();
+  await expect(d.getByText('still puts')).toHaveCount(0);
+  await expect(
+    d.locator('.v-select').filter({ hasText: 'Full photo' })
+  ).toBeVisible();
   const calendar = d.locator('.widget').filter({ hasText: 'Calendar' });
   await expect(calendar).toHaveClass(/off/);
   await expect(previewIn(d)).toBeVisible({
@@ -339,19 +343,18 @@ test('a frame without schedules moves its overlay to a page', async ({
   const [device] = await server.api('GET', 'devices');
   expect(device).toMatchObject({
     source: 'page',
-    page_id: 2,
-    show_date: false,
-    show_weather: false,
+    page_id: 1,
   });
   expect(device.page_setups).toEqual([
     {
       device_id: device.id,
       schedule_id: '',
-      page_id: 2,
+      page_id: 1,
       spots: {
         photo: {
           settings: { photos: expect.objectContaining({ source: 'gallery' }) },
         },
+        'photo-date': { widget: 'none' },
         weather: { settings: { place: { lat: 25.5, lon: 121.5 } } },
         calendar: { widget: 'none' },
       },

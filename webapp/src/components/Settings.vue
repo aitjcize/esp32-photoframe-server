@@ -1328,6 +1328,21 @@
                         v-model="deviceAddresses"
                         class="mb-2 ml-8"
                       />
+                      <AddWidgets
+                        v-if="
+                          serverSource &&
+                          !['', 'page'].includes(selectedSource) &&
+                          !albumsUnread(selectedSource)
+                        "
+                        :key="`${editingDevice.id} ${deviceSourceKey}`"
+                        :setups="deviceSetups"
+                        :data="{
+                          ...pageData,
+                          photos: photosOf(deviceSourceKey),
+                        }"
+                        class="my-4 ml-8"
+                        @use="usePage"
+                      />
 
                       <!-- Custom URL -->
                       <v-text-field
@@ -1394,7 +1409,7 @@
                 </div>
               </template>
 
-              <template v-if="overlayLeft">
+              <template v-if="overlayLeft && !showsOnlyPages">
                 <v-divider class="my-4" />
                 <div class="text-body-1 font-weight-medium mb-4">
                   Picture style
@@ -1406,7 +1421,7 @@
                   class="mb-4"
                 >
                   This frame still puts {{ overlayLeft }} on its photos. Pages
-                  do that now: choose one as the source above.
+                  do that now: add them to the photos of a source above instead.
                   <template #append>
                     <v-btn size="small" variant="text" @click="dropOverlay"
                       >Remove</v-btn
@@ -1414,9 +1429,7 @@
                   </template>
                 </v-alert>
                 <div
-                  v-if="
-                    editingDevice.id && editingDevice.width && !showsOnlyPages
-                  "
+                  v-if="editingDevice.id && editingDevice.width"
                   class="picture-preview"
                 >
                   <LayoutPreview
@@ -1427,11 +1440,11 @@
                 </div>
               </template>
               <p
-                v-else-if="!showsOnlyPages"
+                v-else-if="deviceSupportsSchedules && !showsOnlyPages"
                 class="text-body-2 text-medium-emphasis mt-4"
               >
                 To have the date, the weather or your calendar with the photos,
-                choose <b>Page</b> as the source above.
+                open a schedule above and add them there.
               </p>
             </v-tabs-window-item>
 
@@ -2122,6 +2135,7 @@ import SecurityTab from './SecurityTab.vue';
 import RotationSchedule from './RotationSchedule.vue';
 import ReleaseChannel from './ReleaseChannel.vue';
 import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
+import AddWidgets from './AddWidgets.vue';
 import AiFields from './AiFields.vue';
 import HomeAssistantForm from './HomeAssistantForm.vue';
 import LayoutPreview from './LayoutPreview.vue';
@@ -2642,10 +2656,14 @@ watch(deviceSourceKey, (key, from) => {
   // Not while a frame's own are loaded
   if (!scheduleSourcesReady.value || key !== 'page') return;
   if (!source || source === 'page') return;
-  photosBefore.value = photoChoiceOf(
+  photosBefore.value = photosOf(from);
+});
+function photosOf(key: string): PhotoChoice {
+  const source = scheduleSourceOf(key);
+  return photoChoiceOf(
     {
       ...emptyBinding(),
-      key: from,
+      key,
       rotation_order: editingDevice.rotation_order || 'random',
       collage: !!editingDevice.enable_collage,
       album_ids: [...(frameAlbumIds[source]?.value ?? [])],
@@ -2653,7 +2671,13 @@ watch(deviceSourceKey, (key, from) => {
     source,
     { ai: frameAi.value, addresses: deviceAddresses.value }
   );
-});
+}
+const usePage = (id: number, spots: Spots) => {
+  if (!showEditDeviceDialog.value) return;
+  deviceSourceKey.value = 'page';
+  editingDevice.page_id = id;
+  deviceSetups.value = { ...deviceSetups.value, [id]: spots };
+};
 
 // AI Generation has nothing to make without a description, nor has a schedule
 // on web addresses or a page anything to show without one
@@ -2727,7 +2751,7 @@ const frameAlbumIds: Record<string, { value: number[] }> = {
   unsplash: deviceUnsplashAlbumIds,
   pexels: devicePexelsAlbumIds,
 };
-let frameAlbumsUnread = new Set<string>();
+const frameAlbumsUnread = ref(new Set<string>());
 // The frame's album selections loading, which the prefill waits for
 let frameAlbumsLoaded: Promise<void> = Promise.resolve();
 // False while the schedules' photo sources load: the schedules can't be
@@ -2739,6 +2763,12 @@ let editLoadGeneration = 0;
 // Whether the dialog shows the edited frame's own settings
 const deviceConfigState = ref<'loading' | 'ready' | 'failed'>('ready');
 
+// Whether the albums a frame has of a source are not known
+const albumsUnread = (source: string) =>
+  ORDERED_SOURCES.includes(source) &&
+  (frameAlbumsUnread.value.has(source) ||
+    (source !== 'gallery' && !hasConnections(source)));
+
 // A schedule fetching from here without a binding of its own is served the
 // frame's source, so its dialog starts from that, the frame's albums
 // included; saving makes it the schedule's own. Albums that couldn't be read
@@ -2747,9 +2777,7 @@ const prefillUnboundSchedules = () => {
   if (!deviceSupportsSchedules.value || !editingDevice.source) return;
   const source = editingDevice.source;
   const ordered = ORDERED_SOURCES.includes(source);
-  const unread =
-    frameAlbumsUnread.has(source) ||
-    (source !== 'gallery' && !hasConnections(source));
+  const unread = albumsUnread(source);
   for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
     if (!s.id || loadedScheduleBindings.has(s.id) || !scheduleFromServer(s)) {
       continue;
@@ -3646,6 +3674,14 @@ const pageData = computed<FrameData>(() => {
         connection_id: account!,
       },
     }),
+    ...(overlayLeft.value && {
+      had: [
+        ...(editingDevice.show_date ? ['core/date'] : []),
+        ...(editingDevice.show_photo_date ? ['core/photo-date'] : []),
+        ...(editingDevice.show_weather ? ['core/weather'] : []),
+        ...(editingDevice.show_calendar ? ['core/calendar'] : []),
+      ],
+    }),
   };
 });
 
@@ -3769,7 +3805,7 @@ const editDevice = async (device: Device) => {
   resetFramePasswordState();
   deviceDialogTab.value = 'general';
   showEditDeviceDialog.value = true;
-  frameAlbumsUnread = new Set();
+  frameAlbumsUnread.value = new Set();
   scheduleSourcesReady.value = false;
   loadedForm.value = null;
   editingDevice.page_id = device.page_id ?? null;
@@ -3841,10 +3877,11 @@ const editDevice = async (device: Device) => {
         if (generation !== editLoadGeneration) return;
         synced.value = albums.data || [];
         if (selected) ids.value = readAlbums[source] = selected;
-        else frameAlbumsUnread.add(source);
+        else frameAlbumsUnread.value.add(source);
       } catch (e) {
         // Non-fatal: leave bindings empty
-        if (generation === editLoadGeneration) frameAlbumsUnread.add(source);
+        if (generation === editLoadGeneration)
+          frameAlbumsUnread.value.add(source);
       }
     })
   ).then(() => {});

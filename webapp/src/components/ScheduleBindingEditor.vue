@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // What a schedule shows from this server, or where a page has its photos from.
 import { computed, ref } from 'vue';
+import AddWidgets from './AddWidgets.vue';
 import AiFields from './AiFields.vue';
 import AlbumPicker from './AlbumPicker.vue';
 import CollageField from './CollageField.vue';
 import PageSetup from './PageSetup.vue';
 import WebAddressFields from './WebAddressFields.vue';
-import type { AiSettings, LayoutSettings, PhotoChoice } from '../api';
+import type { AiSettings, LayoutSettings, PhotoChoice, Spots } from '../api';
 import { AI_PROVIDERS } from '../utils/deviceSettings';
 import type { DeviceSourceItem } from '../utils/deviceSettings';
 import type { FrameData } from '../utils/pageSetup';
@@ -58,16 +59,25 @@ const aiProviders = computed(() =>
 
 // The photos it had so far, to start a page with
 const before = ref<PhotoChoice>();
+const photosOf = (from: string) =>
+  photoChoiceOf(props.binding, from, {
+    ai: props.frameAi,
+    addresses: props.frameAddresses,
+  });
+const photos = computed(() => photosOf(source.value));
+function usePage(id: number, spots: Spots) {
+  const b = props.binding;
+  void setKey('page');
+  b.page_id = id;
+  b.setups = { ...b.setups, [id]: spots };
+}
 
 async function setKey(key: string) {
   const b = props.binding;
   const from = source.value;
   const to = key ? props.sourceOf(key) : '';
   if (to === 'page' && from && from !== 'page') {
-    before.value = photoChoiceOf(b, from, {
-      ai: props.frameAi,
-      addresses: props.frameAddresses,
-    });
+    before.value = photosOf(from);
   }
   b.key = key || '';
   if (to === from) return;
@@ -193,6 +203,21 @@ async function setKey(key: string) {
         </div>
       </template>
     </div>
+    <!-- Not with albums that are not known: it would have all photos -->
+    <AddWidgets
+      v-if="
+        !onPage &&
+        panel &&
+        source &&
+        source !== 'page' &&
+        binding.album_ids !== null
+      "
+      :key="binding.key"
+      :of="binding"
+      :setups="binding.setups"
+      :data="{ ...pageData, photos }"
+      @use="usePage"
+    />
   </div>
 </template>
 

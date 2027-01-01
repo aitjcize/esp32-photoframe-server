@@ -2,6 +2,7 @@
 import type {
   Device,
   LayoutSettings,
+  Page,
   PageContent,
   PageItem,
   PageLayout,
@@ -450,6 +451,24 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
 `,
   },
 ];
+
+// The page that puts widgets on a photo: ours, or else another like it
+const ON_PHOTO = PAGE_TEMPLATES.find((t) => t.layout === 'photo_overlay')!;
+export const onPhotoIn = (pages: Page[]): Page | undefined => {
+  const those = pages.filter(
+    (p) =>
+      p.layout === ON_PHOTO.layout &&
+      p.items.length > 1 &&
+      p.items.some((i) => i.widget === PHOTO)
+  );
+  return those.find((p) => p.name === ON_PHOTO.title) ?? those[0];
+};
+export const newOnPhoto = (offered: Widget[]) => {
+  const { title, layout, items } = templatesWith(offered).find(
+    (t) => t.title === ON_PHOTO.title
+  )!;
+  return { name: title, layout, items };
+};
 
 // Those to start from with the widgets there are
 export const templatesWith = (offered: Widget[]): PageTemplate[] =>

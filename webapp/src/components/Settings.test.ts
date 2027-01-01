@@ -2170,6 +2170,59 @@ describe('Settings frame schedules', () => {
     );
   });
 
+  it('adds the date to the photos of a schedule with a page', async () => {
+    const full = {
+      id: 4,
+      name: 'Full photo',
+      layout: 'photo_overlay',
+      items: [
+        { id: 'p', zone: 'photo', widget: 'core/photo', settings: {} },
+        { id: 'd', zone: 'start', widget: 'core/date', settings: {} },
+      ],
+    };
+    const photos = { key: 'photos', type: 'photos', label: 'Photos' };
+    const widgets = [
+      { id: 'core/photo', name: 'Photo', sizes: ['photo'], settings: [photos] },
+      { id: 'core/date', name: 'Date', sizes: ['overlay'], settings: [] },
+    ];
+    const layouts = [
+      {
+        id: 'photo_overlay',
+        zones: ['photo', 'start'],
+        sizes: { photo: 'photo', start: 'overlay' },
+      },
+    ];
+    let pages: any[] = [];
+    await mountSettings({
+      ...scheduleRoutes(),
+      'GET pages': () => ({ data: pages }),
+      // It was deleted
+      'POST pages': () => {
+        pages = [full];
+        return { data: full };
+      },
+      'GET widgets': { data: { widgets, layouts } },
+    });
+    await click(editButton(0));
+    await click(tab('Auto rotate')!);
+    await click(document.querySelector('button[title="Edit schedule 1"]')!);
+    const add = () => findButton('Add date, weather or events', '.v-dialog');
+    await click(add());
+    expect(backend.calls('POST pages')[0].body.name).toBe('Full photo');
+    expect(add).toThrow();
+    // Only chosen so far
+    expect(backend.calls('PUT devices/1/schedules/0a1b2c3d')).toEqual([]);
+    await click(findButton('Done', '.v-dialog'));
+    await click(findButton('Save', '.v-dialog'));
+    const [{ body }] = backend.calls('PUT devices/1/schedules/0a1b2c3d');
+    expect(body).toMatchObject({ source: 'page', page_id: 4 });
+    expect(body.page_spots.p.settings.photos).toMatchObject({
+      source: 'gallery',
+      album_ids: [7],
+    });
+    expect(body.page_spots).not.toHaveProperty('d');
+  });
+
   it('picks a photo source in the schedule dialog', async () => {
     await mountSettings(scheduleRoutes());
     await click(editButton(0));

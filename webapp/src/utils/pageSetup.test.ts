@@ -15,10 +15,11 @@ import {
   settingsFor,
   setupsOf,
   spotWith,
+  spotsOnPhoto,
   stillThere,
   unfinishedOn,
 } from './pageSetup';
-import { PHOTO } from './pages';
+import { PHOTO, newOnPhoto, onPhotoIn } from './pages';
 
 const layouts: PageLayout[] = [
   {
@@ -198,5 +199,75 @@ describe('a page as a frame has it', () => {
       lon: 4,
     });
     expect(knownPlace([{ page_setups: null }])).toBeUndefined();
+  });
+});
+
+describe('widgets on photos shown without any', () => {
+  const core = ['core/date', 'core/photo-date', 'core/weather'];
+  const known = [widgets[0], ...core.map((id) => widget(id, ['overlay']))];
+  known[3].settings = [{ key: 'place', type: 'place', label: 'Place' }];
+  const spot = (id: string, zone: string, widget = `core/${id}`): PageItem => ({
+    id,
+    zone,
+    widget,
+    settings: {},
+  });
+  const page: Page = {
+    id: 4,
+    name: 'Full photo',
+    layout: 'photo_overlay',
+    items: [
+      spot('p', 'photo', PHOTO),
+      spot('date', 'start'),
+      spot('photo-date', 'start'),
+      spot('weather', 'end'),
+    ],
+  };
+  const photos = { source: 'immich', album_ids: [9] };
+  const place = { lat: 1, lon: 2 };
+
+  it('starts with what can be shown', () => {
+    expect(spotsOnPhoto(page, undefined, known, { photos, place })).toEqual({
+      p: { settings: { photos } },
+      weather: { settings: { place } },
+    });
+  });
+
+  it('starts with what there was on them', () => {
+    const had = ['core/date'];
+    expect(
+      spotsOnPhoto(page, undefined, known, { photos, place, had })
+    ).toEqual({
+      p: { settings: { photos } },
+      'photo-date': { widget: NO_WIDGET },
+      weather: { widget: NO_WIDGET },
+    });
+  });
+
+  it('is as it was on the page before, but for the photos', () => {
+    const last = {
+      p: { settings: { photos: { source: 'gallery' } } },
+      date: { widget: NO_WIDGET },
+    };
+    expect(
+      spotsOnPhoto(page, last, known, { photos, had: ['core/date'] })
+    ).toEqual({
+      p: { settings: { photos } },
+      date: { widget: NO_WIDGET },
+      // Of a page that was changed since: there is no place to show it for
+      weather: { widget: NO_WIDGET },
+    });
+  });
+
+  it('finds the page for it, or has one to add', () => {
+    const other = { ...page, id: 5, name: 'Mine' };
+    const bare = { ...page, id: 6, items: page.items.slice(0, 1) };
+    const cards = { ...page, id: 7, layout: 'dashboard' };
+    expect(onPhotoIn([cards, bare, other, page])?.id).toBe(4);
+    expect(onPhotoIn([cards, bare, other])?.id).toBe(5);
+    expect(onPhotoIn([cards, bare])).toBeUndefined();
+    const added = newOnPhoto(known);
+    expect(added).toMatchObject({ name: 'Full photo', layout: page.layout });
+    expect(added.items?.map((i) => i.widget)).toEqual([PHOTO, ...core]);
   });
 });

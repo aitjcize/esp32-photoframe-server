@@ -97,6 +97,8 @@ export interface FrameData {
   photos?: PhotoChoice;
   place?: { lat: number; lon: number; name?: string };
   calendar?: { id: string; connection_id: number };
+  // The widgets there were on its photos before there were pages, if any
+  had?: string[];
 }
 const known = (s: WidgetSetting, data: FrameData) => {
   if (s.type === 'photos') return data.photos ?? { source: 'gallery' };
@@ -141,6 +143,26 @@ export const firstSpots = (
       return Object.keys(settings).length ? [[item.id, { settings }]] : [];
     })
   );
+
+// A setup of the page that puts widgets on a photo, for photos shown without
+// one: as it was there the last time, or else as those photos were.
+export const spotsOnPhoto = (
+  page: Page,
+  last: Spots | undefined,
+  widgets: Widget[],
+  data: FrameData,
+  home = true
+): Spots => {
+  const first = firstSpots(page, widgets, data, home);
+  const spots = { ...first, ...last };
+  for (const { id, widget } of page.items) {
+    if (!id) continue;
+    if (widget === PHOTO) spots[id] = first[id];
+    else if (!last && data.had && !data.had.includes(widget))
+      spots[id] = { widget: NO_WIDGET };
+  }
+  return spots;
+};
 
 // The items that are still without something they need
 export const unfinishedOn = (
