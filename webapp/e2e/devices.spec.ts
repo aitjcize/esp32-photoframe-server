@@ -919,14 +919,14 @@ test('the picture style is previewed on a photo sent since the page was opened',
   });
   const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await expect(preview.locator('img.photo')).toBeVisible();
+  await expect(preview.locator('.photo > img')).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(d).toBeHidden();
 
   sent = true;
   await frameTile(app, 'Hall').click();
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await expect(preview.locator('img.photo')).toBeVisible();
+  await expect(preview.locator('.photo > img')).toBeVisible();
   expect(shown).toHaveLength(2);
   expect(shown[1]).not.toBe(shown[0]);
 });

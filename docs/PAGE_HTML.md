@@ -1,0 +1,182 @@
+# Writing a page in HTML
+
+A page is what a frame shows: photos and widgets, and where they go. The **Pages** tab has layouts to choose from. A page can also be your own HTML and CSS, so that it looks any way you like.
+
+- **Add page > Your own HTML** starts a new one.
+- **Edit as HTML**, below the widgets of any page, turns that page into HTML to go on from. What frames have on it stays.
+
+This guide has all there is to know to write one. An AI assistant can do it too: give it this file, say what the page should look like, and paste its answer into the editor.
+
+## An example
+
+```html
+<style>
+  main {
+    height: 100vh;
+    padding: var(--padding);
+    display: grid;
+    gap: var(--padding);
+    grid-template: auto minmax(0, 1fr) / 3fr 2fr;
+  }
+  h1 {
+    grid-column: 1 / -1;
+    font-size: var(--heading-size);
+    color: var(--blue);
+  }
+  @media (orientation: portrait) {
+    main {
+      grid-template: auto 3fr 2fr / minmax(0, 1fr);
+    }
+  }
+</style>
+<main>
+  <h1>The Kitchen</h1>
+  <widget id="photo" type="core/photo"></widget>
+  <placeholder id="side" label="Beside the photo"></placeholder>
+</main>
+```
+
+Write only what goes in the `<body>`, and `<style>`. The server draws the page in the size of each frame and sends the frame a picture of it.
+
+## Widgets
+
+`<widget>` puts a widget there. It is as large as your CSS makes it, like any other element.
+
+```html
+<widget id="today" type="core/date" color="orange"></widget>
+<widget id="attic" type="core/ha-chart" title="Attic" hours="48"></widget>
+<widget id="sky" type="core/weather" form="strip"></widget>
+```
+
+| Attribute        | What it does                                                                                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`           | Which widget, from the list below. Required.                                                                                                                                                                                |
+| `id`             | Its name on the page: small letters, digits and `-`. What frames have there is stored under it, so keep it when you change the page. Without one the server names it after its type: `date`, `date-2`.                      |
+| `form`           | `card` fills the space it gets, and is used if you leave this out. `strip` is one line, `panel` is a block for a side panel. Both are as large as what they say. `overlay` is like `strip` with white text, for on a photo. |
+| `color`          | Of a card: `white`, `black`, `red`, `orange`, `yellow`, `blue`, `green` or `#rrggbb`. Without one, a card has no background and no edge.                                                                                    |
+| `class`, `style` | For your CSS.                                                                                                                                                                                                               |
+| A setting        | How the widget looks, from the list below.                                                                                                                                                                                  |
+
+Which photos, calendar, place or entity of Home Assistant a widget shows is not in the HTML. That is chosen on each frame with the page, so all frames can share it.
+
+| `type`             | Shows                                 | Forms                       | Settings         | Chosen on each frame |
+| ------------------ | ------------------------------------- | --------------------------- | ---------------- | -------------------- |
+| `core/photo`       | A photo, another one each time        | card                        |                  | `photos`             |
+| `core/date`        | Today's date                          | card, strip, panel, overlay | `format`         |                      |
+| `core/photo-date`  | When the page's first photo was taken | strip, panel, overlay       | `format`         |                      |
+| `core/weather`     | The weather now                       | card, strip, panel, overlay |                  | `place`              |
+| `core/calendar`    | What is left of today's events        | card, strip, panel, overlay | `max`            | `calendar`           |
+| `core/ha-value`    | One value of Home Assistant           | card, strip, panel, overlay | `title`          | `entity`             |
+| `core/ha-values`   | Several values                        | card, strip, panel          | `title`          | `entities`           |
+| `core/ha-chart`    | How a number changed                  | card, panel                 | `title`, `hours` | `entity`             |
+| `core/ha-calendar` | What is coming up                     | card, strip, panel          | `title`, `days`  | `entity`             |
+| `core/ha-todo`     | What is left on a list                | card, strip, panel          | `title`          | `entity`             |
+| `core/ha-camera`   | A picture from a camera               | card                        |                  | `entity`             |
+
+`format` is a date written as 2 January 2006 would be: `2006-01-02`, `Monday, January 2`. A page has up to 12 widgets, 4 of them photos.
+
+## Placeholders
+
+`<placeholder>` is a place that each frame fills: with any widget that has the form, or with nothing. One page can so show a calendar in the kitchen and a to-do list in the hall.
+
+```html
+<placeholder id="left" label="Left card"></placeholder>
+<placeholder id="right" label="Right card" type="core/weather"></placeholder>
+<placeholder id="corner" label="Bottom corner" form="overlay"></placeholder>
+```
+
+`label` is what it is called where a frame is set up. With a `type` it starts with that widget, which a frame can replace; settings go with a `type` only. `id`, `form`, `color`, `class` and `style` are as for widgets.
+
+An empty placeholder is a dashed box in previews. On a frame it is not there at all, just like a widget that is turned off: with flexible sizes, such as `flex: 1`, the others take its space.
+
+## Sizes
+
+- The page is exactly as large as the frame, from 400×300 to 1600×1200 or more, and doesn't scroll. Give the outermost element `height: 100vh`.
+- Landscape and portrait frames can share a page: `@media (orientation: portrait)`.
+- These variables grow with the frame. Prefer them, `vmin`, `fr` and percentages over `px`: `--body-size`, `--secondary-size`, `--heading-size`, `--value-size` (one large number), `--icon-size`, `--small-icon-size`, `--padding` (around the page), `--gap` (between things) and `--radius` (corners). `--overlay-padding` and `--overlay-gap` are the larger ones for text over a photo.
+- A card has no height of its own. Give it one, or put it in a grid or a flexbox that has one. The editor says which widgets take no space.
+- In a grid or a flexbox, use `minmax(0, 1fr)`, or `min-width: 0` and `min-height: 0`, or else a wide widget can push others off the page.
+
+## Colors
+
+A frame has only a few inks: black, white, red, yellow, blue and green on most color frames, fewer on others. All other colors are mixed from dots, which looks fine on large areas and poor on text.
+
+- Use `var(--black)`, `var(--white)`, `var(--red)`, `var(--yellow)`, `var(--blue)` and `var(--green)` for text and lines. They are always an ink the frame has: on a black and white frame `var(--red)` is black.
+- `var(--orange)` and any `#rrggbb` are for backgrounds.
+- Avoid thin lines and small text on mixed colors, shadows, and light gray text.
+
+## What can't be on a page
+
+- Scripts, `<noscript>`, frames (`<iframe>`) and files from the web. For pictures use the photo widget, inline `<svg>`, or `<img src="data:image/png;base64,…">`.
+- More than 512 KB of HTML.
+
+What is wrong is said below the preview, with its line.
+
+## More examples
+
+A photo over the whole frame, with the date on it:
+
+```html
+<style>
+  main {
+    position: relative;
+    height: 100vh;
+  }
+  #photo {
+    position: absolute;
+    inset: 0;
+  }
+  footer {
+    position: absolute;
+    inset: auto 0 0;
+    padding: calc(var(--overlay-padding) * 4) var(--overlay-padding)
+      var(--overlay-padding);
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  }
+</style>
+<main>
+  <widget id="photo" type="core/photo"></widget>
+  <footer>
+    <widget id="date" type="core/date" form="overlay"></widget>
+  </footer>
+</main>
+```
+
+Three cards that each frame fills. With only two filled, those are wider:
+
+```html
+<style>
+  main {
+    display: flex;
+    gap: var(--gap);
+    height: 100vh;
+    padding: var(--padding);
+  }
+  main > * {
+    flex: 1;
+  }
+  @media (orientation: portrait) {
+    main {
+      flex-direction: column;
+    }
+  }
+</style>
+<main>
+  <placeholder
+    id="first"
+    label="First card"
+    type="core/date"
+    color="orange"
+  ></placeholder>
+  <placeholder
+    id="second"
+    label="Second card"
+    type="core/calendar"
+  ></placeholder>
+  <placeholder id="third" label="Third card"></placeholder>
+</main>
+```
+
+## Over the API
+
+`POST /api/pages` with `{"name": "Kitchen", "layout": "html", "html": "…"}` adds a page, `PUT /api/pages/{id}` changes one. `POST /api/layout-preview` with `{"width": 800, "height": 480, "display_type": "spectra6", "page": {"layout": "html", "html": "…"}}` answers with a picture of it (`image`, a JPEG in base64) and where its widgets are (`boxes`). Both say what is wrong with the HTML (`error`, status 400). They need the `token` that signing in answers with (`POST /api/auth/login`), as `Authorization: Bearer …`. A frame's access token won't do.

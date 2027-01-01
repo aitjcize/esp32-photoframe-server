@@ -89,6 +89,14 @@ func dayOf(titles ...string) any {
 	return map[string]any{"events": events}
 }
 
+func TestScriptEndsWithoutASemicolon(t *testing.T) {
+	for _, js := range []string{"({ a() {} })", "({ a() {} });\n", "({ a() {} });\r\n"} {
+		step, err := script(js, "a", 1)
+		require.NoError(t, err)
+		assert.Contains(t, step, "({ a() {} }).a(...[1])")
+	}
+}
+
 func TestPaintLaysOutThePage(t *testing.T) {
 	t.Parallel()
 	p := painter(t)

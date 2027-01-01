@@ -27,7 +27,7 @@ func TestLayoutPreview(t *testing.T) {
 		"show_weather": true, "show_calendar": true, "max_calendar_events": 1,
 	})
 	assert.Equal(t, [2]int{480, 800}, [2]int{got.Width, got.Height}, "as it hangs")
-	assert.Contains(t, got.HTML, "layout-photo_info portrait")
+	assert.Contains(t, got.HTML, "<aside", "a strip")
 	assert.Contains(t, got.HTML, "21.5°C")
 	assert.Contains(t, got.HTML, "Dentist")
 	assert.NotContains(t, got.HTML, "Lunch with Ada", "the second event")
@@ -36,17 +36,17 @@ func TestLayoutPreview(t *testing.T) {
 
 	// A side panel with nothing in it is not made for a picture either
 	plain := ask(map[string]any{"width": 800, "height": 480, "layout": "side_panel"})
-	assert.NotContains(t, plain.HTML, `<div class="info-panel">`)
-	assert.NotContains(t, plain.HTML, `class="overlay"`)
+	assert.NotContains(t, plain.HTML, `<header>`)
+	assert.NotContains(t, plain.HTML, "<footer")
 	assert.NotContains(t, plain.HTML, "21.5")
 
 	// A whole photo has bars, and a blurred copy behind it under a layout
 	fit := map[string]any{"width": 800, "height": 480, "display_mode": "fit", "background_color": "black"}
 	whole := ask(fit)
 	assert.Contains(t, whole.HTML, "background: black;")
-	assert.NotContains(t, whole.HTML, `<img class="photo-blur"`)
+	assert.NotContains(t, whole.HTML, `is-blurred=""`)
 	fit["show_date"] = true
-	assert.Contains(t, ask(fit).HTML, `<img class="photo-blur"`)
+	assert.Contains(t, ask(fit).HTML, `is-blurred=""`)
 
 	for _, bad := range []map[string]any{
 		{"height": 480},

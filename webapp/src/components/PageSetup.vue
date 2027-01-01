@@ -33,7 +33,7 @@
                 class="spot"
                 :class="{ picked: item.id === pickedId }"
                 :style="style"
-                :aria-label="`Set up ${nameOf(item.widget)}`"
+                :aria-label="`Set up ${titleOf(item)}`"
                 @click="pick(item.id)"
               ></button>
             </template>
@@ -67,29 +67,36 @@
           >
         </div>
         <div
-          v-for="{ item, now, as, todo, opens } in list"
+          v-for="{ item, now, as, about, todo, opens } in list"
           :key="item.id"
           :ref="(row) => (rows[item.id ?? ''] = row as HTMLElement | null)"
           class="widget"
-          :class="{ off: !now }"
+          :class="{ off: !now && !item.open }"
         >
           <div class="row">
             <button
               type="button"
               class="name"
-              :disabled="!!now && !opens"
+              :disabled="!opens && !!now"
               :aria-expanded="opens ? item.id === pickedId : undefined"
-              :aria-label="now ? undefined : `Show ${nameOf(as.widget)}`"
-              @click="press(item, !!now)"
+              :aria-label="opens ? undefined : `Show ${nameOf(as.widget)}`"
+              @click="press(item, !!now || !!item.open)"
             >
-              <v-icon :icon="widgetIcon(as.widget)" size="20" />
+              <v-icon
+                :icon="
+                  now?.widget || !item.open
+                    ? widgetIcon(as.widget)
+                    : 'mdi-plus-box-outline'
+                "
+                size="20"
+              />
               <span class="texts">
-                <span class="text-body-1">{{ nameOf(as.widget) }}</span>
+                <span class="text-body-1">{{ titleOf(as) }}</span>
                 <span
-                  v-if="todo || (now && aboutOf(now))"
+                  v-if="todo || about"
                   class="about text-body-2"
                   :class="todo ? 'text-error' : 'text-medium-emphasis'"
-                  >{{ todo || aboutOf(now!) }}</span
+                  >{{ todo || about }}</span
                 >
               </span>
               <v-icon
@@ -101,7 +108,7 @@
               />
             </button>
             <v-switch
-              v-if="item.zone !== 'photo'"
+              v-if="item.zone !== 'photo' && !item.open"
               :model-value="!!now"
               :aria-label="`${nameOf(as.widget)} on this frame`"
               color="primary"
@@ -111,12 +118,37 @@
               @update:model-value="(on) => turn(item, !!on)"
             />
           </div>
+          <v-select
+            v-if="item.open && item.id === pickedId"
+            :model-value="now?.widget || NO_WIDGET"
+            :items="[
+              { id: NO_WIDGET, name: 'Nothing' },
+              ...choicesFor(
+                page,
+                item,
+                shown.items,
+                store.widgets,
+                store.layouts
+              ),
+            ]"
+            item-title="name"
+            item-value="id"
+            label="Show"
+            variant="outlined"
+            density="compact"
+            hide-details
+            class="settings"
+            @update:model-value="(widget) => fill(item, widget)"
+          />
           <WidgetForm
-            v-if="now && opens && item.id === pickedId"
-            :key="now.widget"
-            :model-value="now.settings"
-            :widget="widgetOf(now.widget)!"
-            :missing="missingIn(now)"
+            v-if="
+              item.id === pickedId &&
+              widgetOf(now?.widget ?? '')?.settings.length
+            "
+            :key="now!.widget"
+            :model-value="now!.settings"
+            :widget="widgetOf(now!.widget)!"
+            :missing="missingIn(now!)"
             class="settings"
             @update:model-value="
               (settings) => put(item, spotWith(item, now!.widget, settings))
@@ -143,11 +175,13 @@ import { useSnackbar } from '../composables/useSnackbar';
 import { usePagesStore } from '../stores/pages';
 import {
   NO_WIDGET,
+  choicesFor,
   firstSpots,
   onPage,
   onSpot,
   settingsFor,
   spotWith,
+  stillThere,
   unfinishedOn,
   type FrameData,
 } from '../utils/pageSetup';
@@ -204,6 +238,9 @@ const choose = (id: number) => {
 
 const widgetOf = (id: string) => store.widgets.find((w) => w.id === id);
 const nameOf = (id: string) => widgetOf(id)?.name ?? id;
+// A placeholder is called what the page calls it, whatever is there
+const titleOf = (item: PageItem) =>
+  item.open ? item.label || 'Any widget' : nameOf(item.widget);
 const asSetUp = (item: PageItem) =>
   onSpot(
     page.value!,
@@ -220,9 +257,10 @@ const aboutOf = (item: PageItem) => itemAbout(item, widgetOf(item.widget));
 
 const shown = computed(() => ({
   layout: page.value?.layout ?? '',
+  html: page.value?.html,
   items: page.value
     ? onPage(page.value, spots.value, store.widgets, store.layouts).filter(
-        (item) => widgetOf(item.widget)
+        (item) => widgetOf(item.widget) || (item.open && !item.widget)
       )
     : [],
 }));
@@ -240,11 +278,18 @@ const list = computed(() =>
     const first = widgetOf(now?.widget ?? '')?.settings.find((s) =>
       missing.includes(s.key)
     );
+    const about = now && aboutOf(now);
+    const there = now?.widget ? nameOf(now.widget) : 'Nothing yet';
     return {
       item,
       now,
       as: now ?? item,
-      opens: !!now && !!widgetOf(now.widget)?.settings.length,
+      about: !item.open
+        ? about
+        : !now
+          ? 'Nothing'
+          : [there, about].filter(Boolean).join(': '),
+      opens: !!item.open || (!!now && !!widgetOf(now.widget)?.settings.length),
       todo: first ? `${first.label}: to be chosen` : '',
     };
   })
@@ -271,6 +316,13 @@ const turn = (item: PageItem, on: boolean) => {
   // It can't be shown before that is chosen
   if (missingIn(now).length) pickedId.value = id;
 };
+// Puts a widget in a placeholder, as the page has it if that is its own
+const fill = (item: PageItem, id: string) => {
+  const widget = widgetOf(id);
+  if (!widget) return put(item, item.widget ? { widget: NO_WIDGET } : {});
+  const own = id === item.widget ? item.settings : {};
+  put(item, spotWith(item, id, { ...settingsFor(widget, props.data), ...own }));
+};
 // A row opens its settings, after turning on what is off
 const press = (item: PageItem, on: boolean) => {
   if (!on) turn(item, true);
@@ -278,8 +330,16 @@ const press = (item: PageItem, on: boolean) => {
   else void nextTick(() => pick(item.id));
 };
 const reload = async () => {
+  const was = page.value;
   await store.fetch();
   if (store.failed) showMessage('Could not load the page again', true);
+  if (!was || page.value?.id !== was.id) return;
+  const items = page.value.items;
+  const kept = stillThere(spots.value, was.items, items);
+  if (Object.keys(kept).length < Object.keys(spots.value).length) {
+    change(was.id, kept);
+  }
+  wasOn.value = stillThere(wasOn.value, was.items, items);
 };
 
 // The page can have changed since, with places that are new to the frame

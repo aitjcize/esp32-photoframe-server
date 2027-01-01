@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Device, PageItem, PageLayout, Widget } from '../api';
 import {
+  PAGE_TEMPLATES,
   PHOTO,
   addable,
+  cardPaint,
   defaultSettings,
   fitToLayout,
+  isMixed,
   itemAbout,
   missingSettings,
   moveItem,
+  onPaint,
   panelFor,
   panelsOf,
+  tagAt,
+  tagFor,
   widgetsFor,
-  cardPaint,
-  isMixed,
-  onPaint,
 } from './pages';
 
 const dashboard: PageLayout = {
@@ -200,5 +203,41 @@ describe('pages', () => {
     expect(panelFor(panels, [{ id: 3 }]).title).toBe('Study');
     expect(panelFor(panels, [{ id: 2 }]).title).toBe('Hall');
     expect(panelFor(panelsOf([])).title).toBe('Any landscape frame');
+  });
+});
+
+describe('widgets in HTML', () => {
+  const widget = (id: string, ...sizes: string[]) =>
+    ({ id, name: id, description: '', sizes, settings: [] }) as Widget;
+
+  it('writes the tag of a widget in the form it has', () => {
+    expect(tagFor(widget('core/date', 'strip', 'card'))).toBe(
+      '<widget type="core/date"></widget>'
+    );
+    expect(tagFor(widget('core/photo-date', 'overlay'))).toBe(
+      '<widget type="core/photo-date" form="overlay"></widget>'
+    );
+    expect(tagFor()).toMatch(/^<placeholder label=".+"><\/placeholder>$/);
+  });
+
+  it('finds the nth of them, not those that only look like one', () => {
+    const html = `<style>/* <widget> */</style>
+<!-- <placeholder> --><widgets></widgets>
+<widget type="a" title="1 > 0"/><p></p><Placeholder
+  id="b"></placeholder>`;
+    const text = (n: number) => {
+      const at = tagAt(html, n);
+      return at && html.slice(...at);
+    };
+    expect(text(0)).toBe('<widget type="a" title="1 > 0"/>');
+    expect(text(1)).toBe('<Placeholder\n  id="b">');
+    expect(text(2)).toBeUndefined();
+    expect(text(-1)).toBeUndefined();
+  });
+
+  it('starts from HTML with a placeholder', () => {
+    const own = PAGE_TEMPLATES.find((t) => t.html)!;
+    expect(own.items).toBeUndefined();
+    expect(own.html).toContain('<placeholder ');
   });
 });

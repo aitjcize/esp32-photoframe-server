@@ -196,3 +196,27 @@ func TestSharedPagesMigrationBackAndForth(t *testing.T) {
 	require.NoError(t, db.Exec(`DELETE FROM pages WHERE id = 1`).Error)
 	assert.Equal(t, "0", read(`SELECT count(*) FROM page_setups`))
 }
+
+// An older server can't show pages of HTML; all else stays.
+func TestPagesOfHTMLGoWithTheirLayout(t *testing.T) {
+	db, m := migratedTo(t, 59)
+	for _, sql := range []string{
+		`INSERT INTO pages(id,name,layout,items,html) VALUES(8,'Mine','html','[]','<p></p>')`,
+		`INSERT INTO devices(id,name,host,source,page_id) VALUES(1,'A','a.local','page',8),(2,'B','b.local','page',1)`,
+		`INSERT INTO device_schedule_bindings(device_id,schedule_id,source,page_id) VALUES(2,'aaaaaaaa','page',8)`,
+		`INSERT INTO page_setups(device_id,schedule_id,page_id,spots) VALUES(1,'',8,'{}'),(2,'',1,'{}'),(2,'aaaaaaaa',8,'{}')`,
+	} {
+		require.NoError(t, db.Exec(sql).Error, sql)
+	}
+	require.NoError(t, m.Migrate(58))
+	read := func(sql string) (out string) {
+		require.NoError(t, db.Raw(sql).Scan(&out).Error)
+		return out
+	}
+	assert.Equal(t, "1,2", read(`SELECT group_concat(id) FROM pages`))
+	assert.Equal(t, "A:0,B:1", read(`SELECT group_concat(name || ':' || ifnull(page_id, 0)) FROM devices`))
+	assert.Equal(t, "0", read(`SELECT ifnull(page_id, 0) FROM device_schedule_bindings`))
+	assert.Equal(t, "2:1", read(`SELECT group_concat(device_id || ':' || page_id) FROM page_setups`))
+	require.NoError(t, m.Migrate(59))
+	assert.Equal(t, "", read(`SELECT html FROM pages WHERE id = 1`))
+}

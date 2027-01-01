@@ -419,6 +419,7 @@ type Page struct {
 	Name      string     `json:"name"`
 	Layout    string     `json:"layout"`
 	Items     []PageItem `gorm:"serializer:json" json:"items"`
+	HTML      string     `json:"html,omitempty"` // Of the layout "html", which names its items
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }
@@ -432,6 +433,10 @@ type PageItem struct {
 	Size     string         `json:"size,omitempty"`  // Of a card: wide, tall or large
 	Color    string         `json:"color,omitempty"` // Of a card, "" for the widget's own
 	Settings map[string]any `json:"settings"`
+	// Open is a placeholder in HTML: each frame has the widget it likes there,
+	// and Widget is empty if the page has none to start with
+	Open  bool   `json:"open,omitempty"`
+	Label string `json:"label,omitempty"`
 }
 
 // NoWidget in a spot leaves it empty.

@@ -29,15 +29,51 @@ const (
 
 // WidgetPage is a stored page to draw, without the widgets there are no more.
 func WidgetPage(stored *model.Page) widget.Page {
-	page := widget.Page{Layout: stored.Layout}
+	page := widget.Page{Layout: stored.Layout, HTML: stored.HTML, Vacant: map[string]string{}}
 	for _, item := range stored.Items {
+		if item.Open && item.Widget == "" {
+			page.Vacant[item.ID] = labelOf(item)
+		}
 		if w := widget.Find(item.Widget); w != nil {
 			page.Items = append(page.Items, widget.Item{
-				Zone: item.Zone, Card: item.Size, Color: item.Color, Widget: w, Settings: item.Settings,
+				ID: item.ID, Zone: item.Zone, Card: item.Size, Color: item.Color, Widget: w, Settings: item.Settings,
 			})
 		}
 	}
 	return page
+}
+
+func labelOf(item model.PageItem) string {
+	if item.Label != "" {
+		return item.Label
+	}
+	return item.ID
+}
+
+// markupItems are the places in a page's HTML. What is given for one of them,
+// by its ID, is what a frame has there; one left out is empty. Without any
+// they are as the page has them.
+func markupItems(source string, given []model.PageItem) ([]model.PageItem, error) {
+	places, _, err := widget.ParseMarkup(source)
+	if err != nil {
+		return nil, invalidPage("%v", err)
+	}
+	items := []model.PageItem{}
+	for _, p := range places {
+		item := model.PageItem{ID: p.ID, Zone: p.Zone, Color: p.Color, Settings: p.Settings, Open: p.Open, Label: p.Label}
+		if p.Widget != nil {
+			item.Widget = p.Widget.ID
+		}
+		if given != nil {
+			at := slices.IndexFunc(given, func(g model.PageItem) bool { return g.ID == p.ID })
+			if at < 0 {
+				continue
+			}
+			item.Widget, item.Settings = given[at].Widget, given[at].Settings
+		}
+		items = append(items, item)
+	}
+	return items, nil
 }
 
 func invalidPage(format string, args ...any) error {
@@ -47,6 +83,10 @@ func invalidPage(format string, args ...any) error {
 // checkedItem is an item with only the settings its widget has. unfinished
 // lets it be without those it needs.
 func checkedItem(db *gorm.DB, layout string, item model.PageItem, unfinished bool) (model.PageItem, error) {
+	if item.Open && item.Widget == "" {
+		item.Settings = map[string]any{}
+		return item, nil // For each frame to fill
+	}
 	w := widget.Find(item.Widget)
 	if w == nil {
 		return item, invalidPage("there is no widget %q", item.Widget)
@@ -97,9 +137,17 @@ func settingOf(settings map[string]any, setting *widget.Setting) (any, bool) {
 }
 
 // CheckedPage is a page with what a frame has on it, or what is wrong with
-// it. Widgets can still be without the settings they need, for a preview.
-func CheckedPage(db *gorm.DB, layout string, items []model.PageItem) (*model.Page, error) {
+// it. Widgets can still be without the settings they need, for a preview. The
+// items of a page of HTML are in it: those given are what a frame has there.
+func CheckedPage(db *gorm.DB, layout, html string, items []model.PageItem) (*model.Page, error) {
 	page := &model.Page{Layout: layout, Items: []model.PageItem{}}
+	if layout == widget.LayoutHTML {
+		var err error
+		if items, err = markupItems(html, items); err != nil {
+			return nil, err
+		}
+		page.HTML = html
+	}
 	for _, item := range items {
 		checked, err := checkedItem(db, layout, item, true)
 		if err != nil {
@@ -160,13 +208,25 @@ func asTemplate(items []model.PageItem) ([]model.PageItem, error) {
 
 func newSpotID() string { return strings.ToLower(rand.Text()[:8]) }
 
+// PageMarkup is a page as HTML, to go on from there.
+func PageMarkup(db *gorm.DB, layout string, items []model.PageItem) (string, error) {
+	page, err := CheckedPage(db, layout, "", items)
+	if err != nil {
+		return "", err
+	}
+	return widget.MarkupOf(WidgetPage(page)), nil
+}
+
 // SavePage stores a new page, or changes the one numbered id.
-func SavePage(db *gorm.DB, id uint, name, layout string, items []model.PageItem) (*model.Page, error) {
+func SavePage(db *gorm.DB, id uint, name, layout, html string, items []model.PageItem) (*model.Page, error) {
+	if layout == widget.LayoutHTML {
+		items = nil // They are in it
+	}
 	items, err := asTemplate(items)
 	if err != nil {
 		return nil, err
 	}
-	page, err := CheckedPage(db, layout, items)
+	page, err := CheckedPage(db, layout, html, items)
 	if err != nil {
 		return nil, err
 	}
@@ -184,12 +244,21 @@ func SavePage(db *gorm.DB, id uint, name, layout string, items []model.PageItem)
 			if err != nil {
 				return err
 			}
+			var other []model.PageItem
 			for i, item := range page.Items {
 				// What frames have there is for the widget it was
-				if slices.ContainsFunc(stored.Items, func(was model.PageItem) bool {
+				if !slices.ContainsFunc(stored.Items, func(was model.PageItem) bool {
 					return was.ID == item.ID && was.Widget != item.Widget
 				}) {
+					continue
+				}
+				if other = append(other, item); layout != widget.LayoutHTML {
 					page.Items[i].ID = newSpotID()
+				}
+			}
+			if layout == widget.LayoutHTML {
+				if err := forgetSpots(tx, id, other); err != nil {
+					return err
 				}
 			}
 			page.ID, page.CreatedAt = stored.ID, stored.CreatedAt

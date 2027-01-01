@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -24,6 +25,8 @@ import (
 // settings, named as in /api/devices -> {html, width, height}. A page comes as
 // a picture, with where its items are and what they say: {image (JPEG in
 // base64), width, height, boxes: [{item, x, y, width, height, text}], old}.
+// With page.html they are of the items it answers with, as they are in it, and
+// unseen has the IDs of those that take no space.
 // old: drawn a while ago, ask again with fresh: true for how it is now.
 func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	var req struct {
@@ -45,6 +48,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		Page *struct {
 			Layout string           `json:"layout"`
 			Items  []model.PageItem `json:"items"`
+			HTML   string           `json:"html"`
 		} `json:"page"`
 		DisplayType string `json:"display_type"`
 		Fresh       bool   `json:"fresh"`
@@ -69,7 +73,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	colors := service.ColorModelFor(&model.Device{DisplayType: req.DisplayType})
 	if req.Page != nil {
-		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.Items)
+		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.HTML, req.Page.Items)
 		if err != nil {
 			return respondPageError(c, err)
 		}
@@ -79,9 +83,14 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
-		return c.JSON(http.StatusOK, map[string]any{
+		answer := map[string]any{
 			"image": drawn.JPEG, "width": w, "height": hgt, "boxes": drawn.Boxes, "old": drawn.Old,
-		})
+		}
+		if checked.Layout == widget.LayoutHTML {
+			answer["items"], answer["boxes"] = checked.Items, placesOn(checked.Items, drawn.Boxes)
+			answer["unseen"] = unseenOn(checked.Items, drawn.Boxes)
+		}
+		return c.JSON(http.StatusOK, answer)
 	}
 	page := service.ClassicPage(device)
 	bars := ""
@@ -161,4 +170,30 @@ func sampleEvents(day time.Time) []gcalendar.Event {
 		events = append(events, gcalendar.Event{Summary: e.what, Start: start, End: start.AddDate(0, 0, 1)})
 	}
 	return events
+}
+
+// placesOn has the boxes count the items as they are in the HTML: those without
+// a widget aren't drawn, but are there.
+func placesOn(items []model.PageItem, boxes []widget.Box) []widget.Box {
+	out := []widget.Box{}
+	for _, box := range boxes {
+		if box.Item = slices.IndexFunc(items, func(i model.PageItem) bool { return i.ID == box.ID }); box.Item >= 0 {
+			out = append(out, box)
+		}
+	}
+	return out
+}
+
+// unseenOn are the items that the HTML gives no space, which nothing in the
+// picture tells: a card needs a height from around it.
+func unseenOn(items []model.PageItem, boxes []widget.Box) []string {
+	unseen := []string{}
+	for _, item := range items {
+		if !slices.ContainsFunc(boxes, func(b widget.Box) bool {
+			return b.ID == item.ID && b.Width >= 8 && b.Height >= 8
+		}) {
+			unseen = append(unseen, item.ID)
+		}
+	}
+	return unseen
 }

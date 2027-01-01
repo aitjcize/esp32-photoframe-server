@@ -16,7 +16,7 @@ import (
 func TestTextSizesGrowWithThePanel(t *testing.T) {
 	size := func(layout string, w, h int, name string) string {
 		s := Scene{Page: Page{Layout: layout}, Width: w, Height: h}
-		for _, one := range s.textSizes() {
+		for _, one := range s.textSizes(s.Layout == LayoutOverlay) {
 			if one[0] == name {
 				return one[1]
 			}

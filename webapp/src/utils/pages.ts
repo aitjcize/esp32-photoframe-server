@@ -25,6 +25,9 @@ export const PAGE_LAYOUTS: Record<string, string> = {
   photo_overlay: 'Full photo',
 };
 
+// A page of its owner's own HTML
+export const HTML_LAYOUT = 'html';
+
 export const zoneTitle = (layout: string, zone: string) => {
   if (zone === 'photo') return 'Photo';
   if (zone === 'cards') return 'Cards';
@@ -213,6 +216,31 @@ export const moveItem = <T extends PageItem>(
   return next;
 };
 
+// The text that puts a widget, or a placeholder, on a page of HTML
+export const tagFor = (widget?: Widget) => {
+  if (!widget) return '<placeholder label="Any widget"></placeholder>';
+  const form = widget.sizes.includes('card')
+    ? ''
+    : ` form="${widget.sizes[0]}"`;
+  return `<widget type="${widget.id}"${form}></widget>`;
+};
+
+// Where the nth of those is in the HTML, from and to
+export const tagAt = (
+  html: string,
+  n: number
+): [number, number] | undefined => {
+  const blank = (text: string) => ' '.repeat(text.length);
+  const seen = html
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/<style[\s\S]*?<\/style>/gi, blank);
+  const tags = seen.matchAll(
+    /<(widget|placeholder)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi
+  );
+  const tag = [...tags][n];
+  return tag && [tag.index, tag.index + tag[0].length];
+};
+
 // The panels a page can be looked at on: those of the frames, or else a common
 // one, landscape and portrait.
 export type Panel = { key: string; title: string; settings: LayoutSettings };
@@ -297,5 +325,35 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     about: 'Add the widgets you want',
     layout: 'dashboard',
     items: [],
+  },
+  {
+    title: 'Your own HTML',
+    about: 'Write how it looks, with placeholders each frame fills',
+    layout: HTML_LAYOUT,
+    html: `<style>
+  main {
+    height: 100vh;
+    padding: var(--padding);
+    display: grid;
+    gap: var(--padding);
+    grid-template: auto minmax(0, 1fr) / 3fr 2fr;
+  }
+  h1 {
+    grid-column: 1 / -1;
+    font-size: var(--heading-size);
+    color: var(--blue);
+  }
+  @media (orientation: portrait) {
+    main {
+      grid-template: auto 3fr 2fr / minmax(0, 1fr);
+    }
+  }
+</style>
+<main>
+  <h1>Hello</h1>
+  <widget id="photo" type="core/photo"></widget>
+  <placeholder id="side" label="Beside the photo"></placeholder>
+</main>
+`,
   },
 ];

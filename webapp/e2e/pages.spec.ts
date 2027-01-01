@@ -283,3 +283,71 @@ test('a frame without schedules moves its overlay to a page', async ({
     },
   ]);
 });
+
+test('a page of HTML has placeholders that each frame fills', async ({
+  app,
+  server,
+  frame,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const look = async (name: string) =>
+    testInfo.attach(name, {
+      body: await app.screenshot(),
+      contentType: 'image/png',
+    });
+  const f = await frame({
+    name: 'Hall',
+    config: {
+      auto_rotate: true,
+      rotate_cron: ['0 8 *'],
+      rotation_mode: 'storage',
+    },
+  });
+  await addFrame(app, f.host);
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await app.getByRole('tab', { name: 'Pages' }).click();
+  await app.getByRole('button', { name: 'Add page' }).click();
+  await app.getByRole('button', { name: /^Your own HTML/ }).click();
+  const editor = editorOf(app);
+  const html = editor.getByLabel('HTML of the page');
+  const place = editor.getByRole('button', { name: 'Edit Beside the photo' });
+  await expect(place).toBeVisible({ timeout: 30_000 });
+  await look('html');
+  await place.click();
+  const selected = () =>
+    html.evaluate((field: HTMLTextAreaElement) =>
+      field.value.slice(field.selectionStart, field.selectionEnd)
+    );
+  expect(await selected()).toMatch(/^<placeholder id="side"/);
+
+  // What is wrong is said with its line, and the last picture stays
+  const good = await html.inputValue();
+  await html.fill(`${good}<widget type="core/clock"></widget>`);
+  await expect(editor.getByText(/^Line \d+: there is no widget/)).toBeVisible();
+  await expect(previewIn(editor)).toBeVisible();
+  await look('html-problem');
+  await html.fill(good.replace('Hello', 'Good morning'));
+  await expect(editor.getByText(/^Line \d+:/)).toBeHidden({ timeout: 30_000 });
+  await editor.getByLabel('Name', { exact: true }).fill('Mine');
+  await editor.getByRole('button', { name: 'Save page' }).click();
+  await expect(editor).toBeHidden();
+
+  await app.getByRole('tab', { name: 'Frames' }).click();
+  await frameTile(app, 'Hall').click();
+  const d = dialog(app);
+  await d.getByRole('tab', { name: 'Auto rotate' }).click();
+  await choose(app, d.getByLabel('Source', { exact: true }), 'This server');
+  await choose(app, d.getByLabel('Source on this server'), 'Page');
+  await choose(app, d.getByLabel('Page', { exact: true }), 'Mine');
+  const side = d.locator('.widget').filter({ hasText: 'Beside the photo' });
+  await expect(side).toContainText('Nothing yet');
+  await side.locator('.name').click();
+  await choose(app, d.getByLabel('Show', { exact: true }), 'Date');
+  await expect(side).toContainText('Date');
+  await expect(previewIn(d)).toHaveAttribute('alt', /\d/, { timeout: 30_000 });
+  await look('placeholder');
+  await d.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(snackbar(app)).toHaveText('Frame saved and its settings sent.');
+  const [device] = await server.api('GET', 'devices');
+  expect(device.page_setups[0].spots.side.widget).toBe('core/date');
+});

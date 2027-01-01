@@ -48,7 +48,7 @@
           <span class="look">
             <LayoutPreview
               :settings="panelFor(panels, page.devices).settings"
-              :page="page"
+              :page="itself(page)"
             />
           </span>
         </button>
@@ -208,7 +208,14 @@
 // The pages, which all frames share. The Frames tab says which shows what.
 import { computed, ref, watch } from 'vue';
 import { useDisplay } from 'vuetify';
-import { deletePage, savePage, showPage, type Device, type Page } from '../api';
+import {
+  deletePage,
+  savePage,
+  showPage,
+  type Device,
+  type Page,
+  type PageContent,
+} from '../api';
 import { useSnackbar } from '../composables/useSnackbar';
 import { usePagesStore } from '../stores/pages';
 import { getApiError } from '../utils/errors';
@@ -265,14 +272,18 @@ const editor = ref<InstanceType<typeof PageEditor>>();
 const edit = (page: Page) => editor.value!.edit(page);
 
 const choosing = ref(false);
-const start = ({ layout, items }: PageTemplate) => {
+// The page alone: with items, they would be what a frame has on it
+const itself = ({ layout, items, html }: PageContent): PageContent =>
+  html ? { layout, html } : { layout, items };
+const start = ({ layout, items = [], html }: PageTemplate) => {
   choosing.value = false;
-  editor.value!.edit({ name: '', layout, items });
+  editor.value!.edit({ name: '', layout, items, html });
 };
 
-const duplicate = async ({ name, layout, items }: Page) => {
+const duplicate = async ({ name, ...page }: Page) => {
+  const { layout, items, html } = { items: undefined, ...itself(page) };
   try {
-    await savePage({ name: `${name} copy`.slice(0, 60), layout, items });
+    await savePage({ name: `${name} copy`.slice(0, 60), layout, items, html });
     await store.fetch();
   } catch (e) {
     showMessage(getApiError(e, 'Could not duplicate the page'), true);

@@ -15,6 +15,7 @@ import {
   settingsFor,
   setupsOf,
   spotWith,
+  stillThere,
   unfinishedOn,
 } from './pageSetup';
 import { PHOTO } from './pages';
@@ -120,6 +121,26 @@ describe('a page as a frame has it', () => {
       ['p', PHOTO, {}],
       ['d', 'date', { format: '2006' }],
     ]);
+  });
+
+  it('keeps what a frame has for what is still on a page', () => {
+    const at = (id: string, widget: string, open = false) =>
+      ({ id, zone: 'cards', widget, open }) as PageItem;
+    const own = { settings: { entity: 'sensor.a' } };
+    const off = { widget: NO_WIDGET };
+    const put = { widget: 'core/ha-todo' };
+    const was = [at('a', 'x'), at('b', 'x'), at('c', 'x')];
+    const now = [at('a', 'x'), at('b', 'y'), at('c', 'y')];
+    for (const id of ['d', 'e']) {
+      was.push(at(id, 'x', true));
+      now.push(at(id, 'y', true));
+    }
+    const kept = stillThere(
+      { a: own, b: own, c: off, d: off, e: put, f: own },
+      was,
+      now
+    );
+    expect(Object.keys(kept)).toEqual(['a', 'd', 'e', 'f']);
   });
 
   it('stores only what differs from the page', () => {

@@ -97,6 +97,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.GET("/home-assistant/entities", r.Pages.ListEntities)
 	protectedApi.GET("/pages", r.Pages.List)
 	protectedApi.POST("/pages", r.Pages.Save)
+	protectedApi.POST("/pages/html", r.Pages.Markup)
 	protectedApi.PUT("/pages/:id", r.Pages.Save)
 	protectedApi.DELETE("/pages/:id", r.Pages.Delete)
 

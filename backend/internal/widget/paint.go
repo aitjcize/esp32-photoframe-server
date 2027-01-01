@@ -27,18 +27,14 @@ import (
 var (
 	//go:embed base.css
 	baseCSS string
-	//go:embed layout.css
-	layoutCSS string
-	//go:embed layout.html
-	layoutHTML string
-	//go:embed layout.js
-	layoutJS string
+	//go:embed markup.html
+	markupHTML string
 	//go:embed widget_page.html
 	widgetHTML string
 	//go:embed widget.js
 	widgetJS string
 
-	layoutTemplate = template.Must(template.New("layout").Parse(layoutHTML))
+	markupTemplate = template.Must(template.New("markup").Parse(markupHTML))
 	widgetTemplate = template.Must(template.New("widget").Parse(widgetHTML))
 )
 
@@ -191,17 +187,19 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 	}
 	defer done()
 	boxes = []Box{}
-	if err := call(page, layoutJS, "boxes", &boxes); err != nil {
+	if err := call(page, markupJS, "boxes", &boxes); err != nil {
 		return nil, nil, false, fmt.Errorf("failed to read the page: %w", err)
 	}
-	for i, item := range scene.Items {
-		if item.Zone == ZonePhoto {
-			boxes = slices.Insert(boxes, 0, photoBox(boxes, i)...)
-		}
+	if scene.Layout != LayoutHTML {
+		boxes = slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 })
 	}
-	boxes = slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 })
 	for i := range boxes {
-		boxes[i].Text = items[boxes[i].Item].Text
+		if scene.Layout != LayoutHTML {
+			boxes[i].ID = "" // Only for where it is
+		}
+		if boxes[i].Item >= 0 {
+			boxes[i].Text = items[boxes[i].Item].Text
+		}
 	}
 	quality := 88
 	shot, err = page.Screenshot(false, &proto.PageCaptureScreenshot{
@@ -217,7 +215,8 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 
 // Box is where an item is on the page, in px.
 type Box struct {
-	Item   int     `json:"item"`
+	Item   int     `json:"item"`         // -1 for a place in HTML without one
+	ID     string  `json:"id,omitempty"` // Of a place in HTML
 	X      float64 `json:"x"`
 	Y      float64 `json:"y"`
 	Width  float64 `json:"width"`
@@ -225,57 +224,28 @@ type Box struct {
 	Text   string  `json:"text"` // What it says
 }
 
-// photoBox is the box of the page's photo, which the page calls item -1.
-func photoBox(boxes []Box, item int) []Box {
-	for _, b := range boxes {
-		if b.Item == -1 {
-			b.Item = item
-			return []Box{b}
-		}
-	}
-	return nil
-}
-
 // html is the page before its widgets are put on it, with room for those shown.
 func (s *Scene) html(shown func(i int) bool) (string, error) {
-	photo, position := "", ""
-	if HasPhoto(s.Layout) {
-		position = s.photoPosition()
-	}
-	if s.SendPhoto && s.Photo != nil {
+	if s.SendPhoto && s.Photo != nil && HasPhoto(s.Layout) {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, s.Photo, &jpeg.Options{Quality: 90}); err != nil {
 			return "", fmt.Errorf("failed to encode photo: %w", err)
 		}
-		photo = base64.StdEncoding.EncodeToString(buf.Bytes())
+		s.jpeg = base64.StdEncoding.EncodeToString(buf.Bytes())
 	}
-	zones := map[string][]int{}
-	for i, item := range s.Items {
-		zones[item.Zone] = append(zones[item.Zone], i)
+	body, err := s.markup(shown)
+	if err != nil {
+		return "", err
 	}
-	type card struct {
-		cell
-		Item        int
-		Paper, Kind string
+	colors := append(s.Inks.colors(), [2]string{"black", "#000"})
+	for i := range colors {
+		colors[i][1] = s.seen(colors[i][1])
 	}
-	board, items := s.grid(shown)
-	var cards []card
-	for n, i := range items {
-		one := card{cell: board.Cells[n], Item: i, Kind: s.Items[i].color()}
-		one.Col, one.Row = one.Col+1, one.Row+1 // CSS counts from 1
-		one.Paper, _, _ = s.itemColors(s.Items[i])
-		one.Paper = s.seen(one.Paper)
-		if s.Items[i].Widget.Edge {
-			one.Kind += " edge"
-		}
-		cards = append(cards, one)
-	}
+	colors = append(colors, [2]string{"white", "#fff"}, [2]string{Orange, s.shade(orange)})
 	var out strings.Builder
-	err := layoutTemplate.Execute(&out, map[string]any{
-		"CSS": layoutCSS, "Layout": s.Layout, "Width": s.Width, "Height": s.Height, "Portrait": s.portrait(),
-		"Fit": s.DisplayMode == "fit", "Bars": s.Bars, "PhotoPosition": position, "Photo": photo,
-		"Sizes": s.textSizes(), "Any": len(s.Items) > 0,
-		"Start": zones[ZoneStart], "End": zones[ZoneEnd], "Body": zones[ZoneBody], "Cards": cards, "Cols": board.Cols, "Rows": board.Rows,
+	err = markupTemplate.Execute(&out, map[string]any{
+		"CSS": markupCSS, "Width": s.Width, "Height": s.Height,
+		"Variables": append(append(s.textSizes(false), s.overlaySizes()...), colors...), "Body": body,
 	})
 	return out.String(), err
 }
@@ -310,7 +280,7 @@ func (p *Painter) widgetPage(s *Scene, item Item, data map[string]any) (string, 
 	var out strings.Builder
 	err = widgetTemplate.Execute(&out, map[string]any{
 		"CSS": baseCSS, "Font": font, "Sizes": s.variables(item),
-		"Card": item.Zone == ZoneCards, "Edge": item.Widget.Edge, "Given": string(given), "HTML": item.Widget.HTML,
+		"Card": item.Zone == ZoneCards, "Given": string(given), "HTML": item.Widget.HTML,
 	})
 	return out.String(), err
 }
@@ -370,7 +340,7 @@ type drawing struct {
 func script(js, function string, args ...any) (string, error) {
 	params, err := json.Marshal(append([]any{}, args...))
 	return fmt.Sprintf(`async () => JSON.stringify(await %s.%s(...%s) ?? null)`,
-		strings.TrimSpace(js), function, params), err
+		strings.TrimRight(js, "; \t\r\n"), function, params), err // A formatter ends it with a semicolon
 }
 
 // run is what a step answers on a page.
@@ -609,7 +579,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 // lay puts the widgets in their places on the host page.
 func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 	onHost := func(function string, out any, args ...any) error {
-		return call(host, layoutJS, function, out, args...)
+		return call(host, markupJS, function, out, args...)
 	}
 	// Again while something changed that the others' places depend on
 	for pass := 0; ; pass++ {
@@ -666,10 +636,8 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		}
 		// The cards share what the heading leaves, each the same
 		cards := map[string]place{}
-		if s.Layout == LayoutDashboard {
-			if err := onHost("places", &cards); err != nil {
-				return err
-			}
+		if err := onHost("places", &cards); err != nil {
+			return err
 		}
 		each(drawings, func(i int, d *drawing) error {
 			if !d.card {
@@ -699,6 +667,7 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		return err
 	}
 	type picture struct {
+		Item int    `json:"item"`
 		X    int    `json:"x"`
 		Y    int    `json:"y"`
 		PNG  []byte `json:"png"`
@@ -738,7 +707,7 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		if err != nil {
 			return err
 		}
-		pictures[i] = &picture{X: int(x), Y: int(y), PNG: shot, Text: d.Text}
+		pictures[i] = &picture{Item: i, X: int(x), Y: int(y), PNG: shot, Text: d.Text}
 		return nil
 	})
 	shown := []*picture{}

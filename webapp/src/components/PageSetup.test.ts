@@ -50,6 +50,24 @@ const page: Page = {
   items: [item('d', 'date'), item('v', 'ha-value'), item('w', 'weather')],
 };
 
+const placeholder = (id: string, more: object = {}) => ({
+  ...item(id, ''),
+  widget: '',
+  open: true,
+  ...more,
+});
+const own: Page = {
+  id: 4,
+  name: 'Mine',
+  layout: 'html',
+  html: '<main></main>',
+  items: [
+    item('d', 'date'),
+    placeholder('left', { label: 'Left card' }),
+    placeholder('right', { label: 'Right card', widget: 'core/ha-value' }),
+  ],
+};
+
 let wrapper: ReturnType<typeof mountWithVuetify>;
 let backend: ReturnType<typeof fakeBackend>;
 afterEach(() => {
@@ -69,7 +87,7 @@ const mountSetup = async (
   });
   const pinia = freshPinia();
   Object.assign(usePagesStore(), {
-    pages: [page],
+    pages: [page, own],
     widgets,
     layouts: [
       {
@@ -77,6 +95,12 @@ const mountSetup = async (
         photo: false,
         zones: ['cards'],
         sizes: { cards: 'card' },
+      },
+      {
+        id: 'html',
+        photo: false,
+        zones: ['cards', 'strip'],
+        sizes: { cards: 'card', strip: 'strip' },
       },
     ],
     loaded: true,
@@ -224,5 +248,78 @@ describe('PageSetup', () => {
     expect(editor.querySelector('input')!.value).toBe('Morning');
     // There is only this frame to look at it on
     expect(editor.textContent).not.toContain('Seen on');
+  });
+
+  it('fills the placeholders of a page with what the frame is to have', async () => {
+    await mountSetup({ 4: {} }, 4);
+    const sent = () =>
+      wrapper.findComponent({ name: 'LayoutPreview' }).props('page') as Page;
+    // Nothing is missing: a placeholder can stay empty
+    expect(row('Left card').textContent).toContain('Nothing yet');
+    expect(row('Left card').querySelector('input[type=checkbox]')).toBeNull();
+    expect(toggle('Date')).toBeTruthy();
+    expect(sent().html).toBe('<main></main>');
+    expect(sent().items!.map((i) => i.id)).toEqual(['d', 'left', 'right']);
+
+    await click(open('Left card'));
+    expect(
+      select('Show')
+        .props('items')
+        .map((i: any) => i.name)
+    ).toEqual(['Nothing', 'Date', 'Value', 'Weather']);
+    expect(wrapper.findComponent({ name: 'WidgetForm' }).exists()).toBe(false);
+    select('Show').vm.$emit('update:modelValue', 'core/weather');
+    await flushPromises();
+    expect(setups()[4].left.widget).toBe('core/weather');
+    expect(row('Left card').textContent).toContain('Place: to be chosen');
+    const form = wrapper.findComponent({ name: 'WidgetForm' });
+    form.vm.$emit('update:modelValue', { place: { lat: 1, lon: 2 } });
+    await flushPromises();
+    expect(setups()[4].left).toEqual({
+      widget: 'core/weather',
+      settings: { place: { lat: 1, lon: 2 } },
+    });
+    expect(row('Left card').textContent).toContain('Weather');
+
+    // Empty again, and the one that has a widget of the page's own
+    select('Show').vm.$emit('update:modelValue', 'none');
+    await flushPromises();
+    expect(setups()[4].left).toEqual({});
+    await click(open('Right card'));
+    expect(select('Show').props('modelValue')).toBe('core/ha-value');
+    select('Show').vm.$emit('update:modelValue', 'none');
+    await flushPromises();
+    expect(setups()[4].right).toEqual({ widget: 'none' });
+    expect(row('Right card').textContent).toContain('Nothing');
+    expect(isOff('Right card')).toBe(false);
+    select('Show').vm.$emit('update:modelValue', 'core/ha-value');
+    await flushPromises();
+    expect(setups()[4].right).toEqual({ settings: {} });
+  });
+
+  it('drops what it had for a widget that the page has another for now', async () => {
+    const had = { settings: { entity: 'sensor.a' } };
+    await mountSetup(
+      { 4: { d: had, left: { widget: 'core/date', settings: {} } } },
+      4
+    );
+    const store = usePagesStore();
+    store.fetch = async () => {
+      store.pages = store.pages.map((p) =>
+        p.id !== 4
+          ? p
+          : {
+              ...p,
+              items: p.items.map((i) =>
+                i.id === 'd' ? { ...i, widget: 'core/ha-value' } : i
+              ),
+            }
+      );
+    };
+    wrapper.findComponent({ name: 'PageEditor' }).vm.$emit('saved');
+    await flushPromises();
+    expect(setups()[4]).toEqual({
+      left: { widget: 'core/date', settings: {} },
+    });
   });
 });

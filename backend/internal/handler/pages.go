@@ -39,7 +39,11 @@ func (h *PagesHandler) ListWidgets(c echo.Context) error {
 // respondPageError answers for a page that couldn't be stored or used.
 func respondPageError(c echo.Context, err error) error {
 	switch {
-	case errors.Is(err, service.ErrInvalidPage), errors.Is(err, service.ErrInvalidBinding):
+	case errors.Is(err, service.ErrInvalidPage):
+		// Shown where the page is edited, which says what it is about
+		what := strings.TrimPrefix(err.Error(), service.ErrInvalidPage.Error()+": ")
+		return respondError(c, http.StatusBadRequest, strings.ToUpper(what[:1])+what[1:])
+	case errors.Is(err, service.ErrInvalidBinding):
 		return respondError(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrPageNotFound):
 		return respondError(c, http.StatusNotFound, err.Error())
@@ -89,7 +93,8 @@ func (h *PagesHandler) List(c echo.Context) error {
 
 // Save adds a page, or changes the one named in the path.
 // POST /api/pages, PUT /api/pages/:id
-// body: {name, layout, items: [{zone, widget, size, color, settings}]}
+// body: {name, layout, items: [{zone, widget, size, color, settings}]}, or
+// {name, layout: "html", html}: see docs/PAGE_HTML.md
 func (h *PagesHandler) Save(c echo.Context) error {
 	var page uint64
 	if number := c.Param("id"); number != "" {
@@ -102,15 +107,33 @@ func (h *PagesHandler) Save(c echo.Context) error {
 		Name   string           `json:"name"`
 		Layout string           `json:"layout"`
 		Items  []model.PageItem `json:"items"`
+		HTML   string           `json:"html"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	saved, err := service.SavePage(h.db, uint(page), req.Name, req.Layout, req.Items)
+	saved, err := service.SavePage(h.db, uint(page), req.Name, req.Layout, req.HTML, req.Items)
 	if err != nil {
 		return respondPageError(c, err)
 	}
 	return c.JSON(http.StatusOK, saved)
+}
+
+// Markup is a page of another layout as HTML, to change it freely from there.
+// POST /api/pages/html  body: {layout, items} -> {html}
+func (h *PagesHandler) Markup(c echo.Context) error {
+	var req struct {
+		Layout string           `json:"layout"`
+		Items  []model.PageItem `json:"items"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	html, err := service.PageMarkup(h.db, req.Layout, req.Items)
+	if err != nil {
+		return respondPageError(c, err)
+	}
+	return c.JSON(http.StatusOK, map[string]string{"html": html})
 }
 
 // Delete removes a page; a 409 names the frames that show it.

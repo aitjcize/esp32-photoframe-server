@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -287,6 +288,52 @@ func TestPreviewOfAPage(t *testing.T) {
 	rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480,
 		"page": dashboard(map[string]any{"zone": "cards", "widget": "ada/none"})})
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestPageOfHTMLAPI(t *testing.T) {
+	a := newTestApp(t)
+	rec := a.admin(http.MethodPost, pagesPath+"/html", dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/date"}))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	html := decodeJSON[map[string]string](t, rec)["html"]
+	assert.Contains(t, html, `<widget type="core/date" class="a" id="a"`)
+	assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, pagesPath+"/html", map[string]any{"layout": "grid"}).Code)
+	assert.Equal(t, http.StatusUnauthorized, a.request(http.MethodPost, pagesPath+"/html", nil, "").Code)
+
+	html = strings.Replace(html, "</section>", `<placeholder id="b" label="More"></placeholder></section>`, 1)
+	page := a.page(map[string]any{"name": "Mine", "layout": "html", "html": html})
+	assert.Equal(t, html, page.HTML)
+	require.Len(t, page.Items, 2)
+	assert.True(t, page.Items[1].Open)
+	rec = a.admin(http.MethodPost, pagesPath, map[string]any{"name": "x", "layout": "html", "html": "<script></script>"})
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"Line 1: `)
+
+	needsChrome(t)
+	type preview struct {
+		Items []model.PageItem
+		Boxes []struct {
+			Item int
+			ID   string
+		}
+		Unseen []string
+	}
+	look := func(items any) preview {
+		rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480,
+			"page": map[string]any{"layout": "html", "html": html, "items": items}})
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decodeJSON[preview](t, rec)
+	}
+	got := look(nil)
+	require.Len(t, got.Boxes, 2)
+	assert.Equal(t, "b", got.Boxes[1].ID)
+	assert.Equal(t, 1, got.Boxes[1].Item, "an empty place can be picked")
+	got = look([]any{map[string]any{"id": "b", "widget": "core/date"}})
+	require.Len(t, got.Items, 1)
+	require.Len(t, got.Boxes, 1)
+	assert.Equal(t, 0, got.Boxes[0].Item)
+	assert.Empty(t, got.Unseen)
+	html = `<div><widget type="core/date"></widget><widget type="core/weather" form="strip"></widget></div>`
+	assert.Equal(t, []string{"date"}, look(nil).Unseen, "a card without a height")
 }
 
 func TestServePageWithoutAPhoto(t *testing.T) {

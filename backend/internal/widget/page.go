@@ -44,6 +44,8 @@ var layoutZones = map[string][]string{
 	LayoutPanel:   {ZonePhoto, ZoneStart, ZoneBody},
 
 	LayoutDashboard: {ZoneStart, ZoneEnd, ZoneCards},
+	// Named for the form a widget has there
+	LayoutHTML: {ZoneCards, SizeStrip, SizePanel, SizeOverlay},
 }
 
 // Turned is the page for a frame that hangs the other way: the panel is beside
@@ -84,6 +86,8 @@ func SizeOf(layout, zone string) string {
 		return SizePanel
 	case zone == ZoneCards:
 		return SizeCard
+	case layout == LayoutHTML:
+		return zone
 	default:
 		return SizeStrip
 	}
@@ -100,7 +104,7 @@ type Layout struct {
 // Layouts are all layouts, in the order to offer them.
 func Layouts() []Layout {
 	var out []Layout
-	for _, id := range []string{LayoutDashboard, LayoutPanel, LayoutStrip, LayoutOverlay} {
+	for _, id := range []string{LayoutDashboard, LayoutPanel, LayoutStrip, LayoutOverlay, LayoutHTML} {
 		one := Layout{ID: id, Photo: HasPhoto(id), Zones: layoutZones[id], Sizes: map[string]string{}}
 		for _, zone := range one.Zones {
 			one.Sizes[zone] = SizeOf(id, zone)
@@ -117,16 +121,21 @@ const MaxItems = 12
 const MaxPhotos = 4
 
 // HasPhoto reports whether a layout shows a photo.
-func HasPhoto(layout string) bool { return layout != LayoutDashboard }
+func HasPhoto(layout string) bool { return layout != LayoutDashboard && layout != LayoutHTML }
 
 // Page is what a frame shows: widgets, which can be next to a photo.
 type Page struct {
 	Layout string
 	Items  []Item // in a zone, in this order
+	// HTML is what LayoutHTML is laid out with. Vacant are its places without a
+	// widget yet, with their names: a preview shows them.
+	HTML   string
+	Vacant map[string]string
 }
 
 // Item is a widget on a page.
 type Item struct {
+	ID       string // Its place in HTML
 	Zone     string
 	Card     string // The space it takes in ZoneCards, "" for one
 	Color    string // Of its card, "" for the widget's own
@@ -162,6 +171,8 @@ type Scene struct {
 	// Sources fetch the data from outside: "weather", "calendar" and those of
 	// Home Assistant
 	Sources map[string]Source
+
+	jpeg string // The photo in base64, as sent
 }
 
 func (s *Scene) portrait() bool { return s.Height > s.Width }
@@ -203,6 +214,7 @@ func (s *Scene) darkens() bool { return !HasPhoto(s.Layout) && s.Inks != InksAny
 
 // variables are the CSS variables an item's widget can use.
 func (s *Scene) variables(item Item) [][2]string {
+	overlay := s.Layout == LayoutOverlay || item.Zone == SizeOverlay
 	// The converter does the same to a page with a photo as a whole, and so
 	// does a frame that finds the colors itself
 	brightness := "1"
@@ -211,7 +223,7 @@ func (s *Scene) variables(item Item) [][2]string {
 	}
 	paper, ink, accent := s.itemColors(item)
 	colors := s.Inks.colors()
-	if item.Zone == ZoneCards && item.color() != White {
+	if item.Zone == ZoneCards && s.colorOf(item) != White {
 		// On a colored card only one is sure to be seen
 		for i := range colors {
 			colors[i][1] = ink
@@ -220,7 +232,7 @@ func (s *Scene) variables(item Item) [][2]string {
 	for i := range colors {
 		colors[i][1] = s.seen(colors[i][1])
 	}
-	return append(append(s.textSizes(), colors...), [][2]string{
+	return append(append(s.textSizes(overlay), colors...), [][2]string{
 		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"photo-brightness", brightness},
 	}...)
 }
@@ -277,11 +289,20 @@ func (i *Item) color() string {
 	return White
 }
 
+// colorOf is what the card of an item has: the page's own where that is HTML
+// and says nothing of it.
+func (s *Scene) colorOf(item Item) string {
+	if s.Layout == LayoutHTML && item.Color == "" {
+		return White
+	}
+	return item.color()
+}
+
 // itemColors are what an item is drawn on, with, and what stands out there.
 func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 	switch {
 	case item.Zone == ZoneCards:
-		color := item.color()
+		color := s.colorOf(item)
 		if color == Orange {
 			color = orange
 		}
@@ -289,7 +310,7 @@ func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 			return s.mixed(color)
 		}
 		return s.Inks.card(color)
-	case s.Layout == LayoutOverlay:
+	case s.Layout == LayoutOverlay, item.Zone == SizeOverlay:
 		return "#000", "#fff", "#fff"
 	}
 	return s.Inks.card(White)
@@ -333,16 +354,24 @@ func (s *Scene) mixed(color string) (paper, ink, accent string) {
 		}
 		return s.Inks.card(White)
 	}
-	if s.darkens() {
-		for i := range rgb {
-			rgb[i] = uint8(math.Round(float64(rgb[i]) * flatBrightness))
-		}
-	}
-	paper = fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
+	paper = s.shade(color)
 	if dark {
 		return paper, "#fff", "#fff"
 	}
 	return paper, "#000", "#000"
+}
+
+// shade is a color that isn't one of the inks, #rrggbb, as it is drawn.
+func (s *Scene) shade(color string) string {
+	if !s.darkens() {
+		return color
+	}
+	var rgb [3]uint8
+	_, _ = fmt.Sscanf(color, "#%02x%02x%02x", &rgb[0], &rgb[1], &rgb[2])
+	for i := range rgb {
+		rgb[i] = uint8(math.Round(float64(rgb[i]) * flatBrightness))
+	}
+	return fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
 }
 
 // Check tells what is wrong with the page.
@@ -394,7 +423,7 @@ func (p *Page) Check() error {
 
 // textSizes are the CSS variables for text, icons and spacing, in px. They
 // grow with the panel, but less than it does: 4.8 at 800×480, 8.5 at 1200×1600.
-func (s *Scene) textSizes() [][2]string {
+func (s *Scene) textSizes(overlay bool) [][2]string {
 	unit := 4.8 * math.Pow(float64(min(s.Width, s.Height))/480, 0.62)
 	sizes := []struct {
 		name               string
@@ -414,12 +443,22 @@ func (s *Scene) textSizes() [][2]string {
 	out := make([][2]string, 0, len(sizes))
 	for _, size := range sizes {
 		times := size.large
-		if s.Layout == LayoutOverlay {
+		if overlay {
 			times = size.over
 		} else if s.small() {
 			times = size.small
 		}
 		out = append(out, [2]string{size.name, fmt.Sprintf("%.0fpx", math.Round(unit*times))})
+	}
+	return out
+}
+
+// overlaySizes are for the space around text over a photo, which is larger.
+func (s *Scene) overlaySizes() (out [][2]string) {
+	for _, size := range s.textSizes(true) {
+		if size[0] == "padding" || size[0] == "gap" {
+			out = append(out, [2]string{"overlay-" + size[0], size[1]})
+		}
 	}
 	return out
 }

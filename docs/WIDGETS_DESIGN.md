@@ -47,7 +47,8 @@ It works like a watch face.
   widgets, where, and how they look. What they show is chosen on each frame: its
   photos, place, calendar and Home Assistant entities. A frame can also turn a
   widget off without changing the page for others. For another widget in its
-  place, the page is edited, or a copy of it.
+  place, the page is edited, or a copy of it, unless the page leaves that place
+  open: see placeholders below.
 - **A photo is a widget too**, with a source and albums of its own. A page can
   have up to four, or none.
 - A layout names its zones and gives their shape for landscape and portrait. The
@@ -66,10 +67,35 @@ Layouts:
 | Full photo | The photo, and a corner at the bottom left and right |
 | Photo with info panel | The photo, the heading of the panel, and what is below that |
 | Cards | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them |
+| Your own HTML | Whatever it says |
 
 Zones rather than free placement, because positions chosen on an 800×480
 landscape panel don't carry over to a 1200×1600 portrait one. A layout with more
 zones can be added later without changing any widget.
+
+**Your own HTML.** A page can also be HTML and CSS its owner wrote, with
+`<widget type="core/date">` where a widget goes. `docs/PAGE_HTML.md` is the guide,
+for people and for their assistants: an agent writes the page as text, and the
+server says what is wrong with it, by line, and answers with a picture.
+
+- The HTML is the only truth. The items stored with the page are read from it each
+  time it is saved, for everything else to work as with other layouts.
+- Any page of another layout can be turned into HTML and keeps its IDs, so what
+  frames have on it stays. There is no way back once that is saved: HTML can say
+  more than the layouts can.
+- **Placeholders**, `<placeholder label="Left card">`, are places each frame fills
+  with a widget of its choice, or leaves empty. They are only in HTML: on the other
+  layouts all places belong to widgets, and choosing another one on a single frame
+  proved confusing there.
+- The other layouts are HTML too. Each one writes it from the widgets in its zones
+  (`widget/layouts.go`), and one template and one script draw them all. "Edit as
+  HTML" gives that same text. What a layout with a photo still has of its own is
+  the photo: it can be shown whole, and the converter adjusts its brightness
+  together with the page, where photos on other pages are made darker by CSS.
+- Widgets are drawn on pages of their own, and their pictures put into the places.
+  So the page's CSS can't break a widget, and a widget can't reach the page.
+- No scripts and nothing from the web, as the page's content policy and a check
+  when saving see to. Its colors are treated like those of cards.
 
 **What is stored.** Every item of a page has an ID, its spot. A setup belongs to a
 frame, a schedule and a page, and says for each spot which widget is there, if not

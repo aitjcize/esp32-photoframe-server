@@ -63,6 +63,12 @@ const answer = {
       zones: ['photo', 'start', 'end'],
       sizes: { photo: 'photo', start: 'overlay', end: 'overlay' },
     },
+    {
+      id: 'html',
+      photo: false,
+      zones: ['cards', 'overlay'],
+      sizes: { cards: 'card', overlay: 'overlay' },
+    },
   ],
 };
 const date = {
@@ -155,6 +161,8 @@ const pick = async (text: string) => {
   await flushPromises();
 };
 const more = async (name: string) => {
+  // Or else this closes the menu that is still open from before
+  await vi.waitFor(() => expect(inMenu()).toHaveLength(0));
   await click(labelled(`More for ${name}`));
   await flushPromises();
 };
@@ -428,5 +436,91 @@ describe('PageEditor', () => {
     await flushPromises();
     expect(bodyText()).toContain('invalid page: enter a name');
     expect(backend.calls('GET pages')).toHaveLength(1);
+  });
+
+  const code = () =>
+    document.querySelector<HTMLTextAreaElement>(`${editor} textarea.html`)!;
+
+  it('makes a page from HTML, with widgets put in by name', async () => {
+    await mountTab({ 'POST pages': { data: morning } });
+    await start('Your own HTML');
+    expect(code().value).toContain('<placeholder ');
+    expect(document.querySelector(`${editor} .layout`)).toBeNull();
+    typeInto(code(), '<p>AB</p>');
+    await flushPromises();
+    code().setSelectionRange(4, 4);
+    await click(findButton('Insert'));
+    await pick('Value');
+    const html = '<p>A<widget type="core/value"></widget>B</p>';
+    expect(code().value).toBe(html);
+    typeInto(inputByLabel('Name'), 'Mine');
+    await flushPromises();
+    await click(findButton('Save page'));
+    await flushPromises();
+    expect(backend.calls('POST pages')[0].body).toEqual({
+      name: 'Mine',
+      layout: 'html',
+      html,
+    });
+  });
+
+  it('goes on with a page as HTML, and back until that is saved', async () => {
+    const html = '<widget id="a" type="core/date"></widget>\n<placeholder/>';
+    await mountTab({
+      'POST pages/html': { data: { html } },
+      'PUT pages/3': { status: 400, data: { error: 'line 2: no' } },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    // HTML isn't one of the layouts to go through
+    expect(document.querySelectorAll(`${editor} .layout`)).toHaveLength(2);
+    await click(findButton('Edit as HTML'));
+    await flushPromises();
+    expect(backend.calls('POST pages/html')[0].body).toEqual({
+      layout: 'dashboard',
+      items: morning.items,
+    });
+    expect(code().value).toBe(html);
+    await click(findButton('Back'));
+    expect(code()).toBeNull();
+    expect(row('Date')).toBeTruthy();
+
+    await click(findButton('Edit as HTML'));
+    await flushPromises();
+    await click(findButton('Save page'));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body).toEqual({
+      name: 'Morning',
+      layout: 'html',
+      html,
+    });
+    expect(bodyText()).toContain('line 2: no');
+  });
+
+  it('says what can not be seen on a page of HTML', async () => {
+    const own = { ...morning, layout: 'html', html: '<p></p>' };
+    await mountTab({ 'GET pages': { data: [own] } });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const preview = wrapper
+      .findAllComponents({ name: 'LayoutPreview' })
+      .find((p) => p.element.closest(editor))!;
+    preview.vm.$emit('drawn', own.items, [date]);
+    await flushPromises();
+    expect(bodyText()).toContain('Takes no space here: Date.');
+    preview.vm.$emit('drawn', own.items, []);
+    await flushPromises();
+    expect(bodyText()).not.toContain('Takes no space');
+  });
+
+  it('copies a page of HTML with it', async () => {
+    const own = { ...morning, layout: 'html', html: '<p></p>' };
+    await mountTab({
+      'GET pages': { data: [own] },
+      'POST pages': { data: own },
+    });
+    await more('Morning');
+    await pick('Duplicate');
+    expect(backend.calls('POST pages')[0].body.html).toBe('<p></p>');
   });
 });

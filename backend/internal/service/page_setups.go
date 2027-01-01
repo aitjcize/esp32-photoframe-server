@@ -68,7 +68,7 @@ func SetUp(page *model.Page, spots map[string]model.Spot) (shown *model.Page, wh
 // what differs from the page, or what is wrong with it.
 func checkedSpots(db *gorm.DB, page *model.Page, spots map[string]model.Spot) (map[string]model.Spot, error) {
 	out := map[string]model.Spot{}
-	drawn := &model.Page{Layout: page.Layout}
+	drawn := &model.Page{Layout: page.Layout, HTML: page.HTML}
 	for _, item := range page.Items {
 		spot := spots[item.ID]
 		if spot.Widget == item.Widget {
@@ -110,6 +110,35 @@ func checkedSpots(db *gorm.DB, page *model.Page, spots map[string]model.Spot) (m
 		return nil, invalidPage("%v", err)
 	}
 	return out, nil
+}
+
+// forgetSpots drops what frames have of a page's own widgets in places that
+// have another one now. What they put in a placeholder themselves stays.
+func forgetSpots(tx *gorm.DB, pageID uint, items []model.PageItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	var setups []model.PageSetup
+	if err := tx.Where("page_id = ?", pageID).Find(&setups).Error; err != nil {
+		return err
+	}
+	for _, setup := range setups {
+		had := len(setup.Spots)
+		maps.DeleteFunc(setup.Spots, func(id string, spot model.Spot) bool {
+			return slices.ContainsFunc(items, func(item model.PageItem) bool {
+				return item.ID == id && (spot.Widget == "" || spot.Widget == model.NoWidget && !item.Open)
+			})
+		})
+		if len(setup.Spots) == had {
+			continue
+		}
+		if err := tx.Model(&model.PageSetup{}).
+			Where("device_id = ? AND schedule_id = ? AND page_id = ?", setup.DeviceID, setup.ScheduleID, pageID).
+			Select("spots").Updates(&setup).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PageChoice is a page picked as a source, with what to show on it: nil keeps

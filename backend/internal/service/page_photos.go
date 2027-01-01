@@ -223,6 +223,15 @@ func shapeOf(page widget.Page, item int, pic PagePicture) (int, int) {
 	if page.Items[item].Zone == widget.ZonePhoto {
 		return pic.Width, pic.Height
 	}
+	if page.Layout == widget.LayoutHTML {
+		// Not known before it is laid out. One photo alone is likely the
+		// whole picture, several can have any shape.
+		if count := len(slices.DeleteFunc(slices.Clone(page.Items), func(i widget.Item) bool { return i.Widget.ID != widget.Photo })); count > 1 {
+			side := max(pic.Width, pic.Height)
+			return side, side
+		}
+		return pic.Width, pic.Height
+	}
 	scene := widget.Scene{Page: page, Width: pic.Width, Height: pic.Height}
 	return scene.CardShape(item)
 }
@@ -258,6 +267,9 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture, tone 
 		pic.Photo = photo
 		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal}
 		return nil
+	}
+	if pic.Taken.At == nil {
+		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal} // Of the first
 	}
 	var jpg bytes.Buffer
 	if err := jpeg.Encode(&jpg, photo, &jpeg.Options{Quality: 92}); err != nil {
@@ -336,6 +348,10 @@ func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) (all 
 			pic.Taken = PhotoTaken{At: &taken, Local: true}
 		} else {
 			item.Sample = true
+			if page.Layout == widget.LayoutHTML && pic.Taken.At == nil {
+				taken := time.Now().AddDate(-1, -2, -3)
+				pic.Taken = PhotoTaken{At: &taken, Local: true}
+			}
 		}
 	}
 	return all

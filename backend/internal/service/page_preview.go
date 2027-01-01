@@ -37,14 +37,14 @@ type pagePreviews struct {
 
 func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	type item struct {
-		Zone, Card, Color, Widget string
-		Settings                  map[string]any
+		ID, Zone, Card, Color, Widget string
+		Settings                      map[string]any
 	}
 	items := []item{}
 	for _, one := range page.Items {
-		items = append(items, item{one.Zone, one.Card, one.Color, one.Widget.ID, one.Settings})
+		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Widget.ID, one.Settings})
 	}
-	asked, err := json.Marshal([]any{page.Layout, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors})
+	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors})
 	return sha256.Sum256(asked), err
 }
 

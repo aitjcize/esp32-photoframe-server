@@ -1,0 +1,82 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+body {
+  overflow: hidden;
+  background: #fff;
+  color: var(--black);
+  font-family: 'Noto Sans', 'Arial', sans-serif;
+  font-size: var(--body-size);
+}
+/* Any rule of the page is stronger than these */
+:where(widget, placeholder) {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+}
+/* A card fills its place, and has an edge of its own only with a color */
+:where([is-card]) {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+:where([is-colored]) {
+  border-radius: var(--radius);
+  padding: calc(var(--gap) * 1.1) calc(var(--gap) * 1.3);
+}
+/* The scene's photo, whole over a blurred copy or cut to fill its place */
+:where([is-photo]) {
+  position: relative;
+}
+[is-photo] {
+  overflow: hidden;
+  isolation: isolate;
+}
+[is-photo] > img {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+[is-photo] > img[is-blurred] {
+  position: absolute;
+  inset: -20px;
+  width: calc(100% + 40px);
+  height: calc(100% + 40px);
+  object-fit: cover;
+  filter: blur(20px) brightness(0.9);
+}
+:where([is-empty]) {
+  display: grid;
+  place-content: center;
+  min-height: 2em;
+  text-align: center;
+}
+[is-empty] {
+  outline: 2px dashed #888;
+  outline-offset: -4px;
+  color: #666;
+}
+/* Measured with pieces that wrap like the widget's words */
+widget-slot {
+  display: block !important;
+  position: relative !important;
+  min-width: 0;
+  min-height: 0;
+  font-size: 0;
+  line-height: 0;
+}
+/* Also when the page has its card as a block or a flexbox */
+[is-card] > widget-slot {
+  width: 100%;
+  height: 100%;
+}
+widget-slot > i {
+  display: inline-block !important;
+  height: 0;
+}
+widget-slot > img {
+  position: absolute !important;
+  max-width: none;
+}

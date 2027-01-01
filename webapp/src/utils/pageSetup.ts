@@ -11,7 +11,14 @@ import type {
   Widget,
   WidgetSetting,
 } from '../api';
-import { defaultSettings, missingSettings, widgetsFor } from './pages';
+import {
+  MAX_PAGE_PHOTOS,
+  PHOTO,
+  defaultSettings,
+  missingSettings,
+  photosOn,
+  widgetsFor,
+} from './pages';
 
 // The widget of a place left empty
 export const NO_WIDGET = 'none';
@@ -67,6 +74,24 @@ export const spotWith = (
   };
 };
 
+// What a placeholder can have on the frame, with the photos there can be
+export const choicesFor = (
+  page: Page,
+  item: PageItem,
+  shown: PageItem[],
+  widgets: Widget[],
+  layouts: PageLayout[]
+): Widget[] => {
+  const layout = layoutOf(page, layouts);
+  const full =
+    photosOn(shown.filter((one) => one.id !== item.id)) >= MAX_PAGE_PHOTOS;
+  return layout
+    ? widgetsFor(widgets, layout, item.zone).filter(
+        (w) => w.id !== PHOTO || !full
+      )
+    : [];
+};
+
 // What is known of a frame, for a page it hasn't shown yet
 export interface FrameData {
   photos?: PhotoChoice;
@@ -102,7 +127,7 @@ export const firstSpots = (
   Object.fromEntries(
     page.items.flatMap((item): [string, Spot][] => {
       const widget = widgets.find((w) => w.id === item.widget);
-      if (!widget || !item.id) return [];
+      if (!widget || !item.id) return []; // Also of an empty placeholder
       const off = widget.settings.some(
         (s) =>
           ['place', 'calendar'].includes(s.type) && known(s, data) === undefined
@@ -162,3 +187,20 @@ export const knownPlace = (
   }
   return undefined;
 };
+
+// What a frame has on a page that was changed: without what it had for widgets
+// that others took the place of, as the server does too. What it has in a
+// placeholder itself stays.
+export const stillThere = (
+  spots: Spots,
+  was: PageItem[],
+  now: PageItem[]
+): Spots =>
+  Object.fromEntries(
+    Object.entries(spots).filter(([id, spot]) => {
+      const before = was.find((i) => i.id === id);
+      const item = now.find((i) => i.id === id);
+      if (!before || !item || before.widget === item.widget) return true;
+      return !!spot.widget && (item.open || spot.widget !== NO_WIDGET);
+    })
+  );

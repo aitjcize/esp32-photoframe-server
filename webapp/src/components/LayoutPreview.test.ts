@@ -308,4 +308,22 @@ describe('LayoutPreview', () => {
     await flushPromises();
     expect(wrapper.emitted('problem')?.at(-1)).toEqual(['']);
   });
+
+  it('tells what is on a page of HTML, and what of it can not be seen', async () => {
+    const items = [{ id: 'a' }, { id: 'b' }];
+    const boxes = [{ item: 1, x: 0, y: 0, width: 60, height: 36, text: 'B' }];
+    await mountPage(
+      drawing('PAGE', { items, boxes, unseen: ['a'] }),
+      { page: { layout: 'html', html: '<p></p>' } },
+      {
+        default: ({ boxes }: any) =>
+          h(
+            'i',
+            boxes.map((b: any) => b.item.id)
+          ),
+      }
+    );
+    expect(wrapper.emitted('drawn')).toEqual([[items, [items[0]]]]);
+    expect(document.querySelector('i')!.textContent).toBe('b');
+  });
 });

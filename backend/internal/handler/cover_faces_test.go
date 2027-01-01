@@ -88,7 +88,7 @@ func TestLayoutPreviewKeepsFaces(t *testing.T) {
 		})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		html := decodeJSON[map[string]any](t, rec)["html"].(string)
-		return regexp.MustCompile(`object-position: ([^;]*);`).FindStringSubmatch(html)[1]
+		return regexp.MustCompile(`object-position: ([^;"]*)`).FindStringSubmatch(html)[1]
 	}
 	for _, layout := range []string{"photo_overlay", "photo_info", "side_panel"} {
 		assert.Equal(t, "50.00% 50.00%", at("fit", layout))

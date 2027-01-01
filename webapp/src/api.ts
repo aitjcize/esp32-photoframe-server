@@ -328,6 +328,10 @@ export interface PageItem {
   size?: string;
   color?: string;
   settings: Record<string, any>;
+  // A placeholder in HTML: each frame has the widget it likes there, and
+  // widget is '' if the page has none to start with
+  open?: boolean;
+  label?: string;
 }
 // What a frame can show in place of a photo; any number of them can share one
 export interface Page {
@@ -335,6 +339,8 @@ export interface Page {
   name: string;
   layout: string;
   items: PageItem[];
+  // Of the layout 'html', which the items are in
+  html?: string;
   // The frames that show it; unfinished when one lacks something a widget
   // needs, which is left out there
   devices?: { id: number; name: string; unfinished?: boolean }[];
@@ -353,7 +359,9 @@ export interface PageSetup {
   page_id: number;
   spots: Spots;
 }
-export type PageContent = Pick<Page, 'layout' | 'items'>;
+// A page of HTML without items has those in it
+export type PageContent = Pick<Page, 'layout' | 'html'> &
+  Partial<Pick<Page, 'items'>>;
 // Where the photos on a page come from: what a frame has for its own
 export interface PhotoChoice {
   source: string;
@@ -425,6 +433,10 @@ export const savePage = async ({
   ...page
 }: PageContent & { name: string; id?: number }): Promise<Page> =>
   (await (id ? api.put(`pages/${id}`, page) : api.post('pages', page))).data;
+
+// A page as HTML, to change it freely from there
+export const pageAsHtml = async (page: PageContent): Promise<string> =>
+  (await api.post('pages/html', page)).data.html;
 
 export const deletePage = async (id: number) => {
   await api.delete(`pages/${id}`);
@@ -641,6 +653,8 @@ export const previewPage = async (
   width: number;
   height: number;
   boxes: PageBox[]; // Those below others first
+  items?: PageItem[]; // What the boxes are of, on a page of HTML
+  unseen?: string[]; // The ids of those that take no space there
   old: boolean;
 }> => (await api.post('layout-preview', { ...settings, page, fresh })).data;
 

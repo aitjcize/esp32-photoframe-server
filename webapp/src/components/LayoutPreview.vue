@@ -41,6 +41,7 @@ import {
   type LayoutSettings,
   type PageBox,
   type PageContent,
+  type PageItem,
 } from '../api';
 import sample from '../assets/sample.jpg';
 import { useAuthStore } from '../stores/auth';
@@ -54,7 +55,10 @@ const props = defineProps<{
   // In place of the layout settings and the photo
   page?: PageContent;
 }>();
-const emit = defineEmits<{ problem: [string] }>();
+const emit = defineEmits<{
+  problem: [string];
+  drawn: [PageItem[], PageItem[]];
+}>();
 
 const box = ref<HTMLElement>();
 const html = ref('');
@@ -62,11 +66,11 @@ const html = ref('');
 const picture = ref('');
 const busy = ref(false);
 const size = ref({ width: 1, height: 1 });
-const drawn = ref<{ page: PageContent; boxes: PageBox[] }>();
+const drawn = ref<{ items: PageItem[]; boxes: PageBox[] }>();
 // Each item with its place on the preview
 const boxes = computed(() =>
   (drawn.value?.boxes ?? []).map((box) => ({
-    item: drawn.value!.page.items[box.item],
+    item: drawn.value!.items[box.item],
     style: {
       left: `${box.x * scale.value}px`,
       top: `${box.y * scale.value}px`,
@@ -180,7 +184,10 @@ const updatePage = async (mine: number, page: PageContent) => {
       emit('problem', '');
       picture.value = `data:image/jpeg;base64,${made.image}`;
       size.value = { width: made.width, height: made.height };
-      drawn.value = { page, boxes: made.boxes };
+      const items = made.items ?? page.items ?? [];
+      drawn.value = { items, boxes: made.boxes };
+      const unseen = items.filter((i) => made.unseen?.includes(i.id ?? ''));
+      emit('drawn', items, unseen);
       if (!made.old) break;
     }
   } catch (e) {
@@ -198,7 +205,10 @@ watch(
       asked++;
     }
     clearTimeout(soon);
-    soon = setTimeout(update, !before ? 0 : props.page ? 150 : 100);
+    // HTML being written is wrong most of the time
+    const typing = props.page?.html !== (before?.[3] as PageContent)?.html;
+    const wait = typing ? 700 : props.page ? 150 : 100;
+    soon = setTimeout(update, before ? wait : 0);
   },
   { immediate: true }
 );
