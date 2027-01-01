@@ -187,6 +187,10 @@ func newApp(database *gorm.DB, dbPath, dataDir, staticDir string) (*echo.Echo, f
 
 	cleanupTempThumbnails(dataDir)
 
+	// Widgets people added, next to those that come with the server
+	library := widget.OpenLibrary(filepath.Join(dataDir, "widgets"))
+	widget.Use(library)
+
 	// Shared, so pushes and the Wake button never signal at the same time
 	waker := service.NewFrameWaker(btwake.Waker(settingsService.HomeAssistant, btwake.Wake))
 
@@ -265,6 +269,7 @@ func newApp(database *gorm.DB, dbPath, dataDir, staticDir string) (*echo.Echo, f
 		Google:      googleHandler,
 		AI:          handler.NewAIHandler(aiGenerationService),
 		Pages:       handler.NewPagesHandler(database, settingsService.HomeAssistantClient, authService, connections),
+		Widgets:     handler.NewWidgetsHandler(database, library, service.NewGitHubWidgets(), pages),
 	})
 
 	// Static Files (Frontend)

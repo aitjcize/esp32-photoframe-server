@@ -33,11 +33,19 @@ func NewPagesHandler(db *gorm.DB, homeAssistant func() *homeassistant.Client, au
 
 // ListWidgets lists the widgets with their settings, and the layouts with the
 // size of widget each zone takes. home_assistant says whether there is one for
-// the widgets that need it.
+// the widgets that need it. One that somebody added says where it is from.
 // GET /api/widgets
 func (h *PagesHandler) ListWidgets(c echo.Context) error {
+	type shown struct {
+		*widget.Widget
+		From string `json:"from,omitempty"`
+	}
+	widgets := []shown{}
+	for _, w := range widget.All() {
+		widgets = append(widgets, shown{w, widget.OriginOf(w.ID).From})
+	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"widgets": widget.All(), "layouts": widget.Layouts(), "home_assistant": h.homeAssistant() != nil,
+		"widgets": widgets, "layouts": widget.Layouts(), "home_assistant": h.homeAssistant() != nil,
 	})
 }
 

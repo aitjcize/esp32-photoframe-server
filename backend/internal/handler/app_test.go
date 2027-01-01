@@ -48,6 +48,7 @@ type testApp struct {
 	images   *ImageHandler
 	waker    *service.FrameWaker
 	dataDir  string
+	hub      *fakeHub
 	// token is the admin's login session.
 	token string
 }
@@ -85,6 +86,7 @@ func newTestApp(t *testing.T) *testApp {
 	conns := service.NewConnectionManager(database, settings, service.NewCalendarConfigProvider(settings), picker)
 	conns.Start()
 	painter := widget.NewPainter()
+	painter.Unguarded = true
 	t.Cleanup(painter.Close)
 	pages := service.NewPagePainter(painter, weatherClient, conns, settings.HomeAssistantClient)
 	generative := service.NewGenerativeService(database)
@@ -120,6 +122,11 @@ func newTestApp(t *testing.T) *testApp {
 	})
 	pages.UsePhotos(database, sources)
 	deviceHandler := NewDeviceHandler(devices, conns, database)
+	library := widget.OpenLibrary(filepath.Join(dataDir, "widgets"))
+	widget.Use(library)
+	t.Cleanup(func() { widget.Use(nil) })
+	hub := newFakeHub(t)
+	gitHub := service.GitHubWidgetsAt(hub.URL, hub.URL)
 	e := echo.New()
 	RegisterRoutes(e, auth, Routes{
 		Settings:    NewHandler(settings, telegram),
@@ -131,10 +138,11 @@ func newTestApp(t *testing.T) *testApp {
 		Images:      images,
 		AI:          NewAIHandler(ai),
 		Pages:       NewPagesHandler(database, settings.HomeAssistantClient, auth, conns),
+		Widgets:     NewWidgetsHandler(database, library, gitHub, pages),
 	})
 
 	a := &testApp{t: t, e: e, db: database, auth: auth, settings: settings, conns: conns, images: images, devices: deviceHandler, waker: waker,
-		dataDir: dataDir}
+		dataDir: dataDir, hub: hub}
 	rec := a.request(http.MethodPost, "/api/auth/register", map[string]string{"username": "admin", "password": "pw"}, "")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	a.token = decodeJSON[map[string]string](t, rec)["token"]

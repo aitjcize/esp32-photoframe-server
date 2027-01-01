@@ -42,12 +42,11 @@ func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 		ID, Zone, Card, Color, Text, Accent, Widget string
 		Scale                                       float64
 		Settings                                    map[string]any
-		// Another version can be installed
-		Version, HTML string
+		Made                                        string // Another version can be installed
 	}
 	items := []item{}
 	for _, one := range page.Items {
-		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Text, one.Accent, one.Widget.ID, one.Scale, one.Settings, one.Widget.Version, one.Widget.HTML})
+		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Text, one.Accent, one.Widget.ID, one.Scale, one.Settings, one.Widget.Made})
 	}
 	var chosen uint
 	if pic.Chosen != nil {

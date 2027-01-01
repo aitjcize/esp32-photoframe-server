@@ -1,6 +1,8 @@
 # Widgets: design
 
-Status, 2026-12-31: steps 1 and 2 are built and not released. The rest is a plan.
+Status, 2027-01-01: steps 1 and 2 are built and not released. Of step 3, the separate
+browser user and the widgets people add are there, without the skill and its token. The
+rest is a plan.
 
 ## Goal
 
@@ -419,12 +421,13 @@ real data in `sample.json`.
 
 ## Local widgets
 
-The **Widgets** page in the dashboard can:
+**Widgets** on the Pages tab can:
 
 - install a zip, and export any installed widget as one
 - install from a GitHub link ([below](#from-a-github-link))
 - copy a widget from `core/` or the registry to `local/`, as a starting point
-- show a preview for each panel type and list the mistakes found
+- show each size with sample data and list the mistakes found
+- remove a widget, unless it is on a page
 
 Widgets are stored in `/data/widgets`, so Home Assistant backups include them. In
 the add-on, users can't easily open that folder, which is why the zip comes
@@ -436,9 +439,9 @@ For a widget that isn't in the registry, or not yet. Agreed 2027-01-01; the rule
 below are proposed.
 
 - The user pastes the address of a public repo, or of a folder in one. The server
-  asks only `github.com`, `api.github.com` and `codeload.github.com`, and checks
-  that again for each redirect. The download and the widget's own folder each have a
-  size limit, so a widget in a huge repo is refused.
+  asks only `api.github.com` and `raw.githubusercontent.com`, also after a redirect.
+  It gets the widget's own files one by one, each up to 512 KB, and never the whole
+  repo.
 - First it shows what the files say, without running any of the widget's code: name,
   author, data access with each web host, and that **nobody has reviewed it**. Its
   pictures are drawn when the user asks for them or installs it, from sample data
@@ -448,9 +451,9 @@ below are proposed.
   update, and never installs it by itself. A widget that then wants more data asks
   again.
 - Its ID has to begin with the GitHub account it came from, so it can't pass for
-  someone else's. `core` and `local` are refused as authors here, in a zip and in the
-  registry, also if there is an account of that name: `core/` widgets are trusted
-  more. One with the same ID in the registry is offered from there instead.
+  someone else's. `core` and `local` are refused as authors here and in the registry,
+  also if there is an account of that name: `core/` widgets are trusted more, and are
+  refused in a zip too. A zip can have a `local/` widget. One with the same ID in the registry is offered from there instead.
 - Web data follows the same rules as for any widget ([Data](#data)): only the hosts
   it names, and only after the user has accepted them. Refusing it here would be no
   protection, since the same folder can be installed as a zip.
