@@ -2,6 +2,7 @@ api: 1
 id: core/photo-date
 name: Photo date
 description: When the photo was taken
+icon: camera
 version: 1.0.0
 sizes: [strip, overlay, panel]
 settings:

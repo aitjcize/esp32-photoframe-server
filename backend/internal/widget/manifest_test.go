@@ -46,6 +46,7 @@ func TestParseManifestTellsWhatIsWrong(t *testing.T) {
 		{"name: Room climate", ""}:                           "name: missing",
 		{"1.0.0", "one"}:                                     "version:",
 		{"[strip, panel]", "[]"}:                             "sizes: name at least one",
+		{"version:", "icon: moon\nversion:"}:                 `"moon" is none of`,
 		{"[strip, panel]", "[huge]"}:                         `"huge" is none of`,
 		{"type: place", "type: spot"}:                        `type "spot" is none of`,
 		{"label: Where, ", ""}:                               "setting where: label missing",
@@ -112,7 +113,7 @@ func TestCoreWidgetsLoad(t *testing.T) {
 	// What the web page gets of one
 	data, err := json.Marshal(Find(HACamera))
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"id":"core/ha-camera","name":"Camera","version":"1.0.0","sizes":["card"],"edge":true,
+	assert.JSONEq(t, `{"id":"core/ha-camera","name":"Camera","icon":"video","version":"1.0.0","sizes":["card"],"edge":true,
 		"description":"A picture from a camera of Home Assistant, taken when the frame updates",
 		"settings":[{"key":"entity","type":"ha_entity","label":"Camera","domain":["camera","image"],"required":true}]}`, string(data))
 	assert.Nil(t, Find("core/clock"))

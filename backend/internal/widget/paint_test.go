@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -862,6 +863,79 @@ func TestPhotoCardWithItsDate(t *testing.T) {
 			assert.Equal(t, b.Item < 2, shade(b.X+b.Width/20, b.Y+b.Height-3) > 250, "%d on %v", b.Item, size)
 			assert.Less(t, shade(b.X+b.Width*0.9, b.Y+b.Height-8), uint32(250))
 		}
+	}
+}
+
+// foreign is a widget of ours as if someone else had made it: read from the
+// same files, under another name.
+func foreign(t *testing.T, id string) *Widget {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, name := range []string{"widget.yaml", "widget.html", "sample.json"} {
+		raw, err := coreFiles.ReadFile(id + "/" + name)
+		require.NoError(t, err)
+		files[name] = &fstest.MapFile{Data: bytes.Replace(raw, []byte("id: "+id), []byte("id: "+strings.Replace(id, "core/", "ada/", 1)), 1)}
+	}
+	w, err := Load(files)
+	require.NoError(t, err)
+	require.NotEqual(t, id, w.ID)
+	return w
+}
+
+// Our widgets have nothing that others can't have. Only Photo is one of its
+// own: nobody else's gets at the photos.
+func TestOurWidgetsAreLikeAnyoneElses(t *testing.T) {
+	t.Parallel()
+	folders, err := coreFiles.ReadDir("core")
+	require.NoError(t, err)
+	assert.Len(t, All(), len(folders), "each folder is offered")
+	p := painter(t)
+	pages := map[string][2][]Item{} // By layout: ours, and the same ones renamed
+	for _, ours := range All() {
+		assert.NotEmpty(t, ours.Icon, ours.ID)
+		if ours.ID == Photo {
+			continue
+		}
+		theirs := foreign(t, ours.ID)
+		for layout, zone := range map[string]string{LayoutDashboard: ZoneCards, LayoutPanel: ZoneStart, LayoutOverlay: ZoneStart} {
+			if slices.Contains(ours.Sizes, SizeOf(layout, zone)) {
+				both := pages[layout]
+				both[0] = append(both[0], Item{Zone: zone, Widget: ours, Sample: true})
+				both[1] = append(both[1], Item{Zone: zone, Widget: theirs, Sample: true})
+				pages[layout] = both
+			}
+		}
+	}
+	for layout, both := range pages {
+		for _, size := range [][2]int{{1600, 1200}, {1200, 1600}} { // In portrait the panel turns into a strip
+			draw := func(items []Item) image.Image {
+				s := scene(layout, size[0], size[1], items...)
+				s.Page = s.Turned(size[0], size[1])
+				return paint(t, p, s).Image
+			}
+			// As many as fit: past their own space others' are cut off
+			count := 2
+			if layout == LayoutDashboard {
+				count = MaxItems
+			}
+			for at := 0; at < len(both[0]); at += count {
+				end := min(at+count, len(both[0]))
+				ours, theirs := draw(both[0][at:end]).(*image.RGBA), draw(both[1][at:end]).(*image.RGBA)
+				assert.True(t, bytes.Equal(ours.Pix, theirs.Pix), "%s from %s on %v", layout, both[0][at].Widget.ID, size)
+			}
+		}
+	}
+}
+
+// The web page has a picture for each icon there can be.
+func TestIconsAreKnownToTheWebPage(t *testing.T) {
+	source, err := os.ReadFile("../../../webapp/src/utils/pages.ts")
+	require.NoError(t, err)
+	_, icons, found := strings.Cut(string(source), "ICONS: Record<string, string> = {")
+	require.True(t, found)
+	icons, _, _ = strings.Cut(icons, "}")
+	for _, name := range Icons {
+		assert.Contains(t, icons, "\n  "+name+": 'mdi-")
 	}
 }
 

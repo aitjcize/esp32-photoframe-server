@@ -2,6 +2,7 @@ api: 1
 id: core/ha-values
 name: List of values
 description: Several values from Home Assistant, one below the other
+icon: list
 version: 1.0.0
 sizes: [strip, panel, card]
 accent: Icon

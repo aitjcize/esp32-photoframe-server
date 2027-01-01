@@ -8,7 +8,8 @@ Status, 2026-12-31: steps 1 and 2 are built and not released. The rest is a plan
 - Today's overlay (date, photo date, weather, calendar) becomes four of them.
 - Widgets can show data from Home Assistant.
 - Anyone can write a widget, by hand or with an AI agent, and use it on their
-  own server only. If they want to share it, they submit it to our registry.
+  own server only. They can share it as a zip or a GitHub link. To be found by
+  others they can submit it to our registry, but nobody has to.
 
 Not planned: controlling frames from Home Assistant, live or touchable widgets,
 and widgets on a frame that has no server.
@@ -179,6 +180,10 @@ It can use:
   fits, as the calendar does with its events
 - `widget.ready = promise` if it needs time before it is drawn
 - `fills: true` in the manifest to be laid out last, in the space that is left
+- `icon: gauge` in the manifest for its picture in lists, one of the names
+  `widget check` tells. The web page and the app draw it in their own style
+- `right: true` in the manifest to be at the right end of the strip that a page with
+  a panel has in portrait, as the weather is
 - `color: blue` in the manifest for the color its card has until the user picks one,
   which can be any color, and `edge: true` for a picture that goes up to the edges
   of its card
@@ -202,7 +207,15 @@ and the app build their forms from these, so a new widget needs no change in
 either.
 
 **IDs:** `core/…` ships with the server, `local/…` exists only on this server,
-and `author/name` comes from the registry.
+and `author/name` comes from the registry or a GitHub link.
+
+**Ours are like anyone else's.** The `core/` widgets are folders like this, in
+`backend/internal/widget/core`, and use nothing that others can't. A test draws
+each under another name and compares. The one exception is `core/photo`: only it may
+pick photos from the user's sources, since the server has to keep track of what
+each frame has shown, and other widgets never get to see a photo. Others' are only
+kept in tighter bounds: each in a browser session of its own, with less time, and
+never drawn past its space.
 
 ## Data
 
@@ -226,7 +239,7 @@ entered for Bluetooth wake.
   as a camera's do.
 
 **Web.** The manifest names each host, and the user sees the list before
-installing. The address can be built from the widget's settings but not from
+installing, whether the widget is from the registry, GitHub, a zip or an agent. The address can be built from the widget's settings but not from
 other data, so a widget can't send Home Assistant values out in an address.
 Addresses in the home network are refused unless the user typed them in. Secrets
 go into the server's request and never to the widget.
@@ -273,7 +286,7 @@ The new one waits for the photo itself.
 ## Safety
 
 Every widget that isn't `core/` is treated as hostile, whether it came from the
-registry, a zip or an agent.
+registry, a GitHub link, a zip or an agent.
 
 | Threat                                  | Protection                                                                                                                                                                                    |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -391,12 +404,38 @@ real data in `sample.json`.
 The **Widgets** page in the dashboard can:
 
 - install a zip, and export any installed widget as one
+- install from a GitHub link ([below](#from-a-github-link))
 - copy a widget from `core/` or the registry to `local/`, as a starting point
 - show a preview for each panel type and list the mistakes found
 
 Widgets are stored in `/data/widgets`, so Home Assistant backups include them. In
 the add-on, users can't easily open that folder, which is why the zip comes
 first. Elsewhere, a folder placed there also works.
+
+### From a GitHub link
+
+For a widget that isn't in the registry, or not yet. Agreed 2027-01-01; the rules
+below are proposed.
+
+- The user pastes the address of a public repo, or of a folder in one. The server
+  asks only `github.com`, `api.github.com` and `codeload.github.com`, and checks
+  that again for each redirect. The download and the widget's own folder each have a
+  size limit, so a widget in a huge repo is refused.
+- First it shows what the files say, without running any of the widget's code: name,
+  author, data access with each web host, and that **nobody has reviewed it**. Its
+  pictures are drawn when the user asks for them or installs it, from sample data
+  and with the same protection as on a frame.
+- In lists it stays marked "From GitHub, not reviewed".
+- The server remembers the exact commit. When there is a newer one it offers an
+  update, and never installs it by itself. A widget that then wants more data asks
+  again.
+- Its ID has to begin with the GitHub account it came from, so it can't pass for
+  someone else's. `core` and `local` are refused as authors here, in a zip and in the
+  registry, also if there is an account of that name: `core/` widgets are trusted
+  more. One with the same ID in the registry is offered from there instead.
+- Web data follows the same rules as for any widget ([Data](#data)): only the hosts
+  it names, and only after the user has accepted them. Refusing it here would be no
+  protection, since the same folder can be installed as a zip.
 
 ## Agents
 
@@ -454,7 +493,7 @@ Each step can be released by itself.
 | ---- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | 1    | One drawing function, the four `core/` widgets, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation                                                         |
 | 2    | Pages and their editor, a setup for each frame and schedule, cards, Home Assistant widgets          | An E1002 shows a dashboard in the morning and photos later                                                                  |
-| 3    | Separate browser user, local widgets, zip, the skill and its guide, widget token                    | Fresh agents, in Claude Code and in Codex, are set up with the guide and build three different widgets from the skill alone |
+| 3    | Separate browser user, local widgets, zip, GitHub link, the skill and its guide, widget token       | Fresh agents, in Claude Code and in Codex, are set up with the guide and build three different widgets from the skill alone |
 | 4    | Registry repo, its CI, the list in the dashboard, `web` data                                        | A widget goes from pull request to a frame                                                                                  |
 | 5    | App: choose pages and set them up, previews from the server                                         | The Dart copy of the layouts is gone                                                                                        |
 

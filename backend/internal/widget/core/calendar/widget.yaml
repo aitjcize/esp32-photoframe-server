@@ -2,6 +2,7 @@ api: 1
 id: core/calendar
 name: Calendar
 description: What is left of today's events
+icon: calendar
 version: 1.2.0
 sizes: [strip, overlay, panel, card]
 accent: Marker

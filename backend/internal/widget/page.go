@@ -66,8 +66,7 @@ func (p Page) Turned(width, height int) Page {
 	}
 	p.Items = slices.Clone(p.Items)
 	for i := range p.Items {
-		// The weather is what the strip has at its right
-		if item := &p.Items[i]; item.Zone == from && (to == ZoneStart || item.Widget.ID == Weather) {
+		if item := &p.Items[i]; item.Zone == from && (to == ZoneStart || item.Widget.Right) {
 			item.Zone = to
 		}
 		if item := p.Items[i]; !slices.Contains(item.Widget.Sizes, SizeOf(p.Layout, item.Zone)) {

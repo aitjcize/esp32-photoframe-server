@@ -2,6 +2,7 @@ api: 1
 id: core/ha-todo
 name: To-do list
 description: What is left on a to-do or shopping list of Home Assistant
+icon: checklist
 version: 1.0.0
 sizes: [strip, panel, card]
 color: yellow

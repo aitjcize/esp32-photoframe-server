@@ -2,6 +2,7 @@ api: 1
 id: core/ha-value
 name: Value
 description: One value from Home Assistant, such as a temperature or whether a door is open
+icon: gauge
 version: 1.0.0
 sizes: [strip, overlay, panel, card]
 accent: Icon

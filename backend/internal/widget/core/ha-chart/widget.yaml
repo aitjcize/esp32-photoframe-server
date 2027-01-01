@@ -2,6 +2,7 @@ api: 1
 id: core/ha-chart
 name: Chart
 description: How a number from Home Assistant changed over the last hours or days
+icon: chart
 version: 1.0.0
 sizes: [panel, card]
 accent: Chart

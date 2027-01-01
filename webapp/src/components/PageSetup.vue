@@ -85,7 +85,7 @@
               <v-icon
                 :icon="
                   now?.widget || !item.open
-                    ? widgetIcon(as.widget)
+                    ? widgetIcon(widgetOf(as.widget))
                     : 'mdi-plus-box-outline'
                 "
                 size="20"

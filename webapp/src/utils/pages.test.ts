@@ -22,6 +22,7 @@ import {
   panelsOf,
   tagAt,
   tagFor,
+  widgetIcon,
   widgetsFor,
 } from './pages';
 
@@ -206,6 +207,15 @@ describe('pages', () => {
       ).settings.map((s) => s.key);
     expect(on('card')).toEqual(['title', 'taken']);
     expect(on('photo')).toEqual(['title']);
+  });
+
+  it('has the picture a widget names, whoever made it', () => {
+    const of = (icon?: string) =>
+      widgetIcon({ ...all[2], id: 'ada/one', icon } as Widget);
+    expect(of('gauge')).toBe('mdi-gauge');
+    expect(of('moon')).toBe('mdi-puzzle');
+    expect(of()).toBe('mdi-puzzle');
+    expect(widgetIcon()).toBe('mdi-puzzle');
   });
 
   it('keeps the photo of a layout, as the large card of a dashboard', () => {

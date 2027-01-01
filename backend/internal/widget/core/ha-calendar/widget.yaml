@@ -2,6 +2,7 @@ api: 1
 id: core/ha-calendar
 name: Home Assistant calendar
 description: What is coming up in a calendar of Home Assistant
+icon: calendar
 version: 1.0.0
 sizes: [strip, panel, card]
 accent: Marker

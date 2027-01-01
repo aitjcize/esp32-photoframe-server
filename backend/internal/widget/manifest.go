@@ -51,6 +51,13 @@ const (
 
 var settingTypes = []string{TypeText, TypeNumber, TypeSwitch, TypeChoice, TypePlace, TypeCalendar, TypeDateFormat, TypeEntity, TypePhotos}
 
+// Icons are the names a widget can pick its icon from. The web page and the app
+// each have a picture for them.
+var Icons = []string{
+	"bolt", "calendar", "camera", "car", "chart", "checklist", "clock", "day", "gauge", "home", "list", "mail",
+	"money", "music", "news", "person", "picture", "plant", "quote", "sport", "star", "train", "video", "water", "weather",
+}
+
 // Manifest is a widget.yaml.
 type Manifest struct {
 	API         int      `yaml:"api" json:"-"`
@@ -59,6 +66,10 @@ type Manifest struct {
 	Description string   `yaml:"description" json:"description"`
 	Version     string   `yaml:"version" json:"version"`
 	Sizes       []string `yaml:"sizes" json:"sizes"`
+	// Icon is its picture in lists, one of Icons
+	Icon string `yaml:"icon" json:"icon,omitempty"`
+	// Right: a page with a panel has it at the right of its strip in portrait
+	Right bool `yaml:"right" json:"-"`
 	// Fills: it takes what room is left, so it is laid out after the others
 	Fills bool `yaml:"fills" json:"-"`
 	// Color is what its card has until the user picks one, white without
@@ -254,6 +265,9 @@ func (m *Manifest) validate() error {
 	}
 	if m.Color != "" && !slices.Contains(Colors, m.Color) {
 		wrong("color: %q is none of %s", m.Color, strings.Join(Colors, ", "))
+	}
+	if m.Icon != "" && !slices.Contains(Icons, m.Icon) {
+		wrong("icon: %q is none of %s", m.Icon, strings.Join(Icons, ", "))
 	}
 	for _, size := range m.Sizes {
 		if !slices.Contains(Sizes, size) && !(size == SizePhoto && m.ID == Photo) {

@@ -2,6 +2,7 @@ api: 1
 id: core/date
 name: Date
 description: Today's date
+icon: day
 version: 1.3.0
 sizes: [strip, overlay, panel, card]
 color: orange

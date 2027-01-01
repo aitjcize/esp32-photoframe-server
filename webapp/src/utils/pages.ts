@@ -103,20 +103,36 @@ export const NO_CARD = {
   accent_color: '',
 };
 
-const ICONS: Record<string, string> = {
-  [PHOTO]: 'mdi-image',
-  'core/date': 'mdi-calendar-today',
-  'core/photo-date': 'mdi-camera-outline',
-  'core/weather': 'mdi-weather-partly-cloudy',
-  'core/calendar': 'mdi-calendar-text',
-  'core/ha-calendar': 'mdi-calendar-text',
-  'core/ha-camera': 'mdi-cctv',
-  'core/ha-chart': 'mdi-chart-line',
-  'core/ha-todo': 'mdi-format-list-checks',
-  'core/ha-value': 'mdi-gauge',
-  'core/ha-values': 'mdi-format-list-bulleted',
+// By the names the server lets a widget pick from
+export const ICONS: Record<string, string> = {
+  bolt: 'mdi-lightning-bolt',
+  calendar: 'mdi-calendar-text',
+  camera: 'mdi-camera-outline',
+  car: 'mdi-car',
+  chart: 'mdi-chart-line',
+  checklist: 'mdi-format-list-checks',
+  clock: 'mdi-clock-outline',
+  day: 'mdi-calendar-today',
+  gauge: 'mdi-gauge',
+  home: 'mdi-home-outline',
+  list: 'mdi-format-list-bulleted',
+  mail: 'mdi-email-outline',
+  money: 'mdi-cash',
+  music: 'mdi-music-note',
+  news: 'mdi-newspaper',
+  person: 'mdi-account-outline',
+  picture: 'mdi-image',
+  plant: 'mdi-sprout',
+  quote: 'mdi-format-quote-close',
+  sport: 'mdi-soccer',
+  star: 'mdi-star-outline',
+  train: 'mdi-train',
+  video: 'mdi-cctv',
+  water: 'mdi-water-outline',
+  weather: 'mdi-weather-partly-cloudy',
 };
-export const widgetIcon = (id: string) => ICONS[id] ?? 'mdi-puzzle';
+export const widgetIcon = (widget?: Widget) =>
+  ICONS[widget?.icon ?? ''] ?? 'mdi-puzzle';
 
 // The widgets made for the space a zone is
 export const widgetsFor = (

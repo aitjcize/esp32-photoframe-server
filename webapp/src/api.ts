@@ -417,6 +417,8 @@ export interface Widget {
   id: string;
   name: string;
   description: string;
+  // What its picture in lists is of, such as chart
+  icon?: string;
   // The kinds of space it is made for
   sizes: string[];
   // Of its card, when it isn't white

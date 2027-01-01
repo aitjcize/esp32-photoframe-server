@@ -95,7 +95,7 @@
                 >All widgets</v-btn
               >
               <div class="d-flex align-center ga-3 mb-1">
-                <v-icon :icon="widgetIcon(picked.widget)" />
+                <v-icon :icon="widgetIcon(pickedWidget)" />
                 <div class="text-h6">{{ nameOf(picked) }}</div>
               </div>
               <p class="text-body-2 text-medium-emphasis mb-4">
@@ -281,7 +281,7 @@
                       <v-list-item
                         v-for="widget in widgets.filter(offered)"
                         :key="widget.id"
-                        :prepend-icon="widgetIcon(widget.id)"
+                        :prepend-icon="widgetIcon(widget)"
                         :title="widget.name"
                         :subtitle="widget.description"
                         @click="insert(tagFor(widget))"
@@ -372,7 +372,7 @@
                         :class="{ target: over === item.key }"
                         rounded
                         v-bind="dragging(item)"
-                        :prepend-icon="widgetIcon(item.widget)"
+                        :prepend-icon="widgetIcon(widgetOf(item))"
                         :append-icon="
                           inZone(zone).length > 1
                             ? 'mdi-drag'
@@ -411,7 +411,7 @@
                         offered(c.widget)
                       )"
                       :key="widget.id"
-                      :prepend-icon="widgetIcon(widget.id)"
+                      :prepend-icon="widgetIcon(widget)"
                       :title="widget.name"
                       :subtitle="widget.description"
                       @click="add(widget, zone)"
