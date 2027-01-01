@@ -73,6 +73,31 @@
       display: block;
     }
   }
+  /* Three events rather than the space between them, in a short card */
+  .card .many .list li {
+    margin-bottom: clamp(0.08em, 5cqh - 0.28em, 0.4em);
+  }
+  @container (height < 8em) {
+    .card .many .dot {
+      font-size: 0.78em;
+    }
+    .card .many .list {
+      padding-top: 0.15em;
+    }
+    .card .many .list li {
+      margin-bottom: 0.08em;
+      line-height: 1.2;
+    }
+  }
+  /* And rather than the title, on a small panel */
+  @container (height < 6em) {
+    .card .many .head {
+      display: none;
+    }
+    .card .many .list {
+      padding-top: 0;
+    }
+  }
   .card .time {
     min-width: 0;
     font-size: 0.86em;
@@ -92,7 +117,7 @@
   let place = document.currentScript;
   if (name === 'card') {
     const whole = document.createElement('div');
-    whole.className = 'whole';
+    whole.className = events.length > 2 ? 'whole many' : 'whole';
     whole.innerHTML =
       '<div class="head"><span class="dot"><span class="icon">event</span></span><h2></h2></div>';
     whole.querySelector('h2').textContent = 'Today';

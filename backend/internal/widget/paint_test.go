@@ -830,6 +830,24 @@ func TestShortCardsFit(t *testing.T) {
 	}
 }
 
+// The page Day at a glance has room for the three events it asks for.
+func TestShortCalendarHasThreeEvents(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	short := func(id string) Item {
+		return Item{Zone: ZoneCards, Widget: Find(id), Sample: true, Card: CardShort}
+	}
+	calendar := short(Calendar)
+	calendar.Settings = map[string]any{"max": 3}
+	for _, size := range [][2]int{{480, 800}, {800, 480}, {960, 680}, {1200, 1600}, {1600, 1200}, {1404, 1872}} {
+		res := paint(t, p, scene(LayoutDashboard, size[0], size[1],
+			Item{Zone: ZoneCards, Widget: Find(Photo), Sample: true, Card: CardLarge},
+			short(Date), short(Weather), calendar, short(HAChart)))
+		assert.Zero(t, res.Items[3].Dropped, "%v: %s", size, res.Items[3].Text)
+		assert.False(t, res.Items[3].Cut, "%v", size)
+	}
+}
+
 // On its card a photo can tell when it was taken, each its own day.
 func TestPhotoCardWithItsDate(t *testing.T) {
 	t.Parallel()
