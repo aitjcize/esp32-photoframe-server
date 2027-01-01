@@ -125,7 +125,8 @@
                     variant="outlined"
                     density="compact"
                     color="primary"
-                    class="mb-4 sizes"
+                    class="sizes"
+                    :class="picked.size === 'short' ? 'mb-1' : 'mb-4'"
                     aria-labelledby="card-size"
                     @update:model-value="(size: string) => change({ size })"
                   >
@@ -137,6 +138,13 @@
                       >{{ size.title }}</v-btn
                     >
                   </v-btn-toggle>
+                  <div
+                    v-if="picked.size === 'short'"
+                    class="text-caption text-medium-emphasis mb-4"
+                  >
+                    Two short cards have the space of a small one. One alone
+                    fills it.
+                  </div>
                   <template v-if="!pickedWidget.edge">
                     <ColorPick
                       label="Card color"

@@ -45,6 +45,13 @@ func TestArrange(t *testing.T) {
 		{portrait, []string{CardLarge, "", "", "", ""}, "aa aa bc de"},
 		{landscape, []string{CardWide, "", "", ""}, "aab cdd"}, // The last fills the row
 		{landscape, []string{CardTall, "", "", ""}, "abc add"},
+		// Two short ones have the space of a small one
+		{landscape, []string{CardShort, CardShort}, "a b"},
+		{landscape, []string{"", CardShort, CardShort}, "ab ac"},
+		{landscape, []string{"", CardShort, CardShort, ""}, "abd acd"},
+		{portrait, []string{CardLarge, "", "", CardShort, CardShort, ""}, "aa aa aa aa bc bc df ef"},
+		{landscape, []string{CardShort, "", CardShort}, "ab cb"}, // Also from after another
+		{landscape, []string{"", CardShort}, "ab ab"},            // One alone fills it
 	} {
 		assert.Equal(t, c.want, drawGrid(arrange(c.cards, c.shape)), "%v on %v", c.cards, c.shape)
 	}
@@ -52,11 +59,11 @@ func TestArrange(t *testing.T) {
 
 // Whatever the cards, none overlap and all are on the grid.
 func TestArrangeAnyCards(t *testing.T) {
-	sizes := []string{"", CardWide, CardTall, CardLarge}
-	for n := range 4 * 4 * 4 * 4 * 4 {
+	sizes := []string{"", CardWide, CardTall, CardLarge, CardShort}
+	for n := range 5 * 5 * 5 * 5 * 5 {
 		var cards []string
-		for left := n; left > 0; left /= 4 {
-			cards = append(cards, sizes[left%4])
+		for left := n; left > 0; left /= 5 {
+			cards = append(cards, sizes[left%5])
 		}
 		for _, shape := range []float64{0.6, 1, 1.7} {
 			g := arrange(cards, shape)

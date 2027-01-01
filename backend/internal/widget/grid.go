@@ -1,27 +1,33 @@
 package widget
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // cell is where a card is on a dashboard's grid.
 type cell struct{ Col, Row, Cols, Rows int }
 
-// grid is a dashboard's cards in as many columns as suit the panel.
+// grid is a dashboard's cards in as many columns as suit the panel. With a
+// short card on it, its rows are half as high.
 type grid struct {
 	Cols, Rows int
 	Cells      []cell // As the cards
 }
 
-// span is the space a card asks for, in cells.
+// cardSpan is the space a card asks for, in cells of rows half as high.
 func cardSpan(card string) (cols, rows int) {
 	switch card {
+	case CardShort:
+		return 1, 1
 	case CardWide:
-		return 2, 1
-	case CardTall:
-		return 1, 2
-	case CardLarge:
 		return 2, 2
+	case CardTall:
+		return 1, 4
+	case CardLarge:
+		return 2, 4
 	}
-	return 1, 1
+	return 1, 2
 }
 
 const (
@@ -38,13 +44,17 @@ const (
 // and has them fill what is left. shape is the width of the room by its height.
 func arrange(cards []string, shape float64) grid {
 	best, least := grid{Cols: 1, Rows: 1}, math.Inf(1)
+	halves := 1.0
+	if slices.Contains(cards, CardShort) {
+		halves = 2
+	}
 	for cols := 1; cols <= maxColumns; cols++ {
-		one, holes, narrow := packed(cards, cols)
+		one, holes, narrow := packed(cards, cols, int(halves))
 		if one.Rows == 0 {
 			break
 		}
-		cost := math.Abs(math.Log(shape * float64(one.Rows) / float64(cols) / cellShape))
-		cost += holeCost*float64(holes) + narrowCost*float64(narrow)
+		cost := math.Abs(math.Log(shape * float64(one.Rows) / halves / float64(cols) / cellShape))
+		cost += holeCost*float64(holes)/halves + narrowCost*float64(narrow)
 		if cost < least-1e-9 {
 			best, least = one, cost
 		}
@@ -52,7 +62,8 @@ func arrange(cards []string, shape float64) grid {
 	return best
 }
 
-func packed(cards []string, cols int) (g grid, holes, narrow int) {
+// packed has halves rows for one of the cards that aren't short.
+func packed(cards []string, cols, halves int) (g grid, holes, narrow int) {
 	g.Cols = cols
 	var taken [][]bool
 	free := func(c cell) bool {
@@ -78,16 +89,27 @@ func packed(cards []string, cols int) (g grid, holes, narrow int) {
 			}
 		}
 	}
-	for _, card := range cards {
+	for i, card := range cards {
 		wide, high := cardSpan(card)
+		high = high * halves / 2
+		step := halves
+		if card == CardShort {
+			step = 1
+		}
 		if wide > cols {
 			wide = cols
 			narrow++
 		}
 		at := cell{Cols: wide, Rows: high}
+		if card == CardShort && i > 0 && cards[i-1] == CardShort && g.Cells[i-1].Row%2 == 0 {
+			// Two of them share the space of a small one
+			if below := g.Cells[i-1]; free(cell{below.Col, below.Row + 1, wide, high}) {
+				at.Col, at.Row = below.Col, below.Row+1
+			}
+		}
 		for !free(at) {
 			if at.Col++; at.Col+wide > cols {
-				at.Col, at.Row = 0, at.Row+1
+				at.Col, at.Row = 0, at.Row+step
 			}
 		}
 		take(at)

@@ -59,6 +59,7 @@ export const zoneTitle = (layout: string, zone: string) => {
 };
 
 export const CARD_SIZES = [
+  { title: 'Short', value: 'short' },
   { title: 'Small', value: '' },
   { title: 'Wide', value: 'wide' },
   { title: 'Tall', value: 'tall' },

@@ -73,6 +73,15 @@
     font-size: var(--secondary-size);
     line-height: 1.2;
   }
+  /* The curve rather than both cut, in a short card on a small panel */
+  @container (height < 4.5em) {
+    .card .times {
+      display: none;
+    }
+    .card .middle {
+      min-height: 2em;
+    }
+  }
 </style>
 <script>
   const make = (tag, name, ...children) => {

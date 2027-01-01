@@ -31,8 +31,9 @@ const (
 	ZonePhoto = "photo" // the photo, one: not on a dashboard
 )
 
-// The spaces a card can take: one by default, or two or four of them.
+// The spaces a card can take: one by default, or half of one, two or four.
 const (
+	CardShort = "short"
 	CardWide  = "wide"
 	CardTall  = "tall"
 	CardLarge = "large"
@@ -506,7 +507,7 @@ func (p *Page) Check() error {
 		}
 		switch item.Card {
 		case "":
-		case CardWide, CardTall, CardLarge:
+		case CardShort, CardWide, CardTall, CardLarge:
 			if item.Zone != ZoneCards {
 				return fmt.Errorf("only a card can be %s", item.Card)
 			}

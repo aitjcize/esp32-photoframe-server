@@ -805,6 +805,31 @@ func TestPreviewTellsWhatDoesNotFit(t *testing.T) {
 	assert.Equal(t, slices.Repeat([]bool{true}, 9), cut(9))
 }
 
+// Half a card is enough for each of ours.
+func TestShortCardsFit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	for _, size := range [][2]int{{800, 480}, {480, 800}, {400, 300}, {1200, 1600}} {
+		var items []Item
+		for _, w := range All() {
+			if slices.Contains(w.Sizes, SizeCard) {
+				items = append(items, Item{Zone: ZoneCards, Widget: w, Sample: true, Card: CardShort})
+			}
+		}
+		// So many that they are in rows of half a card
+		for len(items)%6 != 0 {
+			items = append(items, items[0])
+		}
+		for some := range slices.Chunk(items, 6) {
+			_, boxes, _, err := p.PreviewJPEG(context.Background(), scene(LayoutDashboard, size[0], size[1], some...))
+			require.NoError(t, err)
+			for _, b := range boxes {
+				assert.False(t, b.Cut, "%s on %v", some[b.Item].Widget.ID, size)
+			}
+		}
+	}
+}
+
 // The first answer is forgotten before the later ones. Its page is open then
 // when it comes to one that is remembered, and has to be brought along.
 func TestPreviewWithStepsForgotten(t *testing.T) {

@@ -58,6 +58,15 @@
       display: block;
     }
   }
+  /* An event rather than the title, in a short card on a small panel */
+  @container (height < 4.5em) {
+    .card .head:has(+ .lines-of > *) {
+      display: none;
+    }
+    .card .lines-of > :first-child .day {
+      padding-top: 0;
+    }
+  }
   .nothing {
     font-size: var(--body-size);
     padding-top: 0.3em;

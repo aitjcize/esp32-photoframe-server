@@ -68,7 +68,7 @@ Layouts:
 | --------------------- | --------------------------------------------------------------------------------------------------------------- |
 | Full photo            | The photo, and a corner at the bottom left and right                                                            |
 | Photo with info panel | The photo, the heading of the panel, and what is below that                                                     |
-| Cards                 | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them |
+| Cards                 | A heading with a left and a right end, and cards in columns. A card takes one space, or half of one, two or four |
 | Your own HTML         | Whatever it says                                                                                                |
 
 Zones rather than free placement, because positions chosen on an 800×480

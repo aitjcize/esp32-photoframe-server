@@ -325,8 +325,8 @@ export interface PageItem {
   id?: string;
   zone: string;
   widget: string;
-  // Of a card on a dashboard: '', 'wide', 'tall' or 'large', and its color,
-  // '' for the widget's own
+  // Of a card on a dashboard: '', 'short', 'wide', 'tall' or 'large', and its
+  // color, '' for the widget's own
   size?: string;
   color?: string;
   // Of a card's text and what stands out there, '' for what suits its color

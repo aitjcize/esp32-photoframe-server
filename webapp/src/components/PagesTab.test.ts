@@ -375,7 +375,10 @@ describe('PageEditor', () => {
     expect(backend.calls('PUT pages/3')).toHaveLength(0);
     form().vm.$emit('update:modelValue', { hours: 5, unit: 'F' });
     await nextTick();
+    await click(findButton('Short', editor));
+    expect(bodyText()).toContain('Two short cards have the space of a small');
     await click(findButton('Tall', editor));
+    expect(bodyText()).not.toContain('Two short cards');
     await click(document.querySelector<HTMLElement>('[title="Blue"]')!);
     await click(findButton('Save page', editor));
     await flushPromises();
