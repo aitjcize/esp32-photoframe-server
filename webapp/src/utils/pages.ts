@@ -387,7 +387,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
       item('photo', 'photo'),
       item('start', 'date'),
       item('start', 'photo-date'),
-      item('start', 'calendar'),
+      { ...item('start', 'calendar'), settings: { max: 3 } },
       item('end', 'weather'),
     ],
   },

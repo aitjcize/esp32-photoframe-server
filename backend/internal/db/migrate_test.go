@@ -312,3 +312,25 @@ func TestPagesCanGo(t *testing.T) {
 	require.NoError(t, db.Raw(`SELECT name FROM pages ORDER BY position, id`).Scan(&names).Error)
 	assert.Equal(t, []string{"Day at a glance", "Photo with info panel"}, names)
 }
+
+// The given page over a photo shows three events, one that was changed stays.
+func TestFullPhotoShowsThreeEvents(t *testing.T) {
+	db, m := migratedTo(t, 63)
+	page := func() (items string) {
+		require.NoError(t, db.Raw(`SELECT json(items) FROM pages WHERE name = 'Full photo'`).Scan(&items).Error)
+		return items
+	}
+	before := page()
+	require.NoError(t, m.Migrate(64))
+	assert.Equal(t, strings.Replace(before, `"core/calendar","settings":{}`, `"core/calendar","settings":{"max":3}`, 1), page())
+	assert.NotEqual(t, before, page())
+	require.NoError(t, m.Migrate(63))
+	assert.Equal(t, before, page())
+
+	require.NoError(t, db.Exec(`UPDATE pages SET items = json_set(items, '$[3].settings.max', 7) WHERE name = 'Full photo'`).Error)
+	mine := page()
+	require.NoError(t, m.Migrate(64))
+	assert.Equal(t, mine, page())
+	require.NoError(t, m.Migrate(63))
+	assert.Equal(t, mine, page())
+}
