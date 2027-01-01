@@ -11,6 +11,7 @@ import {
   itemAbout,
   missingSettings,
   moveItem,
+  templatesWith,
   onPaint,
   panelFor,
   panelsOf,
@@ -104,6 +105,20 @@ describe('pages', () => {
     expect(ids(moveItem(items, 0, 1))).toEqual(['c', 'b', 'a']);
     expect(ids(moveItem(items, 1, 1))).toEqual(['a', 'b', 'c']);
     expect(ids(moveItem(items, 0, -1))).toEqual(['a', 'b', 'c']);
+  });
+
+  it('starts a page only with widgets there are', () => {
+    const widget = (id: string) =>
+      ({ id: `core/${id}`, sizes: [], settings: [] }) as any;
+    const day = (...ids: string[]) =>
+      templatesWith(ids.map(widget))[0]!.items!.map((i) => i.widget);
+    expect(day('photo', 'date', 'ha-chart')).toEqual([
+      'core/photo',
+      'core/date',
+      'core/ha-chart',
+    ]);
+    expect(day('photo', 'date')).toEqual(['core/photo', 'core/date']);
+    expect(templatesWith([]).find((t) => t.html)!.items).toBeUndefined();
   });
 
   it('starts a widget on its defaults and tells what it still needs', () => {

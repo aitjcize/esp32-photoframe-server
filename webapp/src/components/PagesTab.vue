@@ -166,7 +166,7 @@
         <v-card-text>
           <div class="templates">
             <button
-              v-for="template in PAGE_TEMPLATES"
+              v-for="template in templates"
               :key="template.title"
               type="button"
               class="template"
@@ -232,13 +232,20 @@ import { getApiError } from '../utils/errors';
 import { isFrameAuthRefusal } from '../utils/frameAuth';
 import { inUseMessage } from '../utils/inUse';
 import {
-  PAGE_TEMPLATES,
+  needsHome,
   panelFor,
   panelsOf,
+  templatesWith,
   type PageTemplate,
 } from '../utils/pages';
 import LayoutPreview from './LayoutPreview.vue';
 import PageEditor from './PageEditor.vue';
+
+const templates = computed(() =>
+  templatesWith(
+    store.widgets.filter((w) => store.homeAssistant || !needsHome(w))
+  )
+);
 
 const props = defineProps<{
   // Whether the tab is on screen

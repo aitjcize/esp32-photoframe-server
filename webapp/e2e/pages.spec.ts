@@ -99,7 +99,7 @@ test('a page is made once, and each frame has its own on it', async ({
   }).toPass({ timeout: 5_000 });
   await expect(templates.locator('img')).toHaveCount(6);
   await look('templates');
-  await app.getByRole('button', { name: /^Photo and cards/ }).click();
+  await app.getByRole('button', { name: /^Day at a glance/ }).click();
   const editor = editorOf(app);
   await editor.getByLabel('Name', { exact: true }).fill('Morning');
   await addWidget(app, 'To-do list');
@@ -166,6 +166,11 @@ test('a page is made once, and each frame has its own on it', async ({
   await look('setup-widget');
   await open('Value');
   await expect(row('Value')).toContainText('sensor.');
+  await expect(done).toBeDisabled();
+  await open('Chart');
+  await schedule.getByLabel('Entity', { exact: true }).fill('Living room');
+  await menuItem(app, 'Living room').click();
+  await open('Chart');
   // The picture is beside the settings, all of which are in view
   const picture = (await previewIn(schedule).boundingBox())!;
   const list = (await row('Value').boundingBox())!;

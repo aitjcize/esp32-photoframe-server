@@ -291,14 +291,15 @@ const item = (zone: string, id: string, size = ''): PageItem => ({
 });
 export const PAGE_TEMPLATES: PageTemplate[] = [
   {
-    title: 'Photo and cards',
-    about: 'A large photo with cards beside it',
+    title: 'Day at a glance',
+    about: 'A large photo, with what matters today on cards',
     layout: 'dashboard',
     items: [
       item('cards', 'photo', 'large'),
       item('cards', 'date'),
-      item('cards', 'weather'),
-      item('cards', 'calendar'),
+      { ...item('cards', 'weather'), color: '#accbff' },
+      { ...item('cards', 'calendar'), color: '#fce1e1' },
+      { ...item('cards', 'ha-chart'), settings: { hours: 24 } },
     ],
   },
   {
@@ -365,3 +366,12 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
 `,
   },
 ];
+
+// Those to start from with the widgets there are
+export const templatesWith = (offered: Widget[]): PageTemplate[] =>
+  PAGE_TEMPLATES.map((template) => ({
+    ...template,
+    items: template.items?.filter((i) =>
+      offered.some((w) => w.id === i.widget)
+    ),
+  }));
