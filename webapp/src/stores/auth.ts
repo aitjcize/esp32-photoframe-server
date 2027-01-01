@@ -42,11 +42,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  // For a frame, or for an agent to build pages with or also choose what frames show
-  async function generateToken(
-    name: string,
-    user?: number | 'pages' | 'frames'
-  ) {
+  // For a frame, by its number, or for an agent, by what it may do
+  async function generateToken(name: string, user?: number | string) {
     try {
       const res = await api.post('auth/tokens', {
         name,

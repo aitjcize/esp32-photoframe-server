@@ -148,6 +148,7 @@ describe('SecurityTab device tokens', () => {
   it.each([
     ['pages', "can't delete pages", 'AI agent, for pages'],
     ['frames', 'which page a frame shows', 'AI agent, for pages and frames'],
+    ['widgets', 'see them with made-up data', 'AI agent, for widgets'],
   ])('makes one for an agent, for %s', async (scope, about, title) => {
     const agent = { id: 9, name: 'Agent', device_id: null, scope };
     await mountTab({

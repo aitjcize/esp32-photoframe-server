@@ -69,6 +69,7 @@ type PagePainter struct {
 	previewPhotos recent[*imagesource.Response]
 	previewEvents recent[any]
 	drawn         pagePreviews
+	trying        chan struct{} // Full while a widget is tried: see TryWidget
 }
 
 // NewPagePainter: homeAssistant gives the Home Assistant to read from, nil
@@ -76,6 +77,7 @@ type PagePainter struct {
 func NewPagePainter(painter *widget.Painter, forecast *weather.Client, connections *ConnectionManager, homeAssistant func() *homeassistant.Client) *PagePainter {
 	return &PagePainter{
 		painter: painter, weather: forecast, connections: connections, home: &homeData{client: homeAssistant},
+		trying: make(chan struct{}, 1),
 		// The forecast changes every 15 minutes
 		weathers:      recent[*weather.CurrentWeather]{keep: 5 * time.Minute, most: 50},
 		previewPhotos: recent[*imagesource.Response]{keep: 10 * time.Minute, most: 24},

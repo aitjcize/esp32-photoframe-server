@@ -447,7 +447,7 @@ export const getWidgets = async (): Promise<{
 
 // Widgets people add to the server.
 export interface WidgetOrigin {
-  from: 'github' | 'zip' | 'copy' | 'folder';
+  from: 'github' | 'zip' | 'copy' | 'folder' | 'agent';
   // The one it is a copy of
   of?: string;
   repo?: string;

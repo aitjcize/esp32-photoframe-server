@@ -54,8 +54,11 @@ const (
 	atOnce = 4
 )
 
-// ours: it ships with the server
-func (w *Widget) ours() bool { return strings.HasPrefix(w.ID, "core/") }
+// ours: it ships with the server, whatever others call themselves
+func (w *Widget) ours() bool { return w.shipped }
+
+// reserved: it has a name only ours can have
+func (w *Widget) reserved() bool { return strings.HasPrefix(w.ID, "core/") }
 
 // Painter draws pages.
 type Painter struct {
@@ -131,10 +134,17 @@ type Drawn struct {
 	Text     string   // The text it shows
 	Dropped  int      // [data-drop] elements left out for want of room
 	Cut      bool     // Part of it is outside its space
+	Room     Size     // What it had of that
+	Takes    Size     // What it needs
 	Problems []string // Errors in its code, and what it wasn't allowed to do
 
 	noData bool // Some of it could not be fetched
 }
+
+// Size is in pixels.
+type Size struct{ Width, Height int }
+
+func (s Size) String() string { return fmt.Sprintf("%dx%d", s.Width, s.Height) }
 
 // Paint draws the scene. A widget that fails is left out.
 func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
@@ -742,6 +752,14 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		height := math.Min(math.Ceil(at.Y-y+high), math.Floor(at.Bottom)-y)
 		d.Cut = got.Width > at.Width+1 || got.Height > at.Height*(1+slack)+1 ||
 			at.X+at.Width > at.Right+1 || at.Y+at.Height > at.Bottom+1
+		d.Room = Size{max(0, int(math.Min(at.Width, at.Right-at.X))), max(0, int(math.Min(at.Height, at.Bottom-at.Y)))}
+		d.Takes = Size{int(at.Width), int(at.Height)}
+		if got.Width > at.Width+1 {
+			d.Takes.Width = int(math.Ceil(got.Width))
+		}
+		if got.Height > at.Height*(1+slack)+1 {
+			d.Takes.Height = int(math.Ceil(got.Height))
+		}
 		if width < 1 || height < 1 {
 			d.Cut = true
 			return nil

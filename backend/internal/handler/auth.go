@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
@@ -122,7 +123,7 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 	var req struct {
 		Name     string `json:"name"`
 		DeviceID *uint  `json:"device_id"`
-		Scope    string `json:"scope"` // "pages" or "frames" for an agent, or none for a frame
+		Scope    string `json:"scope"` // "pages", "frames" or "widgets" for an agent, or none for a frame
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -136,10 +137,10 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 	switch {
 	case req.Scope == "":
 		token, err = h.authService.GenerateDeviceToken(userID, username, req.Name, req.DeviceID)
-	case (req.Scope == model.ScopePages || req.Scope == model.ScopeFrames) && req.DeviceID == nil:
+	case slices.Contains([]string{model.ScopePages, model.ScopeFrames, model.ScopeWidgets}, req.Scope) && req.DeviceID == nil:
 		token, err = h.authService.GenerateAgentToken(userID, username, req.Name, req.Scope)
 	default:
-		return respondError(c, http.StatusBadRequest, "scope must be \"pages\" or \"frames\" without a frame, or empty")
+		return respondError(c, http.StatusBadRequest, "scope must be \"pages\", \"frames\" or \"widgets\" without a frame, or empty")
 	}
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to generate token")

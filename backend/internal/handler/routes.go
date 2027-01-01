@@ -96,14 +96,17 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	// Pages of widgets
 	protectedApi.DELETE("/pages/:id", r.Pages.Delete)
 	// Widgets people add. No key of an agent reaches these.
-	protectedApi.GET("/widgets/installed", r.Widgets.List)
 	protectedApi.POST("/widgets/look", r.Widgets.Look)
-	protectedApi.POST("/widgets/install", r.Widgets.Install)
 	protectedApi.POST("/widgets/:author/:name/copy", r.Widgets.Copy)
-	protectedApi.GET("/widgets/:author/:name/zip", r.Widgets.Zip)
 	protectedApi.GET("/widgets/:author/:name/pictures", r.Widgets.Pictures)
 	protectedApi.GET("/widgets/:author/:name/update", r.Widgets.Update)
 	protectedApi.DELETE("/widgets/:author/:name", r.Widgets.Remove)
+	// What a key to make widgets with can do, and all it can do
+	widgetsMiddleware := middleware.WidgetsMiddleware(auth)
+	e.GET("/api/widgets/installed", r.Widgets.List, widgetsMiddleware)
+	e.POST("/api/widgets/try", r.Widgets.Try, widgetsMiddleware)
+	e.POST("/api/widgets/install", r.Widgets.Install, widgetsMiddleware)
+	e.GET("/api/widgets/:author/:name/zip", r.Widgets.Zip, widgetsMiddleware)
 	// What a key to build pages with can do, and all it can do
 	pagesMiddleware := middleware.PagesMiddleware(auth)
 	e.GET("/api/widgets", r.Pages.ListWidgets, pagesMiddleware)

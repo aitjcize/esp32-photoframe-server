@@ -6,6 +6,7 @@ export const originOf = (origin: WidgetOrigin): string =>
     github: 'From GitHub, not reviewed',
     zip: 'From a zip, not reviewed',
     copy: 'Yours',
+    agent: 'Made by your AI agent, not reviewed',
     folder: 'From a folder on the server, not reviewed',
   })[origin.from];
 

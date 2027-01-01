@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 )
@@ -62,8 +63,14 @@ func respondWidgetError(c echo.Context, err error) error {
 	return respondError(c, status, what)
 }
 
+// byAgent tells whether a key to make widgets with is used. It is for the
+// owner's own ones only.
+func byAgent(c echo.Context) bool { return c.Get("scope") == model.ScopeWidgets }
+
+func isLocal(id string) bool { return strings.HasPrefix(id, widget.Local+"/") }
+
 // List lists the widgets that were added, and the folders of some that can't
-// be used.
+// be used. An agent gets those called local/.
 // GET /api/widgets/installed -> {widgets, broken: [{id, error}]}
 func (h *WidgetsHandler) List(c echo.Context) error {
 	on, err := service.PagesWith(h.db)
@@ -73,6 +80,9 @@ func (h *WidgetsHandler) List(c echo.Context) error {
 	h.library.Reload() // One may be worked on in its folder
 	widgets := []*addedWidget{}
 	for _, one := range h.library.All() {
+		if byAgent(c) && !isLocal(one.ID) {
+			continue
+		}
 		widgets = append(widgets, added(one, on[one.ID]))
 	}
 	type bad struct {
@@ -81,6 +91,9 @@ func (h *WidgetsHandler) List(c echo.Context) error {
 	}
 	broken := []bad{}
 	for id, why := range h.library.Broken() {
+		if byAgent(c) && !isLocal(id) {
+			continue
+		}
 		broken = append(broken, bad{id, why})
 	}
 	slices.SortFunc(broken, func(a, b bad) int { return strings.Compare(a.ID, b.ID) })
@@ -103,6 +116,9 @@ func (h *WidgetsHandler) given(c echo.Context) (*given, error) {
 	var g given
 	if err := c.Bind(&g); err != nil {
 		return nil, errors.New("invalid request")
+	}
+	if g.URL != "" && byAgent(c) {
+		return nil, errors.New("this token can only send a zip")
 	}
 	if g.URL != "" {
 		at, err := service.ParseGitHubLink(g.URL)
@@ -158,15 +174,54 @@ func (h *WidgetsHandler) Look(c echo.Context) error {
 	return c.JSON(http.StatusOK, answer)
 }
 
-// Install adds a widget. One of the same name is only replaced with replace.
+// Try checks a widget for its author and shows it as panels do, without adding
+// it. Mistakes in it are an answer too.
+// POST /api/widgets/try  a zip as file; pictures: some, or all kinds of panels
+// -> {problems: [{where, message}], pictures: [{name, image}]}
+func (h *WidgetsHandler) Try(c echo.Context) error {
+	wanted := map[string]func(service.WidgetView) bool{
+		"": nil,
+		"some": func(v service.WidgetView) bool {
+			return v.Panel.Name == "six-colors-7in" || v.Panel.Name == "four-colors-4in" && v.Hung == "landscape"
+		},
+		"all": func(service.WidgetView) bool { return true },
+	}
+	g, err := h.given(c)
+	if err != nil {
+		return respondWidgetError(c, err)
+	}
+	pick, known := wanted[c.FormValue("pictures")]
+	if !known {
+		return respondError(c, http.StatusBadRequest, "pictures is some or all")
+	}
+	w, err := widget.Check(g.files)
+	if err != nil {
+		return c.JSON(http.StatusOK, service.TriedWidget{Problems: service.FileProblems(err), Pictures: []service.WidgetShot{}})
+	}
+	tried, err := h.pages.TryWidget(c.Request().Context(), w, pick)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, err.Error())
+	}
+	return c.JSON(http.StatusOK, tried)
+}
+
+// Install adds a widget. One of the same name is only replaced with replace. An
+// agent sends a zip with one called local/.
 // POST /api/widgets/install  as for Look
 func (h *WidgetsHandler) Install(c echo.Context) error {
 	g, err := h.given(c)
 	if err != nil {
 		return respondWidgetError(c, err)
 	}
-	if _, err := widget.Check(g.files); err != nil {
+	w, err := widget.Check(g.files)
+	if err != nil {
 		return respondWidgetError(c, err)
+	}
+	if byAgent(c) {
+		if !isLocal(w.ID) {
+			return respondError(c, http.StatusForbidden, "This token can only add widgets whose id begins with local/")
+		}
+		g.origin.From = widget.FromAgent
 	}
 	one, err := h.library.Install(g.files, g.origin, g.Replace)
 	return h.installed(c, one, err)
@@ -204,9 +259,13 @@ func (h *WidgetsHandler) Copy(c echo.Context) error {
 	return h.installed(c, one, err)
 }
 
-// Zip is a widget as a file, to share it or to work on it.
+// Zip is a widget as a file, to share it or to work on it. An agent gets the
+// owner's and ours, to learn from.
 // GET /api/widgets/:author/:name/zip
 func (h *WidgetsHandler) Zip(c echo.Context) error {
+	if byAgent(c) && !isLocal(widgetID(c)) && c.Param("author") != "core" {
+		return respondError(c, http.StatusForbidden, "This token is only for widgets called local/ and core/")
+	}
 	files, err := h.library.FilesOf(widgetID(c))
 	if err != nil {
 		return respondWidgetError(c, err)

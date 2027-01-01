@@ -13,6 +13,9 @@ body {
   display: flex;
   flex-direction: column;
 }
+.card .whole > h2 {
+  flex: none; /* Never squeezed: it would be cut without overflowing */
+}
 .head {
   flex: none;
   display: flex;

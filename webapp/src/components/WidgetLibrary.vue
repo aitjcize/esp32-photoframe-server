@@ -12,7 +12,14 @@
         <p class="text-body-2 text-medium-emphasis mb-4">
           Besides those that come with the server, pages can show widgets other
           people share, and your own. Such a widget gets only what is listed
-          with it, and can't reach the internet.
+          with it, and can't reach the internet. Your AI agent can make one for
+          you:
+          <a
+            href="https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md"
+            target="_blank"
+            rel="noopener"
+            >how to set it up</a
+          >.
         </p>
 
         <v-form class="d-flex align-start ga-2" @submit.prevent="lookAtAddress">

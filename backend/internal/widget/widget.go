@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"sync"
+	"time"
 )
 
 // MaxFile bounds each file of a widget.
@@ -22,13 +23,20 @@ type Widget struct {
 	Sample Sample `json:"-"`
 	// Made is the same only for the same files
 	Made string `json:"-"`
+	// It is one of the server's own files, and is trusted more
+	shipped bool
 }
 
 // Sample is a sample.json: made-up settings and data, for previews and checks.
 type Sample struct {
+	// When it is, for previews of the widget alone, as SampleTime. Not needed
+	Now      string                     `json:"now"`
 	Settings map[string]any             `json:"settings"`
 	Data     map[string]json.RawMessage `json:"data"`
 }
+
+// SampleTime is how a sample.json gives a time.
+const SampleTime = "2006-01-02T15:04"
 
 // Load reads the widget in a folder and tells everything wrong with its files.
 func Load(folder fs.FS) (*Widget, error) {
@@ -77,6 +85,9 @@ func Load(folder fs.FS) (*Widget, error) {
 				errs = append(errs, fmt.Errorf("sample.json: widget.yaml has no data %s", name))
 			}
 		}
+		if _, err := time.Parse(SampleTime, w.Sample.Now); err != nil && w.Sample.Now != "" {
+			errs = append(errs, fmt.Errorf("sample.json: now is a time like %s", SampleTime))
+		}
 		for _, key := range sortedKeys(w.Sample.Settings) {
 			if w.Settings.find(key) == nil {
 				errs = append(errs, fmt.Errorf("sample.json: widget.yaml has no setting %s", key))
@@ -122,6 +133,7 @@ var core = sync.OnceValue(func() map[string]*Widget {
 		if err != nil {
 			panic(fmt.Sprintf("%s: %v", id, err))
 		}
+		w.shipped = true
 		widgets[id] = w
 	}
 	return widgets

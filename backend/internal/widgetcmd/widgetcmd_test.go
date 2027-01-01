@@ -91,9 +91,9 @@ func TestCheckDrawsTheWidget(t *testing.T) {
 	ok, messages := check(good)
 	assert.True(t, ok, messages)
 	for html, want := range map[string]string{
-		`<script>nothing.there()</script>`:               "overlay, six-colors-7in, landscape: Uncaught ReferenceError",
+		`<script>nothing.there()</script>`:               "everywhere: Uncaught ReferenceError",
 		`<div></div>`:                                    "shows nothing",
-		`<p style="width:5000px">Wide</p>`:               "overlay, four-colors-4in, portrait: does not fit",
+		`<p style="width:350px">Wide</p>`:                "overlay, four-colors-4in, portrait: does not fit: it has 2",
 		good + `<img src="https://example.com/x.png">`:   "not allowed: img-src https://example.com/x.png",
 		`Hi<script>widget.data.now.text.trim()</script>`: "without its data: Uncaught TypeError",
 	} {
@@ -106,6 +106,16 @@ func TestCheckDrawsTheWidget(t *testing.T) {
 	}
 }
 
+// Without a browser there are no pictures, and no names of some.
+func TestPreviewThatCannotDraw(t *testing.T) {
+	needsChrome(t)
+	t.Setenv("PATH", t.TempDir()) // Without the converter
+	code, out, errOut := run("preview", widgetFolder(t, manifest, "Hello", sample))
+	assert.Equal(t, 1, code)
+	assert.Empty(t, out)
+	assert.Contains(t, errOut, "error:")
+}
+
 func TestPreviewDrawsEveryView(t *testing.T) {
 	needsChrome(t)
 	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
@@ -115,7 +125,7 @@ func TestPreviewDrawsEveryView(t *testing.T) {
 	code, out, errOut := run("preview", dir)
 	require.Equal(t, 0, code, errOut)
 	files := strings.Fields(out)
-	require.Len(t, files, 2*len(panels))
+	require.Len(t, files, 2*len(service.WidgetPanels))
 	for _, file := range files {
 		f, err := os.Open(file)
 		require.NoError(t, err)
@@ -134,9 +144,9 @@ func TestPreviewKeepsThePaperOfCardsClean(t *testing.T) {
 	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
 		t.Skip("epaper-image-convert is not on PATH")
 	}
-	before := panels
-	panels = []panel{{"four-colors-4in", 400, 300, service.ColorFourInks}}
-	defer func() { panels = before }()
+	before := service.WidgetPanels
+	service.WidgetPanels = []service.WidgetPanel{{Name: "four-colors-4in", Width: 400, Height: 300, Colors: service.ColorFourInks}}
+	defer func() { service.WidgetPanels = before }()
 	code, out, errOut := run("preview", widgetFolder(t, strings.Replace(manifest, "[overlay]", "[card]", 1), "Hello", sample))
 	require.Equal(t, 0, code, errOut)
 	f, err := os.Open(strings.Fields(out)[0])

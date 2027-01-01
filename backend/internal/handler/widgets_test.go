@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -269,4 +272,103 @@ func TestPicturesOfAWidget(t *testing.T) {
 	assert.Equal(t, http.StatusOK, a.admin(http.MethodGet, "/api/widgets/core/date/pictures", nil).Code)
 	assert.Equal(t, http.StatusOK, a.admin(http.MethodGet, "/api/widgets/core/photo/pictures", nil).Code)
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, "/api/widgets/ann/none/pictures", nil).Code)
+}
+
+// The key of an agent that makes widgets is for the owner's own ones only.
+func TestKeyForWidgets(t *testing.T) {
+	a := newTestApp(t)
+	key := a.agent("widgets")
+	ask := func(method, path string, body any) *httptest.ResponseRecorder {
+		return a.request(method, path, body, key)
+	}
+	install := func(id, version string, fields map[string]string) *httptest.ResponseRecorder {
+		return ask(http.MethodPost, "/api/widgets/install", upload(t, "x.zip", clockZip(t, id, version), fields))
+	}
+	require.Equal(t, http.StatusOK, a.admin(http.MethodPost, "/api/widgets/install", upload(t, "x.zip", clockZip(t, "ann/clock", "1.0.0"), nil)).Code)
+
+	require.Equal(t, http.StatusOK, install("local/clock", "1.0.0", nil).Code)
+	assert.Equal(t, http.StatusConflict, install("local/clock", "1.1.0", nil).Code)
+	require.Equal(t, http.StatusOK, install("local/clock", "1.1.0", map[string]string{"replace": "true"}).Code)
+	assert.Equal(t, http.StatusForbidden, install("ann/clock", "1.1.0", map[string]string{"replace": "true"}).Code)
+	assert.Equal(t, http.StatusForbidden, install("bob/clock", "1.0.0", nil).Code)
+	all := a.addedWidgets().Widgets
+	require.Len(t, all, 2)
+	for _, one := range all {
+		assert.Equal(t, map[string]string{"ann/clock": "zip", "local/clock": "agent"}[one.ID], one.Origin.From)
+	}
+
+	rec := ask(http.MethodGet, "/api/widgets/installed", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "local/clock")
+	assert.NotContains(t, rec.Body.String(), "ann/clock")
+	assert.Equal(t, http.StatusOK, ask(http.MethodGet, "/api/widgets/core/date/zip", nil).Code)
+	assert.Equal(t, http.StatusOK, ask(http.MethodGet, "/api/widgets/local/clock/zip", nil).Code)
+	assert.Equal(t, http.StatusForbidden, ask(http.MethodGet, "/api/widgets/ann/clock/zip", nil).Code)
+
+	// It doesn't make the server ask GitHub
+	for _, path := range []string{"install", "try"} {
+		assert.Equal(t, http.StatusBadRequest, ask(http.MethodPost, "/api/widgets/"+path, map[string]any{"url": "github.com/Ann/clock"}).Code)
+	}
+	for path, method := range map[string]string{
+		"/api/widgets/look": http.MethodPost, "/api/widgets/local/clock": http.MethodDelete, "/api/widgets/core/date/copy": http.MethodPost,
+		"/api/widgets/core/date/pictures": http.MethodGet, "/api/pages": http.MethodGet, "/api/widgets": http.MethodGet,
+		"/api/layout-preview": http.MethodPost, "/api/devices": http.MethodGet, "/api/settings": http.MethodGet,
+		"/api/home-assistant/entities": http.MethodGet, "/api/auth/tokens": http.MethodGet,
+	} {
+		rec := ask(method, path, nil)
+		assert.Equal(t, http.StatusForbidden, rec.Code, path)
+		assert.Contains(t, rec.Body.String(), "only for making widgets", path)
+	}
+	// Nor do other agents reach widgets
+	for _, scope := range []string{"pages", "frames"} {
+		other := a.agent(scope)
+		for _, path := range []string{"install", "try"} {
+			assert.Equal(t, http.StatusForbidden, a.request(http.MethodPost, "/api/widgets/"+path, upload(t, "x.zip", clockZip(t, "local/other", "1.0.0"), nil), other).Code)
+		}
+	}
+}
+
+type tried struct {
+	Problems []struct{ Where, Message string }
+	Pictures []struct {
+		Name  string
+		Image []byte
+	}
+}
+
+func TestTryAWidget(t *testing.T) {
+	a := newTestApp(t)
+	key := a.agent("widgets")
+	try := func(raw []byte, pictures string) tried {
+		rec := a.request(http.MethodPost, "/api/widgets/try", upload(t, "x.zip", raw, map[string]string{"pictures": pictures}), key)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.NotContains(t, rec.Body.String(), "null")
+		return decodeJSON[tried](t, rec)
+	}
+	// Mistakes are an answer
+	got := try(clockZip(t, "local/clock", "one"), "")
+	require.Len(t, got.Problems, 1)
+	assert.Equal(t, "files", got.Problems[0].Where)
+	assert.Contains(t, got.Problems[0].Message, "version")
+	rec := a.request(http.MethodPost, "/api/widgets/try", upload(t, "x.zip", clockZip(t, "local/clock", "1.0.0"), map[string]string{"pictures": "few"}), key)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// One that calls itself ours isn't drawn, as ours have fewer limits
+	got = try(clockZip(t, "core/clock", "1.0.0"), "some")
+	require.Len(t, got.Problems, 1)
+	assert.Contains(t, got.Problems[0].Message, "come with the server")
+	assert.Empty(t, got.Pictures)
+
+	needsChrome(t)
+	assert.Empty(t, try(clockZip(t, "local/clock", "1.0.0"), "").Pictures)
+	assert.Empty(t, a.addedWidgets().Widgets, "it is not added")
+	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
+		t.Skip("epaper-image-convert is not on PATH")
+	}
+	pictures := try(clockZip(t, "local/clock", "1.0.0"), "some").Pictures
+	require.Len(t, pictures, 3)
+	assert.Equal(t, "card_six-colors-7in_landscape.png", pictures[0].Name)
+	img, err := png.Decode(bytes.NewReader(pictures[1].Image))
+	require.NoError(t, err)
+	assert.Equal(t, image.Pt(480, 800), img.Bounds().Size())
 }

@@ -9,15 +9,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"image"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
@@ -71,18 +67,18 @@ func Run(args []string, out, errOut io.Writer) int {
 	if to == "" {
 		to = filepath.Join(folder, "preview")
 	}
-	if err := preview(w, to, out); err != nil {
+	if err := preview(w, to, out, errOut); err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
+// atOnce is how many pictures are drawn at a time.
+const atOnce = 4
+
 // Problem is something wrong with a widget.
-type Problem struct {
-	Where   string `json:"where"`
-	Message string `json:"message"`
-}
+type Problem = service.WidgetProblem
 
 func report(w *widget.Widget, problems []Problem, asJSON bool, out io.Writer) int {
 	code := 0
@@ -103,54 +99,6 @@ func report(w *widget.Widget, problems []Problem, asJSON bool, out io.Writer) in
 		fmt.Fprintf(out, "%s %s is fine\n", w.ID, w.Version)
 	}
 	return code
-}
-
-// panel is a kind of e-paper a widget is drawn for.
-type panel struct {
-	name          string
-	width, height int
-	colors        service.ColorModel
-}
-
-var panels = []panel{
-	{"six-colors-7in", 800, 480, service.ColorPalette},
-	{"six-colors-13in", 1600, 1200, service.ColorPalette},
-	{"four-colors-4in", 400, 300, service.ColorFourInks},
-	{"four-grays-7in", 800, 480, service.ColorModel(4)},
-}
-
-// view is a widget in one of its sizes on a panel, hung one way.
-type view struct {
-	size, hung    string
-	panel         panel
-	width, height int
-}
-
-func (v view) String() string {
-	return fmt.Sprintf("%s, %s, %s", v.size, v.panel.name, v.hung)
-}
-
-func views(w *widget.Widget) []view {
-	var out []view
-	for _, size := range w.Sizes {
-		if size == widget.SizePhoto {
-			continue // It is not drawn, but the photo itself
-		}
-		for _, p := range panels {
-			out = append(out, view{size, "landscape", p, p.width, p.height}, view{size, "portrait", p, p.height, p.width})
-		}
-	}
-	return out
-}
-
-func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image, []widget.Drawn, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	res, err := p.Paint(ctx, widget.SampleScene(w, v.size, v.width, v.height, v.panel.colors.Inks(), noData))
-	if err != nil {
-		return nil, nil, err
-	}
-	return res.Image, res.Items, nil
 }
 
 // painter draws a widget of whoever runs this. Next to a server's data it keeps
@@ -177,122 +125,55 @@ func serversFiles(env func(string) string, stat func(string) (os.FileInfo, error
 	return found
 }
 
-// check draws a widget everywhere it can be, with and without its data.
-// loading is what was wrong with its files.
+// check tells what is wrong with a widget. loading is what was wrong with its
+// files.
 func check(w *widget.Widget, loading error) []Problem {
-	problems := []Problem{}
 	if loading != nil {
-		for _, line := range strings.Split(loading.Error(), "\n") {
-			problems = append(problems, Problem{"files", line})
-		}
-		return problems
+		return service.FileProblems(loading)
 	}
 	p := painter()
 	defer p.Close()
-	all := views(w)
-	found := make([][]string, len(all)+1)
-	forEach(len(found), func(i int) {
-		noData := i == len(all)
-		v := all[min(i, len(all)-1)]
-		_, all, err := draw(p, w, v, noData)
-		if err != nil {
-			found[i] = []string{err.Error()}
-			return
-		}
-		add := func(message string) {
-			if !slices.Contains(found[i], message) {
-				found[i] = append(found[i], message)
-			}
-		}
-		for _, drawn := range all {
-			if drawn.Err != nil {
-				add(drawn.Err.Error())
-				continue
-			}
-			for _, problem := range drawn.Problems {
-				add(problem)
-			}
-			if noData {
-				continue // Showing nothing is fine
-			}
-			if drawn.Empty {
-				add("shows nothing with the data in sample.json")
-			}
-			if drawn.Cut {
-				add(fmt.Sprintf("does not fit: %q", drawn.Text))
-			}
-		}
-	})
-	for i, messages := range found {
-		where := "without its data"
-		if i < len(all) {
-			where = all[i].String()
-		}
-		for _, message := range messages {
-			problems = append(problems, Problem{where, message})
-		}
+	problems, err := service.CheckWidget(context.Background(), p, w, atOnce, nil, nil)
+	if err != nil {
+		return []Problem{{Where: "drawing", Message: err.Error()}}
 	}
 	return problems
 }
 
 // preview writes a widget in every view as the panel shows it, in the panel's
 // own colors.
-func preview(w *widget.Widget, to string, out io.Writer) error {
+func preview(w *widget.Widget, to string, out, errOut io.Writer) error {
 	if err := os.MkdirAll(to, 0o755); err != nil {
 		return err
 	}
 	p := painter()
 	defer p.Close()
-	processor := service.NewProcessorService()
-	all := views(w)
-	errs := make([]error, len(all))
-	forEach(len(all), func(i int) {
-		v := all[i]
-		img, all, err := draw(p, w, v, false)
-		for _, drawn := range all {
-			if err == nil {
-				err = drawn.Err
-			}
+	drawn := make([]bool, len(service.WidgetViews(w, service.WidgetPanels)))
+	problems, err := service.CheckWidget(context.Background(), p, w, atOnce,
+		func(service.WidgetView) bool { return true },
+		func(i int, v service.WidgetView, png []byte) error {
+			drawn[i] = true
+			return os.WriteFile(filepath.Join(to, v.FileName()), png, 0o644)
+		})
+	if err != nil {
+		return err
+	}
+	missing := false
+	for i, v := range service.WidgetViews(w, service.WidgetPanels) {
+		if drawn[i] {
+			fmt.Fprintln(out, filepath.Join(to, v.FileName()))
 		}
-		if err != nil {
-			errs[i] = err
-			return
-		}
-		// As a frame is sent it
-		options := processor.MapPageSettings(nil, nil, v.panel.colors)
-		options["dimension"] = fmt.Sprintf("%dx%d", v.width, v.height)
-		options["format"] = "png"
-		options["use-perceived-output"] = ""
-		shown, _, err := processor.ProcessImage(img, options)
-		if err != nil {
-			errs[i] = fmt.Errorf("epaper-image-convert: %w", err)
-			return
-		}
-		errs[i] = os.WriteFile(filepath.Join(to, name(v)), shown, 0o644)
-	})
-	for i, v := range all {
-		if errs[i] != nil {
-			return fmt.Errorf("%s: %w", v, errs[i])
-		}
-		fmt.Fprintln(out, filepath.Join(to, name(v)))
+		missing = missing || !drawn[i]
+	}
+	said := make([]string, len(problems))
+	for i, p := range problems {
+		said[i] = p.Where + ": " + p.Message
+	}
+	if missing {
+		return fmt.Errorf("not all could be drawn\n%s", strings.Join(said, "\n"))
+	}
+	for _, one := range said {
+		fmt.Fprintln(errOut, one)
 	}
 	return nil
-}
-
-func name(v view) string { return fmt.Sprintf("%s_%s_%s.png", v.size, v.panel.name, v.hung) }
-
-// forEach runs do for 0 to n-1, a few at a time.
-func forEach(n int, do func(i int)) {
-	slots := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	for i := range n {
-		wg.Add(1)
-		slots <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-slots }()
-			do(i)
-		}()
-	}
-	wg.Wait()
 }

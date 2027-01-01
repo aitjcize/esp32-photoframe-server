@@ -9,6 +9,10 @@ const ScopePages = "pages"
 // shows, and what of the home is on it.
 const ScopeFrames = "frames"
 
+// ScopeWidgets is the scope of a key to try widgets and to add those called
+// local/, for an AI agent that makes them.
+const ScopeWidgets = "widgets"
+
 type APIKey struct {
 	ID        uint      `gorm:"primarykey" json:"id"`
 	UserID    uint      `gorm:"index:idx_api_keys_user_id;index:idx_api_keys_user_device,priority:1" json:"user_id"`

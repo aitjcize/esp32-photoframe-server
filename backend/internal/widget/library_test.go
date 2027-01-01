@@ -233,3 +233,11 @@ func TestCopyOfAWidget(t *testing.T) {
 	_, err = copied("ann/none", "x")
 	assert.ErrorIs(t, err, ErrNoWidget)
 }
+
+// Only the server's own files are trusted, not a name.
+func TestANameIsNotTrusted(t *testing.T) {
+	assert.True(t, Find(Date).ours())
+	w, err := Load(someFiles(Date, "1.0.0"))
+	require.NoError(t, err)
+	assert.False(t, w.ours())
+}

@@ -169,13 +169,18 @@
           >
         </div>
         <p
-          v-if="newTokenUser === 'pages' || newTokenUser === 'frames'"
+          v-if="typeof newTokenUser === 'string'"
           class="text-body-2 text-medium-emphasis mt-3 mb-0"
         >
           <template v-if="newTokenUser === 'pages'">
             Your agent can add, change and preview pages with it, and nothing
             else. Its previews have examples in place of your photos, calendars
             and Home Assistant, and it can't delete pages.
+          </template>
+          <template v-else-if="newTokenUser === 'widgets'">
+            Your agent can make widgets with it, see them with made-up data, and
+            add them to this server or replace your own. It sees the names of
+            the pages that have your widgets, and nothing else of yours.
           </template>
           <template v-else>
             Your agent can also choose which page a frame shows, and what is on
@@ -324,10 +329,11 @@ const confirmDialog = ref();
 
 const generatedToken = ref('');
 const newTokenName = ref('');
-const newTokenUser = ref<number | 'pages' | 'frames' | null>(null);
+const newTokenUser = ref<number | string | null>(null);
 const agentKeys = [
   { title: 'AI agent, for pages', value: 'pages' },
   { title: 'AI agent, for pages and frames', value: 'frames' },
+  { title: 'AI agent, for widgets', value: 'widgets' },
 ];
 const agentKey = (scope?: string) =>
   agentKeys.find((k) => k.value === scope)?.title;

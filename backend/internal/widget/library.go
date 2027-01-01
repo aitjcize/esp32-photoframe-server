@@ -25,6 +25,7 @@ const (
 	FromGitHub = "github"
 	FromCopy   = "copy"   // of another one here
 	FromFolder = "folder" // Put there by hand
+	FromAgent  = "agent"  // sent by an AI agent
 )
 
 // Local is the author of widgets that exist on one server only.
@@ -289,7 +290,7 @@ func (l *Library) read(id string) (*Installed, error) {
 	if w.ID != id {
 		return nil, fmt.Errorf("widget.yaml: its id is %s, but the folder is %s", w.ID, id)
 	}
-	if w.ours() {
+	if w.reserved() {
 		return nil, ErrReserved
 	}
 	one := &Installed{Widget: w, Origin: Origin{From: FromFolder}}
@@ -341,7 +342,7 @@ func Check(files Files) (*Widget, error) {
 	if err != nil {
 		return w, err
 	}
-	if w.ours() {
+	if w.reserved() {
 		return w, ErrReserved
 	}
 	return w, nil

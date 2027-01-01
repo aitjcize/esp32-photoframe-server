@@ -605,6 +605,8 @@ func TestTextWiderThanItsSpaceIsCut(t *testing.T) {
 	s := scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: custom(`<div style="font-size:40px">Donaudampfschifffahrtsgesellschaft</div>`)})
 	res := paint(t, p, s)
 	assert.True(t, res.Items[0].Cut)
+	assert.Greater(t, res.Items[0].Takes.Width, res.Items[0].Room.Width)
+	assert.Equal(t, res.Items[0].Room.Height, res.Items[0].Takes.Height, "the height is no problem")
 	assert.True(t, isBlue(res.Image, 5, 240), "and the photo is not covered")
 }
 
@@ -615,7 +617,7 @@ func TestPaintManyAtOnce(t *testing.T) {
 	items := make([]Item, MaxItems)
 	for i := range items {
 		w := custom(fmt.Sprintf("w%d", i))
-		w.ID = "core/test" // Ours have time on a busy machine
+		w.shipped = true // Ours have time on a busy machine
 		items[i] = Item{Zone: ZoneStart, Widget: w}
 	}
 	texts := make(chan string, 5)
@@ -645,7 +647,7 @@ func TestDashboard(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	fills := custom(`<style>#all { height: 100%; background: #00f; color: #fff }</style><div id="all">A</div>`)
-	fills.ID = "core/test" // With the time for ours, on a busy machine
+	fills.shipped = true // With the time for ours, on a busy machine
 	card := func(size string) Item { return Item{Zone: ZoneCards, Widget: fills, Card: size} }
 	for _, size := range [][2]int{{800, 480}, {480, 800}, {400, 300}, {1600, 1200}} {
 		w, h := size[0], size[1]

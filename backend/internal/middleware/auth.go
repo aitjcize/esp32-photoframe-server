@@ -31,6 +31,12 @@ func FramesMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
 	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == model.ScopeFrames })
 }
 
+// WidgetsMiddleware admits a key to make widgets with, or a login session. Such
+// a key gets made-up data only.
+func WidgetsMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
+	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == model.ScopeWidgets })
+}
+
 // DeviceMiddleware admits a frame's device token, or a login session, on the
 // few routes a frame needs: fetching its image and syncing its config.
 func DeviceMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
@@ -71,6 +77,8 @@ func authMiddleware(authService *service.AuthService, admits func(*service.JWTCl
 					why = "this token is only for building pages"
 				case model.ScopeFrames:
 					why = "this token is only for building pages and putting them on frames"
+				case model.ScopeWidgets:
+					why = "this token is only for making widgets"
 				}
 				return c.JSON(http.StatusForbidden, map[string]string{"error": why})
 			}

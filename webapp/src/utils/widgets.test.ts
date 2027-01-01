@@ -31,6 +31,7 @@ describe('widgets people add', () => {
   it('says that nobody looked at those of others', () => {
     for (const from of ['github', 'zip', 'folder'] as const)
       expect(originOf({ from })).toContain('not reviewed');
+    expect(originOf({ from: 'agent' })).toContain('your AI agent');
     expect(originOf({ from: 'copy' })).toBe('Yours');
   });
 
