@@ -198,6 +198,7 @@ func TestBackfillDeviceTokensMatchesByUniqueName(t *testing.T) {
 		{Name: "Kitchen", UserID: 1},
 		{Name: "Twin", UserID: 1},
 		{Name: "Nobody", UserID: 1},
+		{Name: "Kitchen", UserID: 1, Scope: model.ScopePages},
 	}
 	for i := range keys {
 		require.NoError(t, database.Create(&keys[i]).Error)
@@ -212,6 +213,7 @@ func TestBackfillDeviceTokensMatchesByUniqueName(t *testing.T) {
 	assert.Equal(t, kitchen.ID, *got[0].DeviceID)
 	assert.Nil(t, got[1].DeviceID, "ambiguous names are skipped")
 	assert.Nil(t, got[2].DeviceID, "no matching device")
+	assert.Nil(t, got[3].DeviceID, "not a frame's")
 }
 
 func TestNewAppRegistersEveryImageSource(t *testing.T) {

@@ -93,13 +93,16 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	protectedApi.PUT("/devices/:id/schedules/:sid/albums", r.Devices.UpdateScheduleAlbums)
 
 	// Pages of widgets
-	protectedApi.GET("/widgets", r.Pages.ListWidgets)
 	protectedApi.GET("/home-assistant/entities", r.Pages.ListEntities)
-	protectedApi.GET("/pages", r.Pages.List)
-	protectedApi.POST("/pages", r.Pages.Save)
-	protectedApi.POST("/pages/html", r.Pages.Markup)
-	protectedApi.PUT("/pages/:id", r.Pages.Save)
 	protectedApi.DELETE("/pages/:id", r.Pages.Delete)
+	// What a key to build pages with can do, and all it can do
+	pagesMiddleware := middleware.PagesMiddleware(auth)
+	e.GET("/api/widgets", r.Pages.ListWidgets, pagesMiddleware)
+	e.GET("/api/pages", r.Pages.List, pagesMiddleware)
+	e.POST("/api/pages", r.Pages.Save, pagesMiddleware)
+	e.POST("/api/pages/html", r.Pages.Markup, pagesMiddleware)
+	e.PUT("/api/pages/:id", r.Pages.Save, pagesMiddleware)
+	e.POST("/api/layout-preview", r.Images.LayoutPreview, pagesMiddleware)
 
 	// Source albums (persisted), shared by device picker + gallery
 	protectedApi.GET("/albums", r.Devices.ListAlbums)
@@ -117,7 +120,6 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 
 	protectedApi.POST("/ai/generate", r.AI.Generate)
 	protectedApi.GET("/weather/places", r.Images.Places)
-	protectedApi.POST("/layout-preview", r.Images.LayoutPreview)
 	protectedApi.POST("/crop-position", r.Images.CropPosition)
 
 	// Gallery (Protected) - Unified

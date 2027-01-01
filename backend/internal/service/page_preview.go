@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -44,7 +46,7 @@ func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	for _, one := range page.Items {
 		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Widget.ID, one.Settings})
 	}
-	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors})
+	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples})
 	return sha256.Sum256(asked), err
 }
 
@@ -80,7 +82,7 @@ func (c *pagePreviews) add(key [sha256.Size]byte, one PagePreview) {
 }
 
 // PreviewPage is a page with the data there is now, and made-up data for
-// widgets that still need a setting. Without fresh it may be one drawn before.
+// widgets that still need a setting, or for all with pic.Examples. Without fresh it may be one drawn before.
 func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic PagePicture, fresh bool) (PagePreview, error) {
 	page = page.Turned(pic.Width, pic.Height)
 	key, err := previewKey(page, pic)
@@ -90,6 +92,15 @@ func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic Pag
 	if !fresh {
 		if one, ok := p.drawn.find(key); ok {
 			return one, nil
+		}
+	}
+	if pic.Examples {
+		page.Items = slices.Clone(page.Items)
+		for i := range page.Items {
+			item := &page.Items[i]
+			item.Sample = true
+			item.Settings = maps.Clone(item.Settings)
+			delete(item.Settings, "photos") // Without any, it has an example
 		}
 	}
 	photos := p.previewPhotosOf(ctx, &page, &pic)

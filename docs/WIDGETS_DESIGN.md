@@ -15,23 +15,23 @@ and widgets on a frame that has no server.
 
 ## Decisions
 
-| # | Question | Decision |
-|---|---|---|
-| 1 | Where do shared widgets live? | Each in its author's repo. A registry repo of ours lists exact, reviewed versions ([Registry](#registry)). Agreed 2026-12-31, how we review is still a proposal |
-| 2 | How are widgets placed? | In the fixed zones of a page layout ([Pages](#pages)). Pages are shared, and each frame chooses what its widgets show. Agreed 2026-12-31 |
-| 3 | May a widget load data from the web? | Yes, only through the server and only from hosts its manifest names, from step 4 ([Data](#data)). Agreed 2026-12-31 |
-| 4 | What happens to existing frames? | Those with something on their photos get a page that looks the same ([Existing frames](#existing-frames)). Agreed 2026-12-31 |
-| 5 | What may an agent do on the user's server? | Proposed: preview and install, with a token that allows nothing else ([Agents](#agents)) |
+| #   | Question                                   | Decision                                                                                                                                                        |
+| --- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Where do shared widgets live?              | Each in its author's repo. A registry repo of ours lists exact, reviewed versions ([Registry](#registry)). Agreed 2026-12-31, how we review is still a proposal |
+| 2   | How are widgets placed?                    | In the fixed zones of a page layout ([Pages](#pages)). Pages are shared, and each frame chooses what its widgets show. Agreed 2026-12-31                        |
+| 3   | May a widget load data from the web?       | Yes, only through the server and only from hosts its manifest names, from step 4 ([Data](#data)). Agreed 2026-12-31                                             |
+| 4   | What happens to existing frames?           | Those with something on their photos get a page that looks the same ([Existing frames](#existing-frames)). Agreed 2026-12-31                                    |
+| 5   | What may an agent do on the user's server? | Proposed: preview and install, with a token that allows nothing else ([Agents](#agents))                                                                        |
 
 ## What changes where
 
-| Part | Change |
-|---|---|
-| Server and its web page | Almost everything below |
-| Registry | A new repo |
-| Firmware, Home Assistant integration | None |
-| Image converter | None planned. See the second item in [Risks](#risks) |
-| App | Later, in step 5 |
+| Part                                 | Change                                               |
+| ------------------------------------ | ---------------------------------------------------- |
+| Server and its web page              | Almost everything below                              |
+| Registry                             | A new repo                                           |
+| Firmware, Home Assistant integration | None                                                 |
+| Image converter                      | None planned. See the second item in [Risks](#risks) |
+| App                                  | Later, in step 5                                     |
 
 ## Pages
 
@@ -62,12 +62,12 @@ panel**.
 
 Layouts:
 
-| Layout | Zones |
-|---|---|
-| Full photo | The photo, and a corner at the bottom left and right |
-| Photo with info panel | The photo, the heading of the panel, and what is below that |
-| Cards | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them |
-| Your own HTML | Whatever it says |
+| Layout                | Zones                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Full photo            | The photo, and a corner at the bottom left and right                                                            |
+| Photo with info panel | The photo, the heading of the panel, and what is below that                                                     |
+| Cards                 | A heading with a left and a right end, and cards in two columns. A card takes one space, or two or four of them |
+| Your own HTML         | Whatever it says                                                                                                |
 
 Zones rather than free placement, because positions chosen on an 800×480
 landscape panel don't carry over to a 1200×1600 portrait one. A layout with more
@@ -137,12 +137,12 @@ id: aitjcize/room-climate
 name: Room climate
 description: Temperature now and over the last day
 version: 1.0.0
-sizes: [strip, overlay, panel, card]   # the kinds of space it is made for
+sizes: [strip, overlay, panel, card] # the kinds of space it is made for
 settings:
   sensor: { type: ha_entity, domain: sensor, label: Sensor, required: true }
-  title:  { type: text, label: Title }
+  title: { type: text, label: Title }
 data:
-  now:     { from: home_assistant.state,   entity: $sensor }
+  now: { from: home_assistant.state, entity: $sensor }
   history: { from: home_assistant.history, entity: $sensor, hours: 24 }
 ```
 
@@ -152,22 +152,23 @@ data:
 <div id="value"></div>
 <script>
   const { settings, data } = widget;
-  document.getElementById('title').textContent = settings.title || data.now.name;
-  document.getElementById('value').textContent = data.now.error
-    ? '–'
-    : data.now.state + ' ' + data.now.unit;
+  document.getElementById("title").textContent =
+    settings.title || data.now.name;
+  document.getElementById("value").textContent = data.now.error
+    ? "–"
+    : data.now.state + " " + data.now.unit;
 </script>
 ```
 
 There is no template language to learn. The server puts one object, `widget`, in
 the page before the widget's own code runs:
 
-| Field | Content |
-|---|---|
-| `settings` | What the user entered, without secrets |
-| `data` | One entry for each item under `data`, with the time it was fetched, or `error` |
-| `size` | The kind of space (`strip`, `overlay`, `panel`, `card`), whether the frame is small and hangs upright, and its width and height |
-| `time` | The time and time zone to show. Widgets use this instead of the clock, so previews and tests can be repeated exactly |
+| Field      | Content                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `settings` | What the user entered, without secrets                                                                                          |
+| `data`     | One entry for each item under `data`, with the time it was fetched, or `error`                                                  |
+| `size`     | The kind of space (`strip`, `overlay`, `panel`, `card`), whether the frame is small and hangs upright, and its width and height |
+| `time`     | The time and time zone to show. Widgets use this instead of the clock, so previews and tests can be repeated exactly            |
 
 It can use:
 
@@ -199,13 +200,13 @@ and `author/name` comes from the registry.
 
 The server fetches the data and the widget only receives the result.
 
-| Source | Gives | Step |
-|---|---|---|
-| `time`, `photo` | Today's date, and when the photo was taken | 1 |
-| `weather`, `calendar` | What the overlay uses today | 1 |
-| `home_assistant.state`, `.states`, `.history` | An entity's value, unit, name and icon, those of several, or its past values | 2 |
-| `home_assistant.calendar`, `.todo`, `.camera` | Events, list items, a still picture | 2 |
-| `web` | JSON from a web address | 4 |
+| Source                                        | Gives                                                                        | Step |
+| --------------------------------------------- | ---------------------------------------------------------------------------- | ---- |
+| `time`, `photo`                               | Today's date, and when the photo was taken                                   | 1    |
+| `weather`, `calendar`                         | What the overlay uses today                                                  | 1    |
+| `home_assistant.state`, `.states`, `.history` | An entity's value, unit, name and icon, those of several, or its past values | 2    |
+| `home_assistant.calendar`, `.todo`, `.camera` | Events, list items, a still picture                                          | 2    |
+| `web`                                         | JSON from a web address                                                      | 4    |
 
 **Home Assistant.** The server already has what it needs. As an add-on it is
 allowed to use the Home Assistant API; elsewhere it uses the address and token
@@ -240,11 +241,11 @@ Dart for its preview.
 
 **Why a browser page for each widget:** I tried both ways with a local Chrome.
 
-| Test | Result |
-|---|---|
-| All widgets as iframes in one page, one of them in an endless loop | The whole page hangs and no picture can be taken |
-| 8 widgets on separate pages, one in an endless loop | It is stopped at its 3 s limit. The other 7 are fine, at about 0.2 s each |
-| 8 widgets on separate pages, all fine | 0.15 s together, and 0.06 s to combine them |
+| Test                                                               | Result                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| All widgets as iframes in one page, one of them in an endless loop | The whole page hangs and no picture can be taken                          |
+| 8 widgets on separate pages, one in an endless loop                | It is stopped at its 3 s limit. The other 7 are fine, at about 0.2 s each |
+| 8 widgets on separate pages, all fine                              | 0.15 s together, and 0.06 s to combine them                               |
 
 That was on a Mac with tiny widgets, so the times on a Raspberry Pi will be
 longer.
@@ -266,14 +267,14 @@ The new one waits for the photo itself.
 Every widget that isn't `core/` is treated as hostile, whether it came from the
 registry, a zip or an agent.
 
-| Threat | Protection |
-|---|---|
-| Sends data out | No network, blocked twice: by the page's own rules (CSP) and by giving the browser a proxy that doesn't exist. Names aren't looked up, and WebRTC, which ignores both, may only use the proxy |
-| Reads the photo or another widget | Each is on its own page, and the photo isn't on any of them |
-| Never finishes, or uses too much memory | Time limit, a limit on open pages, and the page is closed |
-| Breaks out of the browser | The browser runs as a separate user that can't read `/data`, and without the server's environment variables |
-| Runs code in the user's browser | Previews are pictures made by the server. Widget code never runs in the dashboard |
-| Asks for more in an update | The update waits until the user has accepted the new data access |
+| Threat                                  | Protection                                                                                                                                                                                    |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sends data out                          | No network, blocked twice: by the page's own rules (CSP) and by giving the browser a proxy that doesn't exist. Names aren't looked up, and WebRTC, which ignores both, may only use the proxy |
+| Reads the photo or another widget       | Each is on its own page, and the photo isn't on any of them                                                                                                                                   |
+| Never finishes, or uses too much memory | Time limit, a limit on open pages, and the page is closed                                                                                                                                     |
+| Breaks out of the browser               | The browser runs as a separate user that can't read `/data`, and without the server's environment variables                                                                                   |
+| Runs code in the user's browser         | Previews are pictures made by the server. Widget code never runs in the dashboard                                                                                                             |
+| Asks for more in an update              | The update waits until the user has accepted the new data access                                                                                                                              |
 
 An iframe sandbox isn't enough by itself. In my test, a widget in one still
 reached the network in six ways: fetch, image, CSS, prefetch, WebSocket and
@@ -312,12 +313,12 @@ Tables: `pages` (name, layout, and its items in order as JSON) and `page_setups`
 
 ## Registry
 
-| | A: in the server repo | B: all in one widgets repo | C: own repos, listed by us |
-|---|---|---|---|
-| New version for users | With the next server release | When merged | When merged |
-| Author owns their code, issues and stars | No | No | Yes |
-| Work for us per version | Review the code | Review the code | Review the change since the last version |
-| Risk | Slow, and the server repo grows | We become maintainer of everything | The code can change or disappear |
+|                                          | A: in the server repo           | B: all in one widgets repo         | C: own repos, listed by us               |
+| ---------------------------------------- | ------------------------------- | ---------------------------------- | ---------------------------------------- |
+| New version for users                    | With the next server release    | When merged                        | When merged                              |
+| Author owns their code, issues and stars | No                              | No                                 | Yes                                      |
+| Work for us per version                  | Review the code                 | Review the code                    | Review the change since the last version |
+| Risk                                     | Slow, and the server repo grows | We become maintainer of everything | The code can change or disappear         |
 
 **We use C**, with exact versions and our own copy of each package,
 which removes its risk. An author who doesn't want a repo can put the folder in
@@ -331,7 +332,7 @@ small file per widget:
 # widgets/aitjcize/room-climate.yaml
 repo: https://github.com/aitjcize/photoframe-room-climate
 path: .
-commit: 3f1c…            # the exact version we reviewed, never a branch or tag
+commit: 3f1c… # the exact version we reviewed, never a branch or tag
 ```
 
 **Submitting or updating:**
@@ -424,20 +425,21 @@ server version, and has "Copy instructions" for assistants that can't use skills
 **On the user's own server,** an agent can use a widget token. It can preview and
 install `local/` widgets and nothing else. Previews use sample data. Real entity
 names and values are sent only if the user turned that on for the token, because
-they may end up with an AI company. Today's login check refuses only frame
-tokens, so this needs a proper list of what each kind of token may do.
+they may end up with an AI company. There is such a token for pages
+(`api_keys.scope`, see [PAGE_HTML.md](PAGE_HTML.md#over-the-api)): it reaches a
+fixed list of routes, and its previews always use sample data.
 
 ## Order of work
 
 Each step can be released by itself.
 
-| Step | Content | Done when |
-|---|---|---|
-| 1 | One drawing function, the four `core/` widgets, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation |
-| 2 | Pages and their editor, a setup for each frame and schedule, cards, Home Assistant widgets | An E1002 shows a dashboard in the morning and photos later |
-| 3 | Separate browser user, local widgets, zip, the skill and its guide, widget token | Fresh agents, in Claude Code and in Codex, are set up with the guide and build three different widgets from the skill alone |
-| 4 | Registry repo, its CI, the list in the dashboard, `web` data | A widget goes from pull request to a frame |
-| 5 | App: choose pages and set them up, previews from the server | The Dart copy of the layouts is gone |
+| Step | Content                                                                                             | Done when                                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1    | One drawing function, the four `core/` widgets, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation                                                         |
+| 2    | Pages and their editor, a setup for each frame and schedule, cards, Home Assistant widgets          | An E1002 shows a dashboard in the morning and photos later                                                                  |
+| 3    | Separate browser user, local widgets, zip, the skill and its guide, widget token                    | Fresh agents, in Claude Code and in Codex, are set up with the guide and build three different widgets from the skill alone |
+| 4    | Registry repo, its CI, the list in the dashboard, `web` data                                        | A widget goes from pull request to a frame                                                                                  |
+| 5    | App: choose pages and set them up, previews from the server                                         | The Dart copy of the layouts is gone                                                                                        |
 
 The widget format stays private until step 3. Our own Home Assistant widgets in
 step 2 will show what it lacks while it is still easy to change. After that,

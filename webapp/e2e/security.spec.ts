@@ -44,7 +44,7 @@ test('device tokens are generated once, bound to a frame and revoked', async ({
   await expect(snackbar(app)).toHaveText('Please enter a name for the token.');
 
   await app.getByLabel('Token name (e.g. Living Room Frame)').fill('Hallway');
-  await choose(app, app.getByLabel('Bind to frame'), 'Token Frame');
+  await choose(app, app.getByLabel('Used by'), 'Token Frame');
   await app.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(
     app.locator('.v-alert').filter({ hasText: 'Token generated!' })
@@ -82,6 +82,42 @@ test('device tokens are generated once, bound to a frame and revoked', async ({
     body: '{}',
   });
   expect(after.status).toBe(401);
+});
+
+test('a token for an agent builds pages and nothing else', async ({
+  app,
+  server,
+}, testInfo) => {
+  await openSecurity(app);
+  await app.getByLabel('Token name (e.g. Living Room Frame)').fill('Agent');
+  await choose(app, app.getByLabel('Used by'), 'AI agent, for pages');
+  await expect(app.getByText("can't delete pages")).toBeVisible();
+  await app.getByRole('button', { name: 'Generate', exact: true }).click();
+  const token = await app.locator('.v-alert input[readonly]').inputValue();
+  await expect(
+    app.locator('tbody tr').filter({ hasText: 'Agent' })
+  ).toContainText('AI agent, for pages');
+  await testInfo.attach('token-for-pages', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
+  const ask = async (method: string, path: string, body?: object) =>
+    (
+      await fetch(`${server.url}/api/${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: body && JSON.stringify(body),
+      })
+    ).status;
+  const page = { name: 'By an agent', layout: 'html', html: '<h1>Hi</h1>' };
+  expect(await ask('POST', 'pages', page)).toBe(200);
+  expect(await ask('GET', 'settings')).toBe(403);
+  expect(await ask('DELETE', 'pages/3')).toBe(403);
+  await app.getByRole('tab', { name: 'Pages' }).click();
+  await expect(app.getByText('By an agent')).toBeVisible();
 });
 
 test('the account password changes only with the current one', async ({
@@ -138,7 +174,7 @@ test('regenerating the JWT secret signs everyone out', async ({
 }) => {
   await openSecurity(app);
   await app.getByRole('button', { name: 'Regenerate' }).click();
-  await expect(dialog(app)).toContainText('invalidates ALL frame tokens');
+  await expect(dialog(app)).toContainText('invalidates ALL access tokens');
   await confirm(app, 'Cancel');
   expect((await server.api('GET', 'settings')) !== undefined).toBe(true);
 

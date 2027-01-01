@@ -1,8 +1,12 @@
 package handler
 
 import (
+	"bytes"
 	"fmt"
+	"image/color"
+	"image/jpeg"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -422,4 +426,105 @@ func TestServePageWithPhotos(t *testing.T) {
 	panel := a.page(map[string]any{"name": "Panel", "layout": "side_panel", "items": []any{photo("a", "photo")}})
 	show(panel, map[string]any{"a": from("immich")})
 	assert.Equal(t, http.StatusNotFound, a.request(http.MethodGet, "/image", nil, token).Code)
+}
+
+// A key to build pages with reaches that and nothing else.
+func TestKeyForPages(t *testing.T) {
+	a := newTestApp(t)
+	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	key := decodeJSON[map[string]string](t, rec)["token"]
+	for _, bad := range []map[string]any{{"scope": "all"}, {"scope": "pages", "device_id": 1}} {
+		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/auth/tokens", bad).Code, bad)
+	}
+
+	// Of all there is: a new route is not for it unless it is added here
+	reached := []string{}
+	for _, route := range a.e.Routes() {
+		path := strings.NewReplacer(":id", "999", ":sid", "aaaaaaaa", ":source", "gallery", ":session", "x", "*", "x").Replace(route.Path)
+		if strings.HasPrefix(route.Method, "echo") {
+			continue // What answers where there is no route
+		}
+		if !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/image") && !strings.HasPrefix(path, "/served") {
+			continue
+		}
+		if a.request(route.Method, path, nil, "").Code != http.StatusUnauthorized {
+			continue // Open to all
+		}
+		if path == "/api/auth/login" {
+			continue // Open, and refuses nobody's password
+		}
+		if code := a.request(route.Method, path, nil, key).Code; code != http.StatusForbidden {
+			reached = append(reached, route.Method+" "+route.Path)
+		}
+	}
+	assert.ElementsMatch(t, []string{
+		"GET /api/widgets", "GET /api/pages", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
+		"POST /api/layout-preview",
+	}, reached)
+
+	rec = a.request(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html", "html": "<p>Hi</p>"}, key)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, a.request(http.MethodGet, pagesPath, nil, key).Body.String(), `"Mine"`)
+	_, frame := a.device(model.Device{Name: "Hall"})
+	assert.Equal(t, http.StatusForbidden, a.request(http.MethodGet, pagesPath, nil, frame).Code, "a frame's key")
+}
+
+// Nor do its previews show what there is at home, also if one was just drawn.
+func TestPreviewForAKeyForPages(t *testing.T) {
+	needsChrome(t)
+	a := newTestApp(t)
+	a.home(map[string]string{
+		"/api/config":          `{"time_zone":"Asia/Taipei"}`,
+		"/api/states/sensor.a": `{"entity_id":"sensor.a","state":"17.3","attributes":{"friendly_name":"Attic","unit_of_measurement":"°C"}}`,
+	})
+	a.uploadPhoto(80, 48)
+	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
+	key := decodeJSON[map[string]string](t, rec)["token"]
+	look := func(token string) (said string, picture []byte) {
+		rec := a.request(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480, "page": dashboard(
+			map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}},
+			map[string]any{"id": "b", "zone": "cards", "widget": "core/photo", "settings": map[string]any{"photos": map[string]any{"source": "gallery"}}},
+		)}, token)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		got := decodeJSON[struct {
+			Image []byte
+			Boxes []struct{ Text string }
+		}](t, rec)
+		require.Len(t, got.Boxes, 2)
+		return got.Boxes[0].Text, got.Image
+	}
+	mine, photo := look(a.token)
+	assert.Contains(t, mine, "17.3")
+	said, example := look(key)
+	assert.NotContains(t, said, "17.3")
+	assert.NotContains(t, said, "Attic")
+	assert.Contains(t, said, "°C", "an example")
+	// Where the photo is, in the middle of the second card
+	at := func(raw []byte) color.Color {
+		img, err := jpeg.Decode(bytes.NewReader(raw))
+		require.NoError(t, err)
+		return img.At(600, 100)
+	}
+	assert.NotEqual(t, at(photo), at(example))
+	mine, _ = look(a.token)
+	assert.Contains(t, mine, "17.3")
+
+	// An album that isn't there is an error to the owner only
+	card := map[string]any{"id": "b", "zone": "cards", "widget": "core/photo",
+		"settings": map[string]any{"photos": map[string]any{"source": "gallery", "album_ids": []int{77}}}}
+	page := map[string]any{"layout": "html", "html": `<widget id="b" type="core/photo"></widget>`, "items": []any{card}}
+	ask := func(token, path string, body any) *httptest.ResponseRecorder {
+		return a.request(http.MethodPost, path, body, token)
+	}
+	preview := map[string]any{"width": 800, "height": 480, "page": page}
+	assert.Equal(t, http.StatusBadRequest, ask(a.token, "/api/layout-preview", preview).Code)
+	for path, body := range map[string]any{"/api/layout-preview": preview, pagesPath + "/html": dashboard(card), pagesPath: dashboard(card)} {
+		rec := ask(key, path, body)
+		assert.Equal(t, http.StatusOK, rec.Code, path)
+		assert.NotContains(t, rec.Body.String(), "album_ids", path)
+	}
+	// Nor can one be written into a page for all to read
+	rec = ask(a.token, pagesPath, map[string]any{"name": "x", "layout": "html", "html": `<widget type="core/ha-value" entity="sensor.a"></widget>`})
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }

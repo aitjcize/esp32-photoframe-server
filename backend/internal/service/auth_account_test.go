@@ -119,3 +119,33 @@ func TestAPasswordCheckedBeforeItChangedIsRefused(t *testing.T) {
 	_, err = svc.Login("admin", "new-pw", "ua", "10.0.0.1")
 	assert.NoError(t, err)
 }
+
+// A key to build pages with is never taken for a frame's, nor made one.
+func TestPagesToken(t *testing.T) {
+	svc := NewAuthService(setupAuthDB(t), "s")
+	u := adminUser(t, svc)
+	token, err := svc.GeneratePagesToken(u.ID, u.Username, "Hall")
+	require.NoError(t, err)
+	claims, err := svc.ValidateToken(token)
+	require.NoError(t, err)
+	assert.Equal(t, model.ScopePages, claims.Scope)
+	// To a server from before scopes it is a key of no frame. As a login it
+	// would stand for the session with its number.
+	assert.True(t, claims.IsDevice())
+	assert.Zero(t, claims.DeviceID)
+
+	frame, err := svc.GetOrGenerateDeviceToken(u.ID, u.Username, "Hall", nil)
+	require.NoError(t, err)
+	other, err := svc.ValidateToken(frame)
+	require.NoError(t, err)
+	assert.NotEqual(t, claims.KeyID, other.KeyID)
+	assert.Empty(t, other.Scope)
+
+	hall := uint(1)
+	assert.ErrorIs(t, svc.UpdateTokenDevice(u.ID, claims.KeyID, &hall), ErrTokenNotFound)
+	_, err = svc.RefreshSession(token)
+	assert.ErrorIs(t, err, ErrSessionRevoked)
+	require.NoError(t, svc.RevokeToken(u.ID, claims.KeyID))
+	_, err = svc.ValidateToken(token)
+	assert.Error(t, err)
+}

@@ -145,6 +145,32 @@ describe('SecurityTab device tokens', () => {
     expect(inputByLabel('Token name (e.g. Living Room Frame)').value).toBe('');
   });
 
+  it('makes one for an agent that only builds pages', async () => {
+    const agent = { id: 9, name: 'Agent', device_id: null, scope: 'pages' };
+    await mountTab({
+      'GET auth/tokens': { data: [agent] },
+      'POST auth/tokens': { data: { token: 'for-pages' } },
+    });
+    await typeInto(inputByLabel('Token name (e.g. Living Room Frame)'), 'A');
+    expect(bodyText()).not.toContain("can't delete pages");
+    const user = wrapper
+      .findAllComponents({ name: 'VSelect' })
+      .find((s) => s.props('label') === 'Used by')!;
+    user.vm.$emit('update:modelValue', 'pages');
+    await flushPromises();
+    expect(bodyText()).toContain("can't delete pages");
+    await click(findButton('Generate'));
+    expect(backend.calls('POST auth/tokens')[0].body).toEqual({
+      name: 'A',
+      scope: 'pages',
+    });
+    // It can't be given to a frame
+    expect(document.querySelector('tbody .v-select')).toBeNull();
+    expect(document.querySelector('tbody')!.textContent).toContain('AI agent');
+    await click(findButton('Revoke'));
+    expect(bodyText()).toContain('The agent will lose access.');
+  });
+
   it('reports a failed generation', async () => {
     await mountTab({
       'POST auth/tokens': { status: 500, data: { error: 'db locked' } },

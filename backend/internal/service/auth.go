@@ -23,6 +23,9 @@ const legacyDefaultSecret = "default-insecure-secret-change-me"
 // ErrSessionRevoked: the token's login session is no longer on record.
 var ErrSessionRevoked = errors.New("session revoked or expired")
 
+// ErrTokenNotFound: there is no such key, or it isn't one for a frame.
+var ErrTokenNotFound = errors.New("there is no frame token with this number")
+
 type AuthService struct {
 	db *gorm.DB
 	// mu guards jwtSecret, which RotateSecret can swap at runtime while
@@ -63,11 +66,14 @@ type JWTClaims struct {
 	Username string `json:"username"`
 	KeyID    uint   `json:"key_id,omitempty"`
 	DeviceID uint   `json:"device_id,omitempty"`
+	// That of the key on record. Not in the token: a server too old to know it
+	// takes the token for one of no frame, never for a login.
+	Scope string `json:"-"`
 	jwt.RegisteredClaims
 }
 
-// IsDevice reports whether these are a frame's token claims rather than a
-// login session's.
+// IsDevice reports whether these are the claims of a key, of a frame unless
+// it has a scope, rather than a login session's.
 func (c *JWTClaims) IsDevice() bool {
 	return c.Subject == "device"
 }
@@ -228,13 +234,25 @@ func (s *AuthService) GenerateDeviceToken(userID uint, username string, name str
 		return "", err
 	}
 
-	var devID uint
-	if deviceID != nil {
-		devID = *deviceID
-	}
+	return s.tokenOf(apiKey, username)
+}
 
+// GeneratePagesToken makes a key that can build pages, and do nothing else.
+func (s *AuthService) GeneratePagesToken(userID uint, username, name string) (string, error) {
+	apiKey := model.APIKey{UserID: userID, Name: name, Scope: model.ScopePages}
+	if err := s.db.Create(&apiKey).Error; err != nil {
+		return "", err
+	}
+	return s.tokenOf(apiKey, username)
+}
+
+func (s *AuthService) tokenOf(apiKey model.APIKey, username string) (string, error) {
+	var devID uint
+	if apiKey.DeviceID != nil {
+		devID = *apiKey.DeviceID
+	}
 	claims := JWTClaims{
-		UserID:   userID,
+		UserID:   apiKey.UserID,
 		Username: username,
 		KeyID:    apiKey.ID,
 		DeviceID: devID,
@@ -244,15 +262,13 @@ func (s *AuthService) GenerateDeviceToken(userID uint, username string, name str
 			Subject:   "device",
 		},
 	}
-
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(s.secret())
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret())
 }
 
 func (s *AuthService) GetOrGenerateDeviceToken(userID uint, username string, name string, deviceID *uint) (string, error) {
 	// Look for existing key for this device
 	var apiKey model.APIKey
-	query := s.db.Where("user_id = ?", userID)
+	query := s.db.Where("user_id = ? AND scope = ''", userID)
 	if deviceID != nil {
 		query = query.Where("device_id = ?", *deviceID)
 	} else {
@@ -260,23 +276,7 @@ func (s *AuthService) GetOrGenerateDeviceToken(userID uint, username string, nam
 	}
 	if err := query.First(&apiKey).Error; err == nil {
 		// Reuse existing key — regenerate JWT from it
-		var devID uint
-		if apiKey.DeviceID != nil {
-			devID = *apiKey.DeviceID
-		}
-		claims := JWTClaims{
-			UserID:   userID,
-			Username: username,
-			KeyID:    apiKey.ID,
-			DeviceID: devID,
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(87600 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-				Subject:   "device",
-			},
-		}
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-		return token.SignedString(s.secret())
+		return s.tokenOf(apiKey, username)
 	}
 	// No existing key — create a new one
 	return s.GenerateDeviceToken(userID, username, name, deviceID)
@@ -351,6 +351,7 @@ func (s *AuthService) ValidateToken(tokenString string) (*JWTClaims, error) {
 		// which frame its token acts for. Also covers tokens issued before
 		// keys named their device.
 		claims.DeviceID = 0
+		claims.Scope = apiKey.Scope
 		if apiKey.DeviceID != nil {
 			claims.DeviceID = *apiKey.DeviceID
 		}
@@ -372,7 +373,12 @@ func (s *AuthService) ListTokens(userID uint) ([]model.APIKey, error) {
 }
 
 func (s *AuthService) UpdateTokenDevice(userID uint, tokenID uint, deviceID *uint) error {
-	return s.db.Model(&model.APIKey{}).Where("user_id = ? AND id = ?", userID, tokenID).Update("device_id", deviceID).Error
+	// One with a scope must not become a frame's
+	res := s.db.Model(&model.APIKey{}).Where("user_id = ? AND id = ? AND scope = ''", userID, tokenID).Update("device_id", deviceID)
+	if res.Error == nil && res.RowsAffected == 0 {
+		return ErrTokenNotFound
+	}
+	return res.Error
 }
 
 func (s *AuthService) RevokeToken(userID uint, tokenID uint) error {

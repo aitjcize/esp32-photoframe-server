@@ -73,12 +73,19 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	}
 	colors := service.ColorModelFor(&model.Device{DisplayType: req.DisplayType})
 	if req.Page != nil {
+		// A key to build pages with doesn't show what there is at home, nor
+		// tell which accounts and albums there are
+		examples := c.Get("scope") == model.ScopePages
+		if examples {
+			req.Page.Items = service.WithoutFrame(req.Page.Items)
+		}
 		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.HTML, req.Page.Items)
 		if err != nil {
 			return respondPageError(c, err)
 		}
 		drawn, err := h.pages.PreviewPage(c.Request().Context(), service.WidgetPage(checked), service.PagePicture{
 			DisplayMode: req.DisplayMode, Width: w, Height: hgt, Colors: colors,
+			Examples: examples,
 		}, req.Fresh)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())

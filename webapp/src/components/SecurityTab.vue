@@ -70,8 +70,8 @@
         <div class="text-body-2 font-weight-medium">JWT signing secret</div>
         <div class="text-caption text-grey">
           Regenerate to fully rotate the secret. This signs you out and
-          invalidates every frame token — each frame will need a new token
-          generated and applied.
+          invalidates every access token — each frame and agent will need a new
+          one.
         </div>
       </div>
       <v-btn
@@ -115,7 +115,7 @@
 
     <v-divider class="mb-6"></v-divider>
 
-    <h3 class="text-h6 mb-4">Frame access tokens</h3>
+    <h3 class="text-h6 mb-4">Access tokens</h3>
 
     <v-alert
       v-if="generatedToken"
@@ -156,12 +156,12 @@
             class="flex-grow-1"
           ></v-text-field>
           <v-select
-            v-model="newTokenDeviceId"
+            v-model="newTokenUser"
             :items="[
-              { title: 'None', value: null },
-              ...devices.map((d: any) => ({ title: d.name, value: d.id })),
+              ...frames,
+              { title: 'AI agent, for pages', value: 'pages' },
             ]"
-            label="Bind to frame"
+            label="Used by"
             variant="outlined"
             density="compact"
             hide-details
@@ -171,6 +171,14 @@
             >Generate</v-btn
           >
         </div>
+        <p
+          v-if="newTokenUser === 'pages'"
+          class="text-body-2 text-medium-emphasis mt-3 mb-0"
+        >
+          Your agent can add, change and preview pages with it, and nothing
+          else. Its previews have examples in place of your photos, calendars
+          and Home Assistant, and it can't delete pages.
+        </p>
       </v-card-text>
     </v-card>
 
@@ -180,7 +188,7 @@
       <thead>
         <tr>
           <th>Name</th>
-          <th>Bound frame</th>
+          <th>Used by</th>
           <th>Created at</th>
           <th class="text-right">Action</th>
         </tr>
@@ -188,13 +196,11 @@
       <tbody>
         <tr v-for="token in authStore.tokens" :key="token.id">
           <td>{{ token.name }}</td>
-          <td>
+          <td v-if="token.scope === 'pages'">AI agent, for pages</td>
+          <td v-else>
             <v-select
               :model-value="token.device_id"
-              :items="[
-                { title: 'None', value: null },
-                ...devices.map((d: any) => ({ title: d.name, value: d.id })),
-              ]"
+              :items="frames"
               variant="plain"
               density="compact"
               hide-details
@@ -210,7 +216,7 @@
               color="error"
               variant="text"
               size="small"
-              @click="revokeToken(token.id)"
+              @click="revokeToken(token)"
             >
               Revoke
             </v-btn>
@@ -246,18 +252,19 @@
               color="error"
               variant="text"
               size="small"
-              @click="revokeToken(token.id)"
+              @click="revokeToken(token)"
             >
               Revoke
             </v-btn>
           </div>
+          <div v-if="token.scope === 'pages'" class="text-body-2 mt-2">
+            AI agent, for pages
+          </div>
           <v-select
+            v-else
             :model-value="token.device_id"
-            :items="[
-              { title: 'None', value: null },
-              ...devices.map((d: any) => ({ title: d.name, value: d.id })),
-            ]"
-            label="Bound frame"
+            :items="frames"
+            label="Used by"
             variant="outlined"
             density="compact"
             hide-details
@@ -279,7 +286,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useDisplay } from 'vuetify';
 import { useAuthStore } from '../stores/auth';
 import { useSnackbar } from '../composables/useSnackbar';
@@ -293,7 +300,11 @@ import {
 import type { Device } from '../api';
 import ConfirmDialog from './ConfirmDialog.vue';
 
-defineProps<{ devices: Device[] }>();
+const props = defineProps<{ devices: Device[] }>();
+const frames = computed(() => [
+  { title: 'None', value: null },
+  ...props.devices.map((d) => ({ title: d.name, value: d.id })),
+]);
 
 const { smAndDown } = useDisplay();
 const authStore = useAuthStore();
@@ -302,7 +313,7 @@ const confirmDialog = ref();
 
 const generatedToken = ref('');
 const newTokenName = ref('');
-const newTokenDeviceId = ref<number | null>(null);
+const newTokenUser = ref<number | 'pages' | null>(null);
 
 const copyToken = async () => {
   try {
@@ -332,11 +343,11 @@ const generateToken = async () => {
   try {
     const token = await authStore.generateToken(
       newTokenName.value,
-      newTokenDeviceId.value ?? undefined
+      newTokenUser.value ?? undefined
     );
     generatedToken.value = token;
     newTokenName.value = '';
-    newTokenDeviceId.value = null;
+    newTokenUser.value = null;
     showMessage('Token generated!');
   } catch (e) {
     showMessage('Failed to generate token: ' + getApiError(e), true);
@@ -352,15 +363,15 @@ const updateTokenDevice = async (tokenId: number, deviceId: number | null) => {
   }
 };
 
-const revokeToken = async (id: number) => {
+const revokeToken = async (token: { id: number; scope?: string }) => {
   if (
     !(await confirmDialog.value.open(
-      'Revoke this token? The frame will lose access.'
+      `Revoke this token? The ${token.scope === 'pages' ? 'agent' : 'frame'} will lose access.`
     ))
   )
     return;
   try {
-    await authStore.revokeToken(id);
+    await authStore.revokeToken(token.id);
     showMessage('Token revoked.');
   } catch (e) {
     showMessage('Failed: ' + getApiError(e), true);
@@ -409,7 +420,7 @@ const rotatingSecret = ref(false);
 const regenerateJWTSecret = async () => {
   if (
     !(await confirmDialog.value.open(
-      'Regenerate the JWT signing secret? This signs you out and invalidates ALL frame tokens — every frame will need a new token generated and applied. Continue?'
+      'Regenerate the JWT signing secret? This signs you out and invalidates ALL access tokens — every frame and agent will need a new one. Continue?'
     ))
   )
     return;

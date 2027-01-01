@@ -97,6 +97,8 @@ type PagePicture struct {
 	// Tone prepares a photo for the panel, on a page that is converted as it
 	// is; nil leaves it
 	Tone func(image.Image) (image.Image, error)
+	// Examples has a preview show made-up data and photos only
+	Examples bool
 }
 
 // Paint draws a page, around a photo if it has one.

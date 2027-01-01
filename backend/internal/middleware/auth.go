@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/labstack/echo/v4"
 )
@@ -12,13 +13,19 @@ import (
 // frames hand it to anyone who can read their config, so it must not reach
 // the admin API (settings, connections, devices, tokens).
 func JWTMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
-	return authMiddleware(authService, false)
+	return authMiddleware(authService, func(*service.JWTClaims) bool { return false })
+}
+
+// PagesMiddleware admits a key to build pages with, or a login session. What
+// it is on must not tell of photos, calendars or the home: an AI agent has it.
+func PagesMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
+	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == model.ScopePages })
 }
 
 // DeviceMiddleware admits a frame's device token, or a login session, on the
 // few routes a frame needs: fetching its image and syncing its config.
 func DeviceMiddleware(authService *service.AuthService) echo.MiddlewareFunc {
-	return authMiddleware(authService, true)
+	return authMiddleware(authService, func(claims *service.JWTClaims) bool { return claims.Scope == "" })
 }
 
 // OptionalToken notes whose token a request carries, and admits it without one.
@@ -35,7 +42,8 @@ func OptionalToken(authService *service.AuthService) echo.MiddlewareFunc {
 	}
 }
 
-func authMiddleware(authService *service.AuthService, allowDevice bool) echo.MiddlewareFunc {
+// authMiddleware admits login sessions, and the keys that admits says.
+func authMiddleware(authService *service.AuthService, admits func(*service.JWTClaims) bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			tokenString := extractToken(c)
@@ -47,12 +55,17 @@ func authMiddleware(authService *service.AuthService, allowDevice bool) echo.Mid
 			if err != nil {
 				return c.JSON(http.StatusUnauthorized, map[string]string{"error": "invalid authentication token"})
 			}
-			if claims.IsDevice() && !allowDevice {
-				return c.JSON(http.StatusForbidden, map[string]string{"error": "device tokens can only fetch images and sync config"})
+			if claims.IsDevice() && !admits(claims) {
+				why := "device tokens can only fetch images and sync config"
+				if claims.Scope == model.ScopePages {
+					why = "this token is only for building pages"
+				}
+				return c.JSON(http.StatusForbidden, map[string]string{"error": why})
 			}
 
 			c.Set("token", tokenString)
 			c.Set("key_id", claims.KeyID)
+			c.Set("scope", claims.Scope)
 			c.Set("user_id", claims.UserID)
 			c.Set("username", claims.Username)
 			if claims.DeviceID > 0 {

@@ -179,4 +179,18 @@ Three cards that each frame fills. With only two filled, those are wider:
 
 ## Over the API
 
-`POST /api/pages` with `{"name": "Kitchen", "layout": "html", "html": "…"}` adds a page, `PUT /api/pages/{id}` changes one. `POST /api/layout-preview` with `{"width": 800, "height": 480, "display_type": "spectra6", "page": {"layout": "html", "html": "…"}}` answers with a picture of it (`image`, a JPEG in base64) and where its widgets are (`boxes`). Both say what is wrong with the HTML (`error`, status 400). They need the `token` that signing in answers with (`POST /api/auth/login`), as `Authorization: Bearer …`. A frame's access token won't do.
+`POST /api/pages` with `{"name": "Kitchen", "layout": "html", "html": "…"}` adds a page, `PUT /api/pages/{id}` changes one. `POST /api/layout-preview` with `{"width": 800, "height": 480, "display_type": "spectra6", "page": {"layout": "html", "html": "…"}}` answers with a picture of it (`image`, a JPEG in base64) and where its widgets are (`boxes`). Both say what is wrong with the HTML (`error`, status 400).
+
+### With a token for an AI agent
+
+Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent, for pages** (in the app: **Settings > Access tokens**). A frame's token won't do.
+
+| It can                                                                      | Request                                  |
+| --------------------------------------------------------------------------- | ---------------------------------------- |
+| list the widgets with their settings, and the layouts                       | `GET /api/widgets`                       |
+| list the pages, and the names of the frames that show them                  | `GET /api/pages`                         |
+| add a page, or change one, which its frames show from their next picture on | `POST /api/pages`, `PUT /api/pages/{id}` |
+| get any page's HTML, from its `layout` and `items`                          | `POST /api/pages/html`                   |
+| preview a page                                                              | `POST /api/layout-preview`               |
+
+It can do nothing else: not delete pages, and not read your photos, calendars, Home Assistant or settings. Previews made with it have examples in their place, so nothing of yours is sent to an AI company. You can revoke it in the same place.

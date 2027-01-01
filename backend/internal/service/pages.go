@@ -180,21 +180,28 @@ func FindPage(db *gorm.DB, id uint) (*model.Page, error) {
 
 var spotID = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
-// asTemplate leaves out of a page what each frame has of its own on it, and
-// gives its items their IDs.
-func asTemplate(items []model.PageItem) ([]model.PageItem, error) {
-	seen := map[string]bool{}
+// WithoutFrame leaves out of a page what each frame has of its own on it.
+func WithoutFrame(items []model.PageItem) []model.PageItem {
 	out := slices.Clone(items)
 	for i := range out {
-		item := &out[i]
-		if w := widget.Find(item.Widget); w != nil {
-			item.Settings = maps.Clone(item.Settings)
+		if w := widget.Find(out[i].Widget); w != nil {
+			out[i].Settings = maps.Clone(out[i].Settings)
 			for _, setting := range w.Settings {
 				if setting.OfFrame() {
-					delete(item.Settings, setting.Key)
+					delete(out[i].Settings, setting.Key)
 				}
 			}
 		}
+	}
+	return out
+}
+
+// asTemplate is a page's items without what is a frame's, and with their IDs.
+func asTemplate(items []model.PageItem) ([]model.PageItem, error) {
+	seen := map[string]bool{}
+	out := WithoutFrame(items)
+	for i := range out {
+		item := &out[i]
 		if item.ID == "" {
 			item.ID = newSpotID()
 		}
@@ -210,7 +217,7 @@ func newSpotID() string { return strings.ToLower(rand.Text()[:8]) }
 
 // PageMarkup is a page as HTML, to go on from there.
 func PageMarkup(db *gorm.DB, layout string, items []model.PageItem) (string, error) {
-	page, err := CheckedPage(db, layout, "", items)
+	page, err := CheckedPage(db, layout, "", WithoutFrame(items))
 	if err != nil {
 		return "", err
 	}

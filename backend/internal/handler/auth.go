@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
 	"github.com/labstack/echo/v4"
 )
@@ -121,6 +122,7 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 	var req struct {
 		Name     string `json:"name"`
 		DeviceID *uint  `json:"device_id"`
+		Scope    string `json:"scope"` // "pages", or none for a frame
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -129,7 +131,16 @@ func (h *AuthHandler) GenerateDeviceToken(c echo.Context) error {
 		req.Name = "Device Token"
 	}
 
-	token, err := h.authService.GenerateDeviceToken(userID, username, req.Name, req.DeviceID)
+	var token string
+	var err error
+	switch {
+	case req.Scope == "":
+		token, err = h.authService.GenerateDeviceToken(userID, username, req.Name, req.DeviceID)
+	case req.Scope == model.ScopePages && req.DeviceID == nil:
+		token, err = h.authService.GeneratePagesToken(userID, username, req.Name)
+	default:
+		return respondError(c, http.StatusBadRequest, "scope must be \"pages\" without a frame, or empty")
+	}
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to generate token")
 	}
@@ -151,7 +162,11 @@ func (h *AuthHandler) UpdateTokenDevice(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
 
-	if err := h.authService.UpdateTokenDevice(userID, req.ID, req.DeviceID); err != nil {
+	err := h.authService.UpdateTokenDevice(userID, req.ID, req.DeviceID)
+	if errors.Is(err, service.ErrTokenNotFound) {
+		return respondError(c, http.StatusNotFound, err.Error())
+	}
+	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to update token")
 	}
 

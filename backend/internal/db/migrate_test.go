@@ -252,3 +252,19 @@ func TestPagesOfHTMLGoWithTheirLayout(t *testing.T) {
 	require.NoError(t, m.Migrate(59))
 	assert.Equal(t, "", read(`SELECT html FROM pages WHERE id = 1`))
 }
+
+// Going back takes the keys with a scope along: an older server would let them
+// do what a frame's can.
+func TestKeysHaveAScope(t *testing.T) {
+	db, m := migratedTo(t, 60)
+	require.NoError(t, db.Exec(`INSERT INTO api_keys(id,user_id,name) VALUES(1,1,'Kitchen')`).Error)
+	require.NoError(t, m.Migrate(61))
+	require.NoError(t, db.Exec(`INSERT INTO api_keys(id,user_id,name,scope) VALUES(2,1,'Agent','pages')`).Error)
+	names := func(where string) (names []string) {
+		require.NoError(t, db.Raw(`SELECT name FROM api_keys WHERE `+where).Scan(&names).Error)
+		return names
+	}
+	assert.Equal(t, []string{"Kitchen"}, names("scope = ''"))
+	require.NoError(t, m.Migrate(60))
+	assert.Equal(t, []string{"Kitchen"}, names("1"))
+}

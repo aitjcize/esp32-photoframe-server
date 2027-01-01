@@ -349,7 +349,7 @@ func resolveJWTSecret(settings *service.SettingsService) string {
 
 func backfillDeviceTokens(database *gorm.DB) {
 	var keys []model.APIKey
-	database.Where("device_id IS NULL").Find(&keys)
+	database.Where("device_id IS NULL AND scope = ''").Find(&keys)
 	for _, key := range keys {
 		var devices []model.Device
 		database.Where("name = ?", key.Name).Find(&devices)
