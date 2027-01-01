@@ -384,6 +384,8 @@ export interface PageBox {
   height: number;
   // What it says
   text: string;
+  // It doesn't fit there
+  cut?: boolean;
 }
 
 // One thing to enter for a widget; type decides the field (WidgetForm.vue)

@@ -311,7 +311,8 @@ describe('LayoutPreview', () => {
 
   it('tells what is on a page of HTML, and what of it can not be seen', async () => {
     const items = [{ id: 'a' }, { id: 'b' }];
-    const boxes = [{ item: 1, x: 0, y: 0, width: 60, height: 36, text: 'B' }];
+    const box = { item: 1, x: 0, y: 0, width: 60, height: 36, text: 'B' };
+    const boxes = [{ ...box, cut: true }];
     await mountPage(
       drawing('PAGE', { items, boxes, unseen: ['a'] }),
       { page: { layout: 'html', html: '<p></p>' } },
@@ -323,7 +324,7 @@ describe('LayoutPreview', () => {
           ),
       }
     );
-    expect(wrapper.emitted('drawn')).toEqual([[items, [items[0]]]]);
+    expect(wrapper.emitted('drawn')).toEqual([[items, [items[0]], [items[1]]]]);
     expect(document.querySelector('i')!.textContent).toBe('b');
   });
 });

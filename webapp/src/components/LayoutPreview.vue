@@ -57,7 +57,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   problem: [string];
-  drawn: [PageItem[], PageItem[]];
+  // The items, those that take no space, and those with too little
+  drawn: [PageItem[], PageItem[], PageItem[]];
 }>();
 
 const box = ref<HTMLElement>();
@@ -187,7 +188,8 @@ const updatePage = async (mine: number, page: PageContent) => {
       const items = made.items ?? page.items ?? [];
       drawn.value = { items, boxes: made.boxes };
       const unseen = items.filter((i) => made.unseen?.includes(i.id ?? ''));
-      emit('drawn', items, unseen);
+      const cut = made.boxes.filter((b) => b.cut).map((b) => items[b.item]!);
+      emit('drawn', items, unseen, cut);
       if (!made.old) break;
     }
   } catch (e) {

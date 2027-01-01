@@ -28,26 +28,34 @@
                 :settings="panel.settings"
                 :page="shown"
                 @drawn="
-                  (items, none) => {
+                  (items, none, cut) => {
                     inPage = items;
                     unseen = none;
+                    cramped = cut;
                   }
                 "
                 @problem="(text) => (previewProblem = text)"
               >
                 <template #default="{ boxes }">
-                  <button
+                  <!-- Not a button: Firefox can't drag those -->
+                  <div
                     v-for="{ item, style } in boxes"
                     :key="(item as Item).key ?? item.id"
-                    type="button"
+                    role="button"
+                    tabindex="0"
                     class="spot"
                     :class="{
                       picked: picked && picked.key === (item as Item).key,
+                      target: over === (item as Item).key,
                     }"
                     :style="style"
                     :aria-label="`Edit ${nameOf(item)}`"
+                    v-bind="inHtml ? {} : dragging(item as Item)"
                     @click="inHtml ? find(item.id) : pick((item as Item).key)"
-                  ></button>
+                    @keydown.enter.space.prevent="
+                      inHtml ? find(item.id) : pick((item as Item).key)
+                    "
+                  ></div>
                 </template>
               </LayoutPreview>
             </div>
@@ -59,10 +67,18 @@
                 >Takes no space here: {{ unseen.map(nameOf).join(', ') }}. To be
                 seen it needs a size.</template
               >
+              <span v-else-if="cramped.length" class="text-warning"
+                >{{ cramped.map(nameOf).join(', ') }}
+                {{ cramped.length > 1 ? "don't" : "doesn't" }} fit here. Give
+                {{ cramped.length > 1 ? 'them' : 'it' }} more space, or the page
+                fewer widgets.</span
+              >
               <template v-else>{{
                 inHtml
                   ? 'Click a widget to find it in the HTML'
-                  : 'Click a widget to change it'
+                  : canArrange
+                    ? 'Click a widget to change it, or drag it to another place'
+                    : 'Click a widget to change it'
               }}</template>
             </div>
           </div>
@@ -322,16 +338,20 @@
                   aria-labelledby="page-layout"
                 >
                   <button
-                    v-for="one in layouts.filter((l) => l.id !== HTML_LAYOUT)"
+                    v-for="one in layoutChoices(layouts, edited.layout)"
                     :key="one.id"
                     type="button"
                     class="layout"
-                    :aria-pressed="draft.layout === one.id"
+                    :aria-pressed="
+                      draft.layout === one.id ||
+                      (!!PAGE_LAYOUTS[one.id] &&
+                        PAGE_LAYOUTS[draft.layout] === PAGE_LAYOUTS[one.id])
+                    "
                     @click="setLayout(one.id)"
                   >
                     <span
                       class="d-flex justify-center"
-                      v-html="getLayoutPreviewSvg(one.id, 'landscape')"
+                      v-html="layoutSketch(one.id)"
                     ></span>
                     <span class="text-caption">{{ PAGE_LAYOUTS[one.id] }}</span>
                   </button>
@@ -357,9 +377,15 @@
                         v-for="item in inZone(zone)"
                         :key="item.key"
                         class="item px-2"
+                        :class="{ target: over === item.key }"
                         rounded
+                        v-bind="dragging(item)"
                         :prepend-icon="widgetIcon(item.widget)"
-                        append-icon="mdi-chevron-right"
+                        :append-icon="
+                          inZone(zone).length > 1
+                            ? 'mdi-drag'
+                            : 'mdi-chevron-right'
+                        "
                         :title="nameOf(item)"
                         :subtitle="
                           tried && missingIn(item).length
@@ -433,6 +459,7 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+  <ConfirmDialog ref="confirmDialog" />
   <HomeAssistantDialog ref="connectHome" />
 </template>
 
@@ -466,7 +493,9 @@ import {
   itemAbout,
   lookOf,
   missingSettings,
+  layoutChoices,
   moveItem,
+  moveTo,
   needsHome,
   onPaint,
   panelFor,
@@ -476,6 +505,7 @@ import {
   zoneTitle,
   type Panel,
 } from '../utils/pages';
+import ConfirmDialog from './ConfirmDialog.vue';
 import HomeAssistantDialog from './HomeAssistantDialog.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import WidgetForm from './WidgetForm.vue';
@@ -505,7 +535,10 @@ const problem = ref('');
 const previewProblem = ref('');
 // What to fit to another layout: the page as it was last edited, so going
 // through the layouts loses nothing
-let edited: { layout: string; items: Item[] } = { layout: '', items: [] };
+const edited = ref<{ layout: string; items: Item[] }>({
+  layout: '',
+  items: [],
+});
 let keys = 0;
 const keyed = (item: PageItem | Item): Item =>
   'key' in item
@@ -514,7 +547,7 @@ const keyed = (item: PageItem | Item): Item =>
 
 const edit = (page: Edited) => {
   draft.value = { ...page, items: page.items.map((item) => keyed(item)) };
-  edited = { layout: page.layout, items: draft.value.items };
+  edited.value = { layout: page.layout, items: draft.value.items };
   panelKey.value = panelFor(props.panels, page.devices).key;
   pickedKey.value = 0;
   lost.value = [];
@@ -523,6 +556,8 @@ const edit = (page: Edited) => {
   previewProblem.value = '';
   asLayout.value = undefined;
   unseen.value = [];
+  cramped.value = [];
+  dragged.value = over.value = 0;
   open.value = true;
 };
 defineExpose({ edit });
@@ -561,7 +596,7 @@ const ofFrame = computed(
   () => pickedWidget.value?.settings.filter(isOfFrame) ?? []
 );
 const pick = (key: number) => {
-  pickedKey.value = key;
+  if (placed(key)) pickedKey.value = key;
 };
 // Where else on the page it can go
 const places = computed(() =>
@@ -594,6 +629,8 @@ const offered = (widget: Widget) =>
   pagesStore.homeAssistant || !needsHome(widget);
 
 const turning = ref(false);
+let turnedInto = ''; // Before anything was written in it
+const confirmDialog = ref<InstanceType<typeof ConfirmDialog>>();
 const toHtml = async () => {
   const page = draft.value!;
   turning.value = true;
@@ -603,6 +640,7 @@ const toHtml = async () => {
     const html = await pageAsHtml({ layout: page.layout, items: sent });
     if (draft.value !== page) return;
     asLayout.value = page;
+    turnedInto = html;
     lost.value = [];
     draft.value = { ...page, layout: HTML_LAYOUT, html };
   } catch (e) {
@@ -611,16 +649,31 @@ const toHtml = async () => {
     turning.value = false;
   }
 };
-const backToLayout = () => {
-  const { name } = draft.value!;
+const backToLayout = async () => {
+  const page = draft.value!;
+  if (
+    page.html !== turnedInto &&
+    !(await confirmDialog.value!.open(
+      'Your changes to the HTML will be lost, because HTML can’t be turned back into widgets. To keep them, save the page as HTML.',
+      'Go back to the widgets?'
+    ))
+  ) {
+    return;
+  }
+  if (draft.value !== page) return;
+  const { name } = page;
   draft.value = { ...asLayout.value!, name };
   asLayout.value = undefined;
+  unseen.value = [];
+  cramped.value = [];
   problem.value = '';
 };
 // What the preview was last drawn of
 const inPage = ref<PageItem[]>([]);
 // Those of it that can't be seen, for want of a size
 const unseen = ref<PageItem[]>([]);
+// And those that have too little of it
+const cramped = ref<PageItem[]>([]);
 const find = (id?: string) => {
   const html = draft.value?.html ?? '';
   const at = tagAt(
@@ -649,7 +702,7 @@ const insert = async (tag: string) => {
 
 const setItems = (next: Item[]) => {
   draft.value!.items = next;
-  edited = { layout: draft.value!.layout, items: next };
+  edited.value = { layout: draft.value!.layout, items: next };
   lost.value = [];
   problem.value = '';
 };
@@ -685,11 +738,64 @@ const move = (by: -1 | 1) =>
       by
     )
   );
+// Dragged to where another one is, on the preview or in the list. The arrows do
+// the same without a mouse.
+const dragged = ref(0);
+const over = ref(0);
+const canArrange = computed(() =>
+  layout.value.zones.some((zone) => inZone(zone).length > 1)
+);
+// The preview can still be of what was there before
+const placed = (key: number) =>
+  draft.value?.items.find((one) => one.key === key);
+const canDrop = (item: Item) => {
+  const from = placed(dragged.value);
+  const to = placed(item.key);
+  return !!from && !!to && from !== to && from.zone === to.zone;
+};
+const dragging = (item: Item) => ({
+  draggable: inZone(item.zone).length > 1,
+  onDragstart: (e: DragEvent) => {
+    dragged.value = item.key;
+    e.dataTransfer?.setData('text/plain', nameOf(item)); // Firefox needs some
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  },
+  onDragover: (e: DragEvent) => {
+    if (!canDrop(item)) return;
+    e.preventDefault();
+    over.value = item.key;
+  },
+  onDragleave: () => {
+    if (over.value === item.key) over.value = 0;
+  },
+  onDrop: (e: DragEvent) => {
+    if (!canDrop(item)) return;
+    e.preventDefault();
+    const at = (key: number) =>
+      draft.value!.items.findIndex((one) => one.key === key);
+    setItems(moveTo(draft.value!.items, at(dragged.value), at(item.key)));
+    // The browser doesn't tell of the end where its element is gone
+    dragged.value = over.value = 0;
+  },
+  onDragend: () => {
+    dragged.value = over.value = 0;
+  },
+});
+const layoutSketch = (id: string) => {
+  if (PAGE_LAYOUTS[id] !== PAGE_LAYOUTS.side_panel) {
+    return getLayoutPreviewSvg(id, 'landscape');
+  }
+  const { width, height, orientation } = panel.value.settings;
+  const upright = orientation ? orientation === 'portrait' : height > width;
+  return upright
+    ? getLayoutPreviewSvg('photo_info', 'portrait')
+    : getLayoutPreviewSvg('side_panel', 'landscape');
+};
 const setLayout = (id: string) => {
   const fitted =
-    id === edited.layout
-      ? { items: edited.items, lost: [] }
-      : fitToLayout(edited.items, layoutCalled(id), props.widgets);
+    id === edited.value.layout
+      ? { items: edited.value.items, lost: [] }
+      : fitToLayout(edited.value.items, layoutCalled(id), props.widgets);
   draft.value!.layout = id;
   draft.value!.items = fitted.items.map((item) => keyed(item));
   lost.value = fitted.lost;
@@ -821,6 +927,15 @@ const save = async () => {
 }
 .spot:hover {
   box-shadow: inset 0 0 0 2px rgba(var(--v-theme-primary), 0.5);
+}
+.spot[draggable='true'] {
+  cursor: grab;
+}
+.spot.target {
+  background: rgba(var(--v-theme-primary), 0.3);
+}
+.item.target {
+  box-shadow: inset 0 0 0 2px rgb(var(--v-theme-primary));
 }
 .spot:focus-visible,
 .spot.picked {

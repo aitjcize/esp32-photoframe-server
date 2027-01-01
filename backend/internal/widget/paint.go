@@ -197,7 +197,8 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 			boxes[i].ID = "" // Only for where it is
 		}
 		if boxes[i].Item >= 0 {
-			boxes[i].Text = items[boxes[i].Item].Text
+			item := items[boxes[i].Item]
+			boxes[i].Text, boxes[i].Cut = item.Text, item.Cut
 		}
 	}
 	if scene.Inks == InksGray || scene.Inks == InksTwo {
@@ -247,6 +248,8 @@ type Box struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 	Text   string  `json:"text"` // What it says
+	// It doesn't fit there: part of it is left out
+	Cut bool `json:"cut,omitempty"`
 }
 
 // html is the page before its widgets are put on it, with room for those shown.

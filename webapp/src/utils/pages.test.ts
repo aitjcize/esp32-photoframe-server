@@ -10,7 +10,9 @@ import {
   isMixed,
   itemAbout,
   missingSettings,
+  layoutChoices,
   moveItem,
+  moveTo,
   templatesWith,
   onPaint,
   panelFor,
@@ -119,6 +121,41 @@ describe('pages', () => {
     ]);
     expect(day('photo', 'date')).toEqual(['core/photo', 'core/date']);
     expect(templatesWith([]).find((t) => t.html)!.items).toBeUndefined();
+  });
+
+  it('moves an item to where another of its zone is', () => {
+    const card = (id: string, zone = 'cards') => ({
+      id,
+      zone,
+      widget: 'core/date',
+      settings: {},
+    });
+    const items = [card('a'), card('b'), card('c'), card('x', 'start')];
+    const ids = (from: number, to: number) =>
+      moveTo(items, from, to)
+        .map((i) => i.id)
+        .join('');
+    expect(ids(0, 2)).toBe('bcax');
+    expect(ids(2, 0)).toBe('cabx');
+    expect(ids(1, 1)).toBe('abcx');
+    expect(ids(0, 3)).toBe('abcx');
+    expect(ids(0, 9)).toBe('abcx');
+  });
+
+  it('offers the panel beside or below the photo as one layout', () => {
+    const all = ['dashboard', 'side_panel', 'photo_info', 'html'].map((id) => ({
+      id,
+      zones: [],
+      sizes: {},
+      photo: false,
+    }));
+    const ids = (now: string) => layoutChoices(all, now).map((l) => l.id);
+    expect(ids('dashboard')).toEqual(['dashboard', 'photo_info']);
+    expect(ids('photo_info')).toEqual(['dashboard', 'photo_info']);
+    expect(ids('side_panel')).toEqual(['dashboard', 'side_panel']);
+    expect(layoutChoices([all[1]!], '').map((l) => l.id)).toEqual([
+      'side_panel',
+    ]);
   });
 
   it('starts a widget on its defaults and tells what it still needs', () => {

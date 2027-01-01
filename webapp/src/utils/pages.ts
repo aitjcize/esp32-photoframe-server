@@ -20,23 +20,42 @@ export const PHOTO = 'core/photo';
 
 export const PAGE_LAYOUTS: Record<string, string> = {
   dashboard: 'Cards',
-  side_panel: 'Photo and side panel',
-  photo_info: 'Photo with a strip below',
+  // The same page either way: the panel is beside the photo on a landscape
+  // frame and below it on a portrait one
+  side_panel: 'Photo and panel',
+  photo_info: 'Photo and panel',
   photo_overlay: 'Full photo',
 };
 
 // A page of its owner's own HTML
 export const HTML_LAYOUT = 'html';
 
+// The layouts to choose from, with one of the two that are the same: the
+// page's own if it is one of them
+export const layoutChoices = (layouts: PageLayout[], now: string) => {
+  const twin = now === 'side_panel' ? 'photo_info' : 'side_panel';
+  const both = ['side_panel', 'photo_info'].every((id) =>
+    layouts.some((l) => l.id === id)
+  );
+  return layouts.filter(
+    (l) => l.id !== HTML_LAYOUT && !(both && l.id === twin)
+  );
+};
+
 export const zoneTitle = (layout: string, zone: string) => {
   if (zone === 'photo') return 'Photo';
   if (zone === 'cards') return 'Cards';
-  if (zone === 'body') return 'Below the heading';
-  if (layout === 'side_panel') return 'Heading';
+  if (zone === 'body') return 'Panel, below';
+  if (layout === 'side_panel') return 'Panel';
   if (layout === 'photo_overlay') {
     return zone === 'start' ? 'Bottom left' : 'Bottom right';
   }
-  return zone === 'start' ? 'Heading, left' : 'Heading, right';
+  if (layout === 'dashboard') {
+    return zone === 'start'
+      ? 'Above the cards, left'
+      : 'Above the cards, right';
+  }
+  return zone === 'start' ? 'Panel' : 'Panel, right on a portrait frame';
 };
 
 export const CARD_SIZES = [
@@ -224,6 +243,20 @@ export const moveItem = <T extends PageItem>(
   return next;
 };
 
+// Moves the item at index to where another of its zone is, which makes room.
+export const moveTo = <T extends PageItem>(
+  items: T[],
+  index: number,
+  to: number
+): T[] => {
+  if (index === to || !items[index] || items[index].zone !== items[to]?.zone) {
+    return items;
+  }
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(index, 1));
+  return next;
+};
+
 // The text that puts a widget, or a placeholder, on a page of HTML
 export const tagFor = (widget?: Widget) => {
   if (!widget) return '<placeholder label="Any widget"></placeholder>';
@@ -303,7 +336,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     ],
   },
   {
-    title: 'Photo and side panel',
+    title: 'Photo and panel',
     about: 'The date and what is on today, next to a photo',
     layout: 'side_panel',
     items: [

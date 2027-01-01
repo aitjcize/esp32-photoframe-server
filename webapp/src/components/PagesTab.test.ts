@@ -492,6 +492,27 @@ describe('PageEditor', () => {
     expect(code()).toBeNull();
     expect(row('Date')).toBeTruthy();
 
+    // What was written in it goes only when asked
+    await click(findButton('Edit as HTML'));
+    await flushPromises();
+    typeInto(code(), '<p>Mine</p>');
+    await flushPromises();
+    await click(findButton('Back'));
+    expect(bodyText()).toContain('Your changes to the HTML will be lost');
+    wrapper
+      .findAllComponents({ name: 'LayoutPreview' })
+      .find((p) => p.element.closest(editor))!
+      .vm.$emit('drawn', [date], [date], []);
+    await click(findButton('Cancel', '.v-overlay:last-of-type'));
+    await flushPromises();
+    expect(code().value).toBe('<p>Mine</p>');
+    await click(findButton('Back'));
+    expect(bodyText()).toContain('Takes no space here');
+    await click(findButton('Confirm'));
+    await flushPromises();
+    expect(code()).toBeNull();
+    expect(bodyText()).not.toContain('Takes no space here');
+
     await click(findButton('Edit as HTML'));
     await flushPromises();
     await click(findButton('Save page'));
@@ -504,6 +525,107 @@ describe('PageEditor', () => {
     expect(bodyText()).toContain('line 2: no');
   });
 
+  it('offers what needs Home Assistant only with it', async () => {
+    const chart = {
+      ...answer.widgets[0],
+      id: 'core/ha-chart',
+      name: 'Chart',
+      description: 'Over time',
+      sizes: ['card'],
+      settings: [
+        { key: 'entity', type: 'ha_entity', label: 'Entity', required: true },
+      ],
+    };
+    let connected = false;
+    await mountTab({
+      'GET widgets': () => ({
+        data: {
+          ...answer,
+          widgets: [...answer.widgets, chart],
+          home_assistant: connected,
+        },
+      }),
+      'POST settings': () => {
+        connected = true;
+        return { data: {} };
+      },
+      // Only its integration is missing
+      'POST home-assistant/check': {
+        status: 502,
+        data: { error: 'To also wake frames, install', connected: true },
+      },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const rows = () => [
+      ...document.querySelectorAll(
+        '.v-menu.v-overlay--active .v-list-item-title'
+      ),
+    ];
+    const offered = async () => {
+      await vi.waitFor(() => expect(rows()).toHaveLength(0));
+      await click(findButton('Add widget', editor));
+      return rows().map((i) => i.textContent);
+    };
+    const before = await offered();
+    expect(before).not.toContain('Chart');
+    expect(before).toContain('Connect Home Assistant');
+    await pick('Connect Home Assistant');
+    typeInto(inputByLabel('Home Assistant address'), 'http://ha:8123');
+    typeInto(inputByLabel('Access token'), 'tok');
+    await flushPromises();
+    await click(findButton('Save and check'));
+    await flushPromises();
+    expect(snackbar.color).toBe('success');
+    const after = await offered();
+    expect(after).toContain('Chart');
+    expect(after).not.toContain('Connect Home Assistant');
+  });
+
+  it('rearranges cards by dragging, and says what does not fit', async () => {
+    const photo = { ...value, id: 'c', widget: 'core/photo', settings: {} };
+    const two = { ...morning, items: [value, photo] };
+    await mountTab({ 'GET pages': { data: [two] } });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const cards = () =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          `${editor} .item[draggable="true"]`
+        ),
+      ].map((el) => el.querySelector('.v-list-item-title')!.textContent);
+    const before = cards();
+    expect(before.length).toBeGreaterThan(1);
+    const rows = document.querySelectorAll<HTMLElement>(
+      `${editor} .item[draggable="true"]`
+    );
+    const from = rows[0]!,
+      to = rows[before.length - 1]!;
+    const fire = (el: HTMLElement, name: string) =>
+      el.dispatchEvent(new Event(name, { bubbles: true, cancelable: true }));
+    fire(from, 'dragstart');
+    expect(fire(from, 'dragover')).toBe(true); // Not on itself
+    expect(fire(to, 'dragover')).toBe(false);
+    await flushPromises();
+    expect(to.className).toContain('target');
+    fire(to, 'drop');
+    fire(from, 'dragend');
+    await flushPromises();
+    expect(cards()).toEqual([...before.slice(1), before[0]]);
+    expect(document.querySelector(`${editor} .target`)).toBeNull();
+    // Nothing is dragged any more: text over a card isn't dropped there
+    expect(fire(from, 'dragover')).toBe(true);
+
+    expect(bodyText()).toContain('or drag it to another place');
+
+    const preview = wrapper
+      .findAllComponents({ name: 'LayoutPreview' })
+      .find((p) => p.element.closest(editor))!;
+    preview.vm.$emit('drawn', morning.items, [], [date]);
+    await flushPromises();
+    expect(bodyText()).toContain("Date doesn't fit here.");
+  });
+
   it('says what can not be seen on a page of HTML', async () => {
     const own = { ...morning, layout: 'html', html: '<p></p>' };
     await mountTab({ 'GET pages': { data: [own] } });
@@ -512,10 +634,10 @@ describe('PageEditor', () => {
     const preview = wrapper
       .findAllComponents({ name: 'LayoutPreview' })
       .find((p) => p.element.closest(editor))!;
-    preview.vm.$emit('drawn', own.items, [date]);
+    preview.vm.$emit('drawn', own.items, [date], []);
     await flushPromises();
     expect(bodyText()).toContain('Takes no space here: Date.');
-    preview.vm.$emit('drawn', own.items, []);
+    preview.vm.$emit('drawn', own.items, [], []);
     await flushPromises();
     expect(bodyText()).not.toContain('Takes no space');
   });

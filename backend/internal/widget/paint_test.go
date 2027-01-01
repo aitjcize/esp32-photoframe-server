@@ -783,6 +783,28 @@ func TestPreviewOfAChangedCard(t *testing.T) {
 	wg.Wait()
 }
 
+// What doesn't fit its card is told, to warn of it where a page is edited.
+func TestPreviewTellsWhatDoesNotFit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	wide := custom(`<div style="width: 300px; height: 20px; background: red">Hi</div>`)
+	wide.Sizes = []string{SizeCard}
+	cut := func(cards int) (out []bool) {
+		var items []Item
+		for range cards {
+			items = append(items, Item{Zone: ZoneCards, Widget: wide, Sample: true})
+		}
+		_, boxes, _, err := p.PreviewJPEG(context.Background(), scene(LayoutDashboard, 800, 480, items...))
+		require.NoError(t, err)
+		for _, b := range boxes {
+			out = append(out, b.Cut)
+		}
+		return out
+	}
+	assert.Equal(t, []bool{false}, cut(1))
+	assert.Equal(t, slices.Repeat([]bool{true}, 9), cut(9))
+}
+
 // The first answer is forgotten before the later ones. Its page is open then
 // when it comes to one that is remembered, and has to be brought along.
 func TestPreviewWithStepsForgotten(t *testing.T) {

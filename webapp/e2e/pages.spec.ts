@@ -125,6 +125,23 @@ test('a page is made once, and each frame has its own on it', async ({
   await addWidget(app, 'Value');
   await editor.getByRole('button', { name: 'All widgets' }).click();
   await look('editor');
+  // Dragged on the preview, and in the list
+  const rows = editor.locator('.item .v-list-item-title');
+  const order = await rows.allTextContents();
+  expect(order[0]).toBe('Photo');
+  const spot = (name: string) =>
+    editor.getByRole('button', { name: `Edit ${name}` });
+  await expect(spot('Value')).toBeVisible({ timeout: 30_000 });
+  const was = (await spot('Photo').boundingBox())!;
+  await spot('Photo').dragTo(spot('Value'));
+  await expect(rows.last()).toHaveText('Photo');
+  await expect(async () => {
+    const now = (await spot('Photo').boundingBox())!;
+    expect([now.x, now.y]).not.toEqual([was.x, was.y]);
+  }).toPass({ timeout: 30_000 });
+  await look('editor-dragged');
+  await rows.last().dragTo(rows.first());
+  await expect(rows).toHaveText(order);
   await editor.getByRole('button', { name: 'Save page' }).click();
   await expect(editor).toBeHidden();
   await expect(pageTile(app, 'Morning')).toContainText('Not on a frame yet');
