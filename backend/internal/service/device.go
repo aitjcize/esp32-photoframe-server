@@ -784,9 +784,6 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	record := func() {}
 	pic := PagePicture{Photo: srcImg, Taken: taken, Item: item, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors}
 	if page != nil {
-		pic.Tone = func(photo image.Image) (image.Image, error) {
-			return s.processor.TonePhoto(photo, pushSettings, palette, colors)
-		}
 		painted, err := s.pages.PaintPage(ctx, page, *device, pic)
 		if err != nil {
 			return fmt.Errorf("render failed: %w", err)
@@ -824,7 +821,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// that dithers on-device, etc.) without clobbering dimension/orientation.
 	mapped := s.processor.MapProcessingSettings(settings, palette, colors)
 	if page != nil {
-		mapped = s.processor.MapFlatSettings(palette, colors)
+		mapped = s.processor.MapPageSettings(settings, palette, colors)
 	}
 	for k, v := range mapped {
 		if k == "dimension" || k == "orientation" {

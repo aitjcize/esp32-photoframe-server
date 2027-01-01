@@ -674,8 +674,7 @@ func TestDashboard(t *testing.T) {
 	red := card("")
 	red.Widget, red.Color = custom(`<b id="word">A</b>`), Red
 	res = paint(t, p, scene(LayoutDashboard, 800, 480, red))
-	r, g, _, _ := res.Image.At(400, 440).RGBA()
-	assert.True(t, r > 0xf000 && g < 0x1000)
+	assert.Equal(t, color.RGBA{0xb3, 0x26, 0x0e, 255}, color.RGBAModel.Convert(res.Image.At(400, 440)))
 
 	paint(t, p, scene(LayoutDashboard, 800, 480)) // Nothing on it yet
 }

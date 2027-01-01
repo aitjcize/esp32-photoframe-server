@@ -93,8 +93,10 @@ server says what is wrong with it, by line, and answers with a picture.
 - The other layouts are HTML too. Each one writes it from the widgets in its zones
   (`widget/layouts.go`), and one template and one script draw them all. "Edit as
   HTML" gives that same text. What a layout with a photo still has of its own is
-  the photo: it can be shown whole, and the converter adjusts its brightness
-  together with the page, where photos on other pages are made darker by CSS.
+  the photo: it can be shown whole.
+- A page is drawn in the colors it is meant to have, and converted as a photo is,
+  with the frame's picture style. So its preview, its thumbnail and what goes to
+  the converter are the same drawing.
 - Widgets are drawn on pages of their own, and their pictures put into the places.
   So the page's CSS can't break a widget, and a widget can't reach the page.
 - No scripts and nothing from the web, as the page's content policy and a check
@@ -116,9 +118,6 @@ returning to a page finds it as it was. Something added to the page later is
   server answers 304, so an unchanged dashboard costs less battery. While
   settings wait to be sent to the frame it gets the whole picture, since the
   firmware reads them only with one.
-
-It is converted without the adjustments made for photos. Fitting white to the
-panel's range left stray dots all over the paper.
 
 ## A widget
 
@@ -190,7 +189,6 @@ It can use:
 - `accent: Chart` in the manifest to let the user pick the color of what it draws in
   `--accent` or a color of its own. The editor calls it "Chart color". What is drawn
   on it is in `--on-accent`, which can be seen on any
-- `class="photo"` for a picture, so that it is no brighter than the paper around it
 
 It also gets our CSS variables for text sizes, spacing and colors. The sizes grow
 with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and

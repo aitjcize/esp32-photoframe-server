@@ -25,6 +25,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
@@ -832,6 +833,63 @@ func TestRecent(t *testing.T) {
 	assert.Equal(t, 8, asked, "a failure isn't kept")
 }
 
+// countOf is how many pixels have about that color.
+func countOf(img image.Image, want color.RGBA) int {
+	near := func(a uint32, b uint8) bool { return max(int(a>>8), int(b))-min(int(a>>8), int(b)) < 6 }
+	count := 0
+	for y := img.Bounds().Min.Y; y < img.Bounds().Max.Y; y++ {
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			if r, g, b, _ := img.At(x, y).RGBA(); near(r, want.R) && near(g, want.G) && near(b, want.B) {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// The converter makes white, black and the color of an ink without stray dots.
+func TestPageColorsAreCleanOnAPanel(t *testing.T) {
+	requireCLI(t)
+	processor := NewProcessorService()
+	settings := &photoframe.ProcessingSettings{
+		Exposure: 1, Saturation: 1, Contrast: 1, ToneMode: "contrast",
+		ColorMethod: "rgb", DitherAlgorithm: "floyd-steinberg", CompressDynamicRange: true,
+	}
+	inks := []struct{ drawn, ink color.RGBA }{
+		{color.RGBA{255, 255, 255, 255}, color.RGBA{255, 255, 255, 255}},
+		{color.RGBA{0, 0, 0, 255}, color.RGBA{0, 0, 0, 255}},
+		{color.RGBA{0xb3, 0x26, 0x0e, 255}, color.RGBA{255, 0, 0, 255}},
+		{color.RGBA{0xff, 0xec, 0x30, 255}, color.RGBA{255, 255, 0, 255}},
+		{color.RGBA{0x2a, 0x4d, 0xb0, 255}, color.RGBA{0, 0, 255, 255}},
+		{color.RGBA{0x3d, 0x8a, 0x4a, 255}, color.RGBA{0, 255, 0, 255}},
+	}
+	page := image.NewRGBA(image.Rect(0, 0, 100*len(inks), 100))
+	for i, one := range inks {
+		draw.Draw(page, image.Rect(100*i, 0, 100*i+100, 100), image.NewUniform(one.drawn), image.Point{}, draw.Src)
+	}
+	opts := processor.MapPageSettings(settings, nil, ColorPalette)
+	opts["dimension"], opts["format"] = "600x100", "png"
+	out, _, err := processor.ProcessImage(page, opts)
+	require.NoError(t, err)
+	img, err := png.Decode(bytes.NewReader(out))
+	require.NoError(t, err)
+	for i, one := range inks {
+		solid := 0
+		for y := 10; y < 90; y++ {
+			for x := 100*i + 10; x < 100*i+90; x++ {
+				if r, g, b, _ := img.At(x, y).RGBA(); uint8(r>>8) == one.ink.R && uint8(g>>8) == one.ink.G && uint8(b>>8) == one.ink.B {
+					solid++
+				}
+			}
+		}
+		least := 6300 // Of 6400
+		if one.ink == (color.RGBA{255, 255, 0, 255}) {
+			least = 5500 // No yellow is closer
+		}
+		assert.Greater(t, solid, least, "%v", one.ink)
+	}
+}
+
 func TestPushPage(t *testing.T) {
 	requireCLI(t)
 	painter := widget.NewPainter()
@@ -848,10 +906,20 @@ func TestPushPage(t *testing.T) {
 
 	require.NoError(t, s.PushPage(context.Background(), dev.ID, day.ID))
 	assert.Len(t, frame.pushed(), 1)
-	assert.NotEmpty(t, s.LargePicturePath(dev.ID))
+	// The thumbnail has the colors of the preview
+	kept, err := os.ReadFile(s.LargePicturePath(dev.ID))
+	require.NoError(t, err)
+	sent, err := jpeg.Decode(bytes.NewReader(kept))
+	require.NoError(t, err)
+	preview, err := s.pages.PreviewPage(context.Background(), WidgetPage(day), PagePicture{Width: 800, Height: 480}, true)
+	require.NoError(t, err)
+	previewed, err := jpeg.Decode(bytes.NewReader(preview.JPEG))
+	require.NoError(t, err)
+	assert.Greater(t, countOf(previewed, color.RGBA{0xe8, 0x95, 0x4a, 255}), 10000, "its orange card")
+	assert.InDelta(t, countOf(previewed, color.RGBA{0xe8, 0x95, 0x4a, 255}), countOf(sent, color.RGBA{0xe8, 0x95, 0x4a, 255}), 3000)
 	assert.ErrorIs(t, s.PushPage(context.Background(), dev.ID, panel.ID), ErrNoPhotoChosen)
 	spots := map[string]model.Spot{"a": {Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}}
-	_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&panel.ID, &spots})
+	_, err = SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&panel.ID, &spots})
 	require.NoError(t, err)
 	require.NoError(t, s.PushPage(context.Background(), dev.ID, panel.ID), "as its schedule has it")
 	var shown int64

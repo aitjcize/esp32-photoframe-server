@@ -74,12 +74,12 @@ const item = (id: string, zone: string, size = '') => ({
 
 describe('pages', () => {
   it('knows what a card looks like', () => {
-    expect(cardPaint('blue')).toBe('#2a5db0');
+    expect(cardPaint('blue')).toBe('#2a4db0');
     expect(cardPaint('#8ecae6')).toBe('#8ecae6');
     expect(onPaint('#8ecae6')).toBe('#000000');
     expect(onPaint('#3d004a')).toBe('#ffffff');
-    expect(isFaint('#ffffff', '#f2c318')).toBe(true);
-    expect(isFaint('#222222', '#f2c318')).toBe(false);
+    expect(isFaint('#ffffff', '#ffec30')).toBe(true);
+    expect(isFaint('#000000', '#ffec30')).toBe(false);
     expect(['blue', 'orange', '#8ecae6'].map(isMixed)).toEqual([
       false,
       true,

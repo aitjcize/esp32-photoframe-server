@@ -68,12 +68,12 @@ export const CARD_SIZES = [
 ];
 export const CARD_COLORS = [
   { title: 'White', value: 'white', paint: '#ffffff' },
-  { title: 'Black', value: 'black', paint: '#222222' },
-  { title: 'Red', value: 'red', paint: '#b3261e' },
+  { title: 'Black', value: 'black', paint: '#000000' },
+  { title: 'Red', value: 'red', paint: '#b3260e' },
   { title: 'Orange', value: 'orange', paint: '#e8954a' },
-  { title: 'Yellow', value: 'yellow', paint: '#f2c318' },
-  { title: 'Blue', value: 'blue', paint: '#2a5db0' },
-  { title: 'Green', value: 'green', paint: '#3d7a4a' },
+  { title: 'Yellow', value: 'yellow', paint: '#ffec30' },
+  { title: 'Blue', value: 'blue', paint: '#2a4db0' },
+  { title: 'Green', value: 'green', paint: '#3d8a4a' },
 ];
 
 // What a card's color looks like: one of those, or any as #rrggbb

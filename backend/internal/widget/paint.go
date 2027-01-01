@@ -278,9 +278,9 @@ func (s *Scene) html(shown func(i int) bool) (string, error) {
 	}
 	colors := append(s.Inks.colors(), [2]string{"black", "#000"})
 	for i := range colors {
-		colors[i][1] = s.seen(colors[i][1])
+		colors[i][1] = natural(colors[i][1])
 	}
-	colors = append(colors, [2]string{"white", "#fff"}, [2]string{Orange, s.shade(orange)})
+	colors = append(colors, [2]string{"white", "#fff"}, [2]string{Orange, orange})
 	var out strings.Builder
 	err = markupTemplate.Execute(&out, map[string]any{
 		"CSS": markupCSS, "Width": s.Width, "Height": s.Height,

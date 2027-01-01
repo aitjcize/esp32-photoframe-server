@@ -207,7 +207,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 			continue
 		}
 		if sent.Image != nil && (item.ID == pic.Item || pic.Item == "" && item.Zone == widget.ZonePhoto) {
-			if err := place(item, &sent, &pic, true); err != nil {
+			if err := place(item, &sent, &pic); err != nil {
 				return PagePainted{}, err
 			}
 			continue
@@ -237,7 +237,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 				}
 			})
 		}
-		if err := place(item, got, &pic, !got.SkipPostProcessing); err != nil {
+		if err := place(item, got, &pic); err != nil {
 			return PagePainted{}, err
 		}
 	}
@@ -321,15 +321,8 @@ func (p *PagePainter) fetchPhoto(choice PhotoChoice, frame *model.Device, w, h i
 }
 
 // place puts a photo on the page: below the widgets, or in its card.
-func place(item *widget.Item, got *imagesource.Response, pic *PagePicture, tone bool) error {
+func place(item *widget.Item, got *imagesource.Response, pic *PagePicture) error {
 	photo := covering(got.Image, pic.Width, pic.Height)
-	if tone && pic.Tone != nil {
-		toned, err := pic.Tone(photo)
-		if err != nil {
-			return err
-		}
-		photo = toned
-	}
 	if item.Zone == widget.ZonePhoto {
 		pic.Photo = photo
 		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal}
@@ -400,7 +393,7 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 				return &imagesource.Response{Image: covering(photo, pic.Width, pic.Height), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
 			})
 			if err == nil {
-				err = place(item, got, pic, false)
+				err = place(item, got, pic)
 			}
 			if err != nil {
 				return false, err
@@ -425,7 +418,7 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 				return got, nil
 			})
 			if err == nil {
-				err = place(item, got, pic, false)
+				err = place(item, got, pic)
 			}
 			if err == nil {
 				continue

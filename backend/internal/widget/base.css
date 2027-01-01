@@ -69,11 +69,6 @@ h2 {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A picture among flat colors, which are drawn as they are: no brighter than
-   the paper */
-img.photo {
-  filter: brightness(var(--photo-brightness));
-}
 .icon {
   font-family: 'Material Symbols Outlined';
   font-weight: normal;

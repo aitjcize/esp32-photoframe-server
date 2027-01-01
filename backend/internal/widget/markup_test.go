@@ -127,10 +127,10 @@ func TestPageOfHTML(t *testing.T) {
 		r, g, b, _ := res.Image.At(x, y).RGBA()
 		return color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8), 255}
 	}
-	assert.Equal(t, color.RGBA{0, 0, 255, 255}, at(20, 400), "its own colors")
-	assert.Equal(t, color.RGBA{255, 0, 0, 255}, at(520, 470), "a card with a color, to its edge")
+	assert.Equal(t, color.RGBA{0x2a, 0x4d, 0xb0, 255}, at(20, 400), "its own colors")
+	assert.Equal(t, color.RGBA{0xb3, 0x26, 0x0e, 255}, at(520, 470), "a card with a color, to its edge")
 	assert.Equal(t, color.RGBA{255, 255, 255, 255}, at(790, 470), "nothing is seen of a place without a widget")
-	assert.Equal(t, color.RGBA{0, 255, 0, 255}, at(220, 120))
+	assert.Equal(t, color.RGBA{0x3d, 0x8a, 0x4a, 255}, at(220, 120))
 
 	// In a preview it is there to be picked
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -236,21 +236,24 @@ func TestPlacesKeepWhatCSSGoesBy(t *testing.T) {
 	assert.Contains(t, out, `is-card=""`)
 	assert.NotContains(t, out, "core/date")
 	// An element's id isn't a color
-	s.HTML = `<svg><rect style="fill: url(#abc); stroke: #abc" fill="#aabbcc"></rect></svg>`
+	s.HTML = `<svg><rect style="fill: url(#abc); stroke: #f00" fill="#0000ff"></rect></svg>`
 	out, err = s.markup(func(int) bool { return true })
 	require.NoError(t, err)
 	assert.Contains(t, out, "url(#abc)")
-	assert.NotContains(t, out, "stroke: #abc")
-	assert.NotContains(t, out, "#aabbcc")
+	assert.Contains(t, out, "stroke: #b3260e")
+	assert.Contains(t, out, `fill="#2a4db0"`)
 }
 
 func TestHTMLOverAWidget(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	photo := `<widget type="core/photo" style="position: absolute; inset: 0"></widget>`
-	over := `<div style="position: absolute; inset: 50% 0 0; background: #00f"></div>`
-	assert.True(t, isBlue(paint(t, p, htmlScene(t, 400, 300, photo+over)).Image, 200, 250))
-	assert.False(t, isBlue(paint(t, p, htmlScene(t, 400, 300, over+photo)).Image, 200, 250))
+	over := `<div style="position: absolute; inset: 50% 0 0; background: #123456"></div>`
+	at := func(html string) color.Color {
+		return color.RGBAModel.Convert(paint(t, p, htmlScene(t, 400, 300, html)).Image.At(200, 250))
+	}
+	assert.Equal(t, color.RGBA{0x12, 0x34, 0x56, 255}, at(photo+over))
+	assert.NotEqual(t, color.RGBA{0x12, 0x34, 0x56, 255}, at(over+photo))
 }
 
 // A preview for a panel without colors has none, also not in its photos.
@@ -323,11 +326,8 @@ func TestHTMLTurnsAWidget(t *testing.T) {
 }
 
 func TestColorsInMarkup(t *testing.T) {
-	s := scene(LayoutHTML, 800, 480)
 	css := `#bed, a:hover #add { color: #F00; border: 1px solid #ffffff } @media (x) { #fee { background: #e8954a } } i { fill: #1234567 }`
-	assert.Equal(t, `#bed, a:hover #add { color: #f00; border: 1px solid #fff } @media (x) { #fee { background: #b5743a } } i { fill: #1234567 }`, s.paints(css))
-	s.Preview = true
-	assert.Equal(t, "color: #b3261e; background: #e8954a", s.paints("color: #ff0000; background: #e8954a"))
+	assert.Equal(t, `#bed, a:hover #add { color: #b3260e; border: 1px solid #fff } @media (x) { #fee { background: #e8954a } } i { fill: #1234567 }`, paints(css))
 }
 
 // Every layout can be gone on with as HTML, and then looks about the same.

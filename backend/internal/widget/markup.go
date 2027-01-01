@@ -352,11 +352,11 @@ func (s *Scene) markup(shown func(i int) bool) (string, error) {
 				node.RemoveChild(child) // Of a whole document; nothing of it is used
 			default:
 				if node.Data == "style" && child.Type == html.TextNode {
-					child.Data = s.paints(child.Data)
+					child.Data = paints(child.Data)
 				}
 				for i := range child.Attr {
 					if slices.Contains([]string{"style", "fill", "stroke", "stop-color"}, child.Attr[i].Key) {
-						child.Attr[i].Val = s.paints(child.Attr[i].Val)
+						child.Attr[i].Val = paints(child.Attr[i].Val)
 					}
 				}
 				walk(child)
@@ -374,7 +374,7 @@ func (s *Scene) markup(shown func(i int) bool) (string, error) {
 // nothing to see there.
 func (s *Scene) fill(node *html.Node, shown func(i int) bool) bool {
 	id := attr(node, "id")
-	style := strings.TrimRight(s.paints(attr(node, "style")), "; ")
+	style := strings.TrimRight(paints(attr(node, "style")), "; ")
 	for node.FirstChild != nil {
 		node.RemoveChild(node.FirstChild)
 	}
@@ -406,7 +406,7 @@ func (s *Scene) fill(node *html.Node, shown func(i int) bool) bool {
 		if (item.Color != "" || s.Layout != LayoutHTML) && !item.Widget.Edge {
 			paper, _, _ := s.itemColors(item)
 			setAttr(&node.Attr, "is-colored", "")
-			style = "background: " + s.seen(paper) + "; " + style
+			style = "background: " + natural(paper) + "; " + style
 		}
 	}
 	setAttr(&node.Attr, "style", style)
@@ -459,9 +459,9 @@ func (s *Scene) fillPhoto(node *html.Node, item int, style string) {
 
 var hexInCSS = regexp.MustCompile(`(?:url\(\s*["']?)?#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b`)
 
-// paints has the page's own colors drawn like those of cards: a panel's inks
-// as they are, all others as dark as the paper makes them.
-func (s *Scene) paints(css string) string {
+// paints has the page's own colors drawn like those of cards, where pure ones
+// stand for a panel's inks.
+func paints(css string) string {
 	var out strings.Builder
 	end := 0
 	for _, at := range hexInCSS.FindAllStringIndex(css, -1) {
@@ -477,11 +477,11 @@ func (s *Scene) paints(css string) string {
 			color = fmt.Sprintf("#%c%c%c%c%c%c", color[1], color[1], color[2], color[2], color[3], color[3])
 		}
 		if named := pure[color]; named == "" {
-			out.WriteString(s.shade(color))
+			out.WriteString(color)
 		} else if named == White {
 			out.WriteString("#fff")
 		} else {
-			out.WriteString(s.seen("#" + string([]byte{color[1], color[3], color[5]})))
+			out.WriteString(natural("#" + string([]byte{color[1], color[3], color[5]})))
 		}
 	}
 	out.WriteString(css[end:])

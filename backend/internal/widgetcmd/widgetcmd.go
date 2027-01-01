@@ -284,10 +284,7 @@ func preview(w *widget.Widget, to string, out io.Writer) error {
 			return
 		}
 		// As a frame is sent it
-		options := processor.MapProcessingSettings(nil, nil, v.panel.colors)
-		if v.size == widget.SizeCard {
-			options = processor.MapFlatSettings(nil, v.panel.colors)
-		}
+		options := processor.MapPageSettings(nil, nil, v.panel.colors)
 		options["dimension"] = fmt.Sprintf("%dx%d", v.width, v.height)
 		options["format"] = "png"
 		options["use-perceived-output"] = ""

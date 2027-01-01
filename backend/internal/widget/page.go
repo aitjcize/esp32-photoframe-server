@@ -213,21 +213,9 @@ func (i Inks) colors() [][2]string {
 	return [][2]string{{"red", red}, {"yellow", yellow}, {"blue", blue}, {"green", green}}
 }
 
-// flatBrightness is how bright a panel's paper is: what isn't drawn in one of
-// its inks is made as much darker, or it would be washed out.
-const flatBrightness = 0.78
-
-func (s *Scene) darkens() bool { return !HasPhoto(s.Layout) && s.Inks != InksAny && !s.Preview }
-
 // variables are the CSS variables an item's widget can use.
 func (s *Scene) variables(item Item) [][2]string {
 	overlay := s.Layout == LayoutOverlay || item.Zone == SizeOverlay
-	// The converter does the same to a page with a photo as a whole, and so
-	// does a frame that finds the colors itself
-	brightness := "1"
-	if s.darkens() {
-		brightness = fmt.Sprint(flatBrightness)
-	}
 	paper, ink, accent := s.itemColors(item)
 	colors := s.Inks.colors()
 	if item.Zone == ZoneCards && s.colorOf(item) != White {
@@ -250,26 +238,27 @@ func (s *Scene) variables(item Item) [][2]string {
 		onAccent = readableOn(accent)
 	}
 	for i := range colors {
-		colors[i][1] = s.seen(colors[i][1])
+		colors[i][1] = natural(colors[i][1])
 	}
 	scale := item.Scale
 	if scale == 0 {
 		scale = 1
 	}
 	return append(append(s.textSizes(overlay, scale), colors...), [][2]string{
-		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"on-accent", s.seen(onAccent)}, {"photo-brightness", brightness},
+		{"paper", natural(paper)}, {"ink", natural(ink)}, {"accent", natural(accent)}, {"on-accent", natural(onAccent)},
 	}...)
 }
 
-// onPanel is about what a panel's inks look like, as the clients' color
-// pickers show them too: far from the pure colors that stand for them.
-var onPanel = map[string]string{
-	"#000": "#222222", "#f00": "#b3261e", "#ff0": "#f2c318", "#00f": "#2a5db0", "#0f0": "#3d7a4a",
+// inkLooks is about what a panel's inks look like, as the clients' color pickers
+// show them too. The converter makes each of that ink alone, or nearly so.
+var inkLooks = map[string]string{
+	"#f00": "#b3260e", "#ff0": "#ffec30", "#00f": "#2a4db0", "#0f0": "#3d8a4a",
 }
 
-// seen is a color as CSS: in a preview as it will look.
-func (s *Scene) seen(color string) string {
-	if look := onPanel[color]; s.Preview && look != "" {
+// natural is a color as it is drawn, where the pure ones stand for the inks. The
+// converter sees to what a panel needs, as it does for photos.
+func natural(color string) string {
+	if look := inkLooks[color]; look != "" {
 		return look
 	}
 	return color
@@ -378,7 +367,7 @@ func (i Inks) card(color string) (paper, ink, accent string) {
 // color is the page's business.
 func (s *Scene) picked(item Item, color, paper string) string {
 	pen := s.pen(color)
-	if clear := s.Layout == LayoutHTML && item.Color == ""; pen == paper && !clear {
+	if clear := s.Layout == LayoutHTML && item.Color == ""; natural(pen) == natural(paper) && !clear {
 		return ""
 	}
 	return pen
@@ -424,7 +413,7 @@ func (s *Scene) pen(color string) string {
 		}
 		return "#fff"
 	}
-	return s.shade(color)
+	return color
 }
 
 // isDark reports whether white is easier to read on #rrggbb than black.
@@ -448,24 +437,10 @@ func (s *Scene) mixed(color string) (paper, ink, accent string) {
 		}
 		return s.Inks.card(White)
 	}
-	paper = s.shade(color)
 	if dark {
-		return paper, "#fff", "#fff"
+		return color, "#fff", "#fff"
 	}
-	return paper, "#000", "#000"
-}
-
-// shade is a color that isn't one of the inks, #rrggbb, as it is drawn.
-func (s *Scene) shade(color string) string {
-	if !s.darkens() {
-		return color
-	}
-	var rgb [3]uint8
-	_, _ = fmt.Sscanf(color, "#%02x%02x%02x", &rgb[0], &rgb[1], &rgb[2])
-	for i := range rgb {
-		rgb[i] = uint8(math.Round(float64(rgb[i]) * flatBrightness))
-	}
-	return fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
+	return color, "#000", "#000"
 }
 
 // Check tells what is wrong with the page.

@@ -414,9 +414,6 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 		Photo: img, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors,
 	}
 	if page != nil {
-		pic.Tone = func(photo image.Image) (image.Image, error) {
-			return h.processor.TonePhoto(photo, settings, palette, colors)
-		}
 		painted, err := h.pages.PaintPage(c.Request().Context(), page, device, pic)
 		if err != nil {
 			h.pushWithoutImage(c, device)
@@ -464,7 +461,7 @@ func (h *ImageHandler) ServeImage(c echo.Context) error {
 
 	headerOpts := h.processor.MapProcessingSettings(settings, palette, colors)
 	if page != nil {
-		headerOpts = h.processor.MapFlatSettings(palette, colors)
+		headerOpts = h.processor.MapPageSettings(settings, palette, colors)
 	}
 	for k, v := range headerOpts {
 		procOptions[k] = v

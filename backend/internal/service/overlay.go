@@ -96,9 +96,6 @@ type PagePicture struct {
 	DisplayMode   string // "cover" or "fit"
 	Width, Height int    // As the frame hangs
 	Colors        ColorModel
-	// Tone prepares a photo for the panel, on a page that is converted as it
-	// is; nil leaves it
-	Tone func(image.Image) (image.Image, error)
 	// Chosen has a preview show this photo as Item, in place of one it finds
 	Chosen *ChosenPhoto
 	// Examples has a preview show made-up data and photos only
