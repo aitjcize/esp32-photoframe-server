@@ -632,8 +632,12 @@ describe('PageEditor', () => {
     ];
     const offered = async () => {
       await vi.waitFor(() => expect(rows()).toHaveLength(0));
-      await click(findButton('Add widget', editor));
-      await vi.waitFor(() => expect(rows()).not.toHaveLength(0));
+      // A dialog that just closed can close the menu again
+      await vi.waitFor(async () => {
+        const add = findButton('Add widget', editor)!;
+        if (add.getAttribute('aria-expanded') !== 'true') await click(add);
+        expect(rows()).not.toHaveLength(0);
+      });
       return rows().map((i) => i.textContent);
     };
     const before = await offered();
