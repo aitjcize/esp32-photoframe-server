@@ -143,35 +143,10 @@ func views(w *widget.Widget) []view {
 	return out
 }
 
-// places are where a widget of each size is drawn alone.
-var places = map[string]struct{ layout, zone string }{
-	widget.SizeStrip:   {widget.LayoutStrip, widget.ZoneBody},
-	widget.SizeOverlay: {widget.LayoutOverlay, widget.ZoneStart},
-	widget.SizePanel:   {widget.LayoutPanel, widget.ZoneBody},
-	widget.SizeCard:    {widget.LayoutDashboard, widget.ZoneCards},
-}
-
-// cards are the shapes a card is drawn in, on one dashboard.
-var cards = []string{"", "", widget.CardWide}
-
 func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image, []widget.Drawn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	at := places[v.size]
-	shapes := []string{""}
-	if v.size == widget.SizeCard {
-		shapes = cards
-	}
-	var items []widget.Item
-	for _, card := range shapes {
-		items = append(items, widget.Item{Zone: at.zone, Card: card, Widget: w, Sample: !noData, NoData: noData})
-	}
-	res, err := p.Paint(ctx, widget.Scene{
-		Page:  widget.Page{Layout: at.layout, Items: items},
-		Width: v.width, Height: v.height, Photo: widget.SamplePhoto(), Inks: v.panel.colors.Inks(),
-		// Always the same, so that pictures can be compared
-		Now: time.Date(2026, 12, 31, 9, 30, 0, 0, time.UTC),
-	})
+	res, err := p.Paint(ctx, widget.SampleScene(w, v.size, v.width, v.height, v.panel.colors.Inks(), noData))
 	if err != nil {
 		return nil, nil, err
 	}

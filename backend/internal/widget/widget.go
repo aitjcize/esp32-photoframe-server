@@ -1,7 +1,9 @@
 package widget
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,14 +12,16 @@ import (
 	"sync"
 )
 
-// maxFileSize bounds each file of a widget.
-const maxFileSize = 512 << 10
+// MaxFile bounds each file of a widget.
+const MaxFile = 512 << 10
 
 // Widget is a widget ready to draw.
 type Widget struct {
 	Manifest
 	HTML   string `json:"-"`
 	Sample Sample `json:"-"`
+	// Made is the same only for the same files
+	Made string `json:"-"`
 }
 
 // Sample is a sample.json: made-up settings and data, for previews and checks.
@@ -28,19 +32,22 @@ type Sample struct {
 
 // Load reads the widget in a folder and tells everything wrong with its files.
 func Load(folder fs.FS) (*Widget, error) {
+	made := sha256.New()
 	read := func(name string) ([]byte, error) {
 		f, err := folder.Open(name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: missing or not readable", name)
 		}
 		defer f.Close()
-		raw, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
+		raw, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		if len(raw) > maxFileSize {
-			return nil, fmt.Errorf("%s: larger than %d KB", name, maxFileSize>>10)
+		if len(raw) > MaxFile {
+			return nil, fmt.Errorf("%s: larger than %d KB", name, MaxFile>>10)
 		}
+		fmt.Fprintln(made, name, len(raw))
+		made.Write(raw)
 		return raw, nil
 	}
 	var w Widget
@@ -76,6 +83,7 @@ func Load(folder fs.FS) (*Widget, error) {
 			}
 		}
 	}
+	w.Made = hex.EncodeToString(made.Sum(nil))
 	return &w, errors.Join(errs...)
 }
 
@@ -120,13 +128,24 @@ var core = sync.OnceValue(func() map[string]*Widget {
 })
 
 // Find is the widget of that id, or nil.
-func Find(id string) *Widget { return core()[id] }
+func Find(id string) *Widget {
+	if w := core()[id]; w != nil {
+		return w
+	}
+	if one := library.Load().Find(id); one != nil {
+		return one.Widget
+	}
+	return nil
+}
 
 // All are the widgets there are, in the order to offer them.
 func All() []*Widget {
 	out := make([]*Widget, 0, len(coreIDs))
 	for _, id := range coreIDs {
-		out = append(out, Find(id))
+		out = append(out, core()[id])
+	}
+	for _, one := range library.Load().All() {
+		out = append(out, one.Widget)
 	}
 	return out
 }

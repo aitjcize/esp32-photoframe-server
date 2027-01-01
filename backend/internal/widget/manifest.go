@@ -490,3 +490,28 @@ func sortedKeys[V any](m map[string]V) []string {
 	slices.Sort(keys)
 	return keys
 }
+
+// reads says what a source gives a widget, where that is somebody's own.
+var reads = map[string]string{
+	"photo":     "When the photo beside it was taken",
+	"weather":   "The weather at a place you pick",
+	"calendar":  "The events of a calendar you pick",
+	FromState:   "Values of Home Assistant that you pick",
+	FromStates:  "Values of Home Assistant that you pick",
+	FromHistory: "Past values of Home Assistant that you pick",
+	FromEvents:  "The events of a calendar in Home Assistant that you pick",
+	FromTodo:    "A to-do list in Home Assistant that you pick",
+	FromCamera:  "The picture of a camera in Home Assistant that you pick",
+}
+
+// Reads tells in words what the widget gets to see, for whoever installs it.
+func (m *Manifest) Reads() []string {
+	out := []string{}
+	for _, name := range sortedKeys(m.Data) {
+		if what := reads[m.Data[name].From]; what != "" && !slices.Contains(out, what) {
+			out = append(out, what)
+		}
+	}
+	slices.Sort(out)
+	return out
+}

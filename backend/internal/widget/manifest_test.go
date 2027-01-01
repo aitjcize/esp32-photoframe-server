@@ -94,7 +94,7 @@ func TestLoadTellsWhatIsWrongWithTheFiles(t *testing.T) {
 	assert.ErrorContains(t, err, "widget.yaml has no setting colour")
 	_, err = Load(folder(goodManifest, "", `{`))
 	assert.ErrorContains(t, err, "sample.json")
-	_, err = Load(folder(goodManifest, strings.Repeat("a", maxFileSize+1), good))
+	_, err = Load(folder(goodManifest, strings.Repeat("a", MaxFile+1), good))
 	assert.ErrorContains(t, err, "widget.html: larger than 512 KB")
 	_, err = Load(fstest.MapFS{})
 	for _, name := range []string{"widget.yaml", "widget.html", "sample.json"} {
