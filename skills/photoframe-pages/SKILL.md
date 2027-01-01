@@ -5,7 +5,7 @@ description: Design, preview and save pages for e-paper photo frames on the user
 
 # Pages for a photo frame
 
-A page is what an e-paper frame shows: HTML and CSS, with widgets that the server fills. All frames can share it. Which photos, calendar, place or Home Assistant entity a widget shows is chosen for each frame, never in the HTML: by you with `pages.py show` if the token allows it, or by the user in the server's web page or app.
+A page is what an e-paper frame shows: HTML and CSS, with widgets that the server fills. All frames can share it. Which photos, calendar, place or Home Assistant entity a widget shows is chosen for each frame, never in the HTML: by you with `pages.py show`, or by the user in the server's web page or app.
 
 Read [PAGE_HTML.md](PAGE_HTML.md) before you write one. It has all the widgets, their settings, sizes, colors and examples.
 
@@ -23,7 +23,7 @@ Read [PAGE_HTML.md](PAGE_HTML.md) before you write one. It has all the widgets, 
 | `pages.py save page.html --name "Kitchen"`            | Adds it as a new page                                                                               |
 | `pages.py save page.html --page 3`                    | Changes page 3. `--name` also renames it                                                            |
 
-With a token for pages **and frames**, `pages.py frames` also lists each frame's schedules and what they show, and there is more:
+`pages.py frames` also lists each frame's schedules and what they show. To put a page on one:
 
 | Command                                             | What it does                                                                 |
 | --------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -38,7 +38,7 @@ Inks are `spectra6` (black, white, red, yellow, blue, green), `bwry` (black, whi
 
 If a command says that it isn't connected, ask the user to do this, with the full path of the script:
 
-1. In the server's web page, open **Settings > Security > Access tokens** and generate one that is used by **AI agent, for pages and frames**, or **AI agent, for pages** if you are only to design them. With the first you see the names of their albums, calendars and Home Assistant entities.
+1. In the server's web page, open **Settings > Security > Access tokens** and generate one that is used by **AI agent**. With it you see the names of their albums, calendars and Home Assistant entities. The skill for widgets uses the same one: a login with either is for both.
 2. In a terminal of their own, run `python3 /full/path/to/scripts/pages.py login`. It asks for the server's address, such as `http://homeassistant.local:9607`, and for the token.
 
 The token is a secret: don't ask for it in the chat, and don't read or print the file it is kept in. If a sandbox keeps you from reaching the server, ask the user to allow it.
@@ -51,9 +51,9 @@ The token is a secret: don't ask for it in the chat, and don't read or print the
 4. Run `pages.py preview` and **look at every picture**. Previews have an example photo, date, values and events in place of the user's own, whatever the settings say: a chart looks the same for 24 and for 48 hours. They are smooth, where a frame mixes other colors than its inks from dots that you can see up close.
 5. Improve it and look again, until nothing is cut off, overlapping, too small or lost in empty space. Mention what you couldn't solve.
 6. Show the user a picture, or say where it is, and ask before you save. Changing a page changes it on every frame in its list, so name those frames when you ask.
-7. After saving, put it on the frame as below. If your token is only for pages, say what is left for the user: on the frame, choose the page as the source of a schedule, then what each of its widgets and placeholders shows. Two widgets for the same sensor are chosen one by one.
+7. After saving, put it on the frame as below. Two widgets for the same sensor are chosen one by one.
 
-You can't delete a page.
+You can't delete a page. If no widget shows what the user wants, build one with the skill `photoframe-widgets`, add it, and come back to put it on the page.
 
 ## Putting it on a frame
 

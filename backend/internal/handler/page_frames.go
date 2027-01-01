@@ -26,7 +26,7 @@ type framePanel struct {
 	DisplayType string `json:"display_type"`
 	// Not for a key that only builds pages. Rotates: it changes its picture by
 	// itself
-	Rotates   *bool           `json:"rotates,omitempty"`
+	Rotates   bool            `json:"rotates"`
 	Schedules []frameSchedule `json:"schedules,omitempty"`
 }
 
@@ -39,8 +39,7 @@ type frameSchedule struct {
 }
 
 // Frames lists the frames with their size and inks, for the display_type of a
-// preview. Who may put pages on them also gets their schedules, and what those
-// show now.
+// preview, and with their schedules and what those show now.
 // GET /api/pages/frames
 func (h *PagesHandler) Frames(c echo.Context) error {
 	var devices []model.Device
@@ -55,23 +54,21 @@ func (h *PagesHandler) Frames(c echo.Context) error {
 			w, hgt = hgt, w
 		}
 		one := framePanel{namedDevice: named, Width: w, Height: hgt, DisplayType: d.DisplayType}
-		if c.Get("scope") != model.ScopePages {
-			schedules, rotates, err := h.schedules(c, d)
-			if err != nil {
-				return respondPageError(c, err)
-			}
-			one.Rotates = &rotates
-			for _, s := range schedules {
-				shown := frameSchedule{ID: s.ID, Cron: s.Cron, Here: s.Here}
-				if s.Here {
-					now, err := service.ShownOn(h.db, d, s.ID)
-					if err != nil {
-						return respondPageError(c, err)
-					}
-					shown.Shown = &now
+		schedules, rotates, err := h.schedules(c, d)
+		if err != nil {
+			return respondPageError(c, err)
+		}
+		one.Rotates = rotates
+		for _, s := range schedules {
+			shown := frameSchedule{ID: s.ID, Cron: s.Cron, Here: s.Here}
+			if s.Here {
+				now, err := service.ShownOn(h.db, d, s.ID)
+				if err != nil {
+					return respondPageError(c, err)
 				}
-				one.Schedules = append(one.Schedules, shown)
+				shown.Shown = &now
 			}
+			one.Schedules = append(one.Schedules, shown)
 		}
 		out = append(out, one)
 	}

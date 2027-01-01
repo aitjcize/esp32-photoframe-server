@@ -274,10 +274,10 @@ func TestPicturesOfAWidget(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, a.admin(http.MethodGet, "/api/widgets/ann/none/pictures", nil).Code)
 }
 
-// The key of an agent that makes widgets is for the owner's own ones only.
-func TestKeyForWidgets(t *testing.T) {
+// An agent makes and changes the owner's own widgets only.
+func TestAgentMakesWidgets(t *testing.T) {
 	a := newTestApp(t)
-	key := a.agent("widgets")
+	key := a.agent()
 	ask := func(method, path string, body any) *httptest.ResponseRecorder {
 		return a.request(method, path, body, key)
 	}
@@ -311,20 +311,12 @@ func TestKeyForWidgets(t *testing.T) {
 	}
 	for path, method := range map[string]string{
 		"/api/widgets/look": http.MethodPost, "/api/widgets/local/clock": http.MethodDelete, "/api/widgets/core/date/copy": http.MethodPost,
-		"/api/widgets/core/date/pictures": http.MethodGet, "/api/pages": http.MethodGet, "/api/widgets": http.MethodGet,
-		"/api/layout-preview": http.MethodPost, "/api/devices": http.MethodGet, "/api/settings": http.MethodGet,
-		"/api/home-assistant/entities": http.MethodGet, "/api/auth/tokens": http.MethodGet,
+		"/api/widgets/core/date/pictures": http.MethodGet, "/api/devices": http.MethodGet, "/api/settings": http.MethodGet,
+		"/api/auth/tokens": http.MethodGet,
 	} {
 		rec := ask(method, path, nil)
 		assert.Equal(t, http.StatusForbidden, rec.Code, path)
-		assert.Contains(t, rec.Body.String(), "only for making widgets", path)
-	}
-	// Nor do other agents reach widgets
-	for _, scope := range []string{"pages", "frames"} {
-		other := a.agent(scope)
-		for _, path := range []string{"install", "try"} {
-			assert.Equal(t, http.StatusForbidden, a.request(http.MethodPost, "/api/widgets/"+path, upload(t, "x.zip", clockZip(t, "local/other", "1.0.0"), nil), other).Code)
-		}
+		assert.Contains(t, rec.Body.String(), "only for making pages and widgets", path)
 	}
 }
 
@@ -338,7 +330,7 @@ type tried struct {
 
 func TestTryAWidget(t *testing.T) {
 	a := newTestApp(t)
-	key := a.agent("widgets")
+	key := a.agent()
 	try := func(raw []byte, pictures string) tried {
 		rec := a.request(http.MethodPost, "/api/widgets/try", upload(t, "x.zip", raw, map[string]string{"pictures": pictures}), key)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())

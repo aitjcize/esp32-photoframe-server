@@ -37,7 +37,7 @@ They use only the widget's sample data. You don't get to see the user's own, and
 
 **The first time,** if a command says that it isn't connected, ask the user to do this, with the full path of the script:
 
-1. In the server's web page, open **Settings > Security > Access tokens** and generate one that is used by **AI agent, for widgets**.
+1. In the server's web page, open **Settings > Security > Access tokens** and generate one that is used by **AI agent**. The skill for pages uses the same one: a login with either is for both.
 2. In a terminal of their own, run `python3 /full/path/to/scripts/widgets.py login`. It asks for the server's address, such as `http://homeassistant.local:9607`, and for the token.
 
 The token is a secret: don't ask for it in the chat, and don't read or print the file it is kept in. If a sandbox keeps you from reaching the server, ask the user to allow it.

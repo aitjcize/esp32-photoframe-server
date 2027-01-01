@@ -145,15 +145,13 @@ describe('SecurityTab device tokens', () => {
     expect(inputByLabel('Token name (e.g. Living Room Frame)').value).toBe('');
   });
 
-  it.each([
-    ['pages', "can't delete pages", 'AI agent, for pages'],
-    ['frames', 'which page a frame shows', 'AI agent, for pages and frames'],
-    ['widgets', 'see them with made-up data', 'AI agent, for widgets'],
-  ])('makes one for an agent, for %s', async (scope, about, title) => {
+  it('makes one for an AI agent', async () => {
+    const scope = 'agent';
+    const about = 'pages and widgets';
     const agent = { id: 9, name: 'Agent', device_id: null, scope };
     await mountTab({
       'GET auth/tokens': { data: [agent] },
-      'POST auth/tokens': { data: { token: 'for-pages' } },
+      'POST auth/tokens': { data: { token: 'for-the-agent' } },
     });
     await typeInto(inputByLabel('Token name (e.g. Living Room Frame)'), 'A');
     expect(bodyText()).not.toContain(about);
@@ -175,7 +173,7 @@ describe('SecurityTab device tokens', () => {
     expect(document.querySelector('tbody .v-select')).toBeNull();
     expect(
       document.querySelector('tbody td:nth-child(2)')!.textContent!.trim()
-    ).toBe(title);
+    ).toBe('AI agent');
     await click(findButton('Revoke'));
     expect(bodyText()).toContain('The agent will lose access.');
   });

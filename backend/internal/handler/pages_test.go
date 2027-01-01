@@ -307,8 +307,7 @@ func TestPreviewWithAChosenPhoto(t *testing.T) {
 	a.uploadPhoto(80, 48)
 	var img model.Image
 	require.NoError(t, a.db.First(&img).Error)
-	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
-	key := decodeJSON[map[string]string](t, rec)["token"]
+	key := a.agent()
 	page := dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/photo"}, map[string]any{"id": "b", "zone": "cards", "widget": "core/date"})
 	look := func(token string, image uint, item string) int {
 		return a.request(http.MethodPost, "/api/layout-preview", map[string]any{
@@ -460,17 +459,19 @@ func TestServePageWithPhotos(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, a.request(http.MethodGet, "/image", nil, token).Code)
 }
 
-var routesForPages = []string{
+var routesForAgents = []string{
 	"GET /api/widgets", "GET /api/pages", "GET /api/pages/frames", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
 	"POST /api/layout-preview",
+	"GET /api/pages/choices", "PUT /api/pages/:id/frames/:frame", "GET /api/home-assistant/entities", "GET /api/weather/places",
+	"GET /api/widgets/installed", "POST /api/widgets/try", "POST /api/widgets/install", "GET /api/widgets/:author/:name/zip",
 }
 
 // reached is what a key can do of all there is: a new route is not for an
-// agent unless it is added to its list.
+// agent unless it is added to the list.
 func (a *testApp) reached(key string) []string {
 	out := []string{}
 	for _, route := range a.e.Routes() {
-		path := strings.NewReplacer(":id", "999", ":sid", "aaaaaaaa", ":source", "gallery", ":session", "x", ":frame", "999", "*", "x").Replace(route.Path)
+		path := strings.NewReplacer(":author", "core", ":name", "date", ":id", "999", ":sid", "aaaaaaaa", ":source", "gallery", ":session", "x", ":frame", "999", "*", "x").Replace(route.Path)
 		if strings.HasPrefix(route.Method, "echo") {
 			continue // What answers where there is no route
 		}
@@ -490,29 +491,28 @@ func (a *testApp) reached(key string) []string {
 	return out
 }
 
-// A key to build pages with reaches that and nothing else.
-func TestKeyForPages(t *testing.T) {
+// An agent's key reaches pages, widgets and what frames show, and nothing else.
+func TestKeyForAnAgent(t *testing.T) {
 	a := newTestApp(t)
-	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	key := decodeJSON[map[string]string](t, rec)["token"]
-	for _, bad := range []map[string]any{{"scope": "all"}, {"scope": "pages", "device_id": 1}} {
+	key := a.agent()
+	for _, bad := range []map[string]any{{"scope": "all"}, {"scope": "agent", "device_id": 1}} {
 		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodPost, "/api/auth/tokens", bad).Code, bad)
 	}
 
-	assert.ElementsMatch(t, routesForPages, a.reached(key))
+	assert.ElementsMatch(t, routesForAgents, a.reached(key))
 
-	rec = a.request(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html", "html": "<p>Hi</p>"}, key)
+	rec := a.request(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html", "html": "<p>Hi</p>"}, key)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Contains(t, a.request(http.MethodGet, pagesPath, nil, key).Body.String(), `"Mine"`)
 	_, frame := a.device(model.Device{Name: "Hall", Host: "192.0.2.7", Width: 800, Height: 480, Orientation: "portrait", DisplayType: "bw"})
-	assert.JSONEq(t, `[{"id":1,"name":"Hall","width":480,"height":800,"display_type":"bw"}]`,
-		a.request(http.MethodGet, pagesPath+"/frames", nil, key).Body.String(), "and nothing else of them")
+	frames := a.request(http.MethodGet, pagesPath+"/frames", nil, key).Body.String()
+	assert.Contains(t, frames, `"name":"Hall","width":480,"height":800,"display_type":"bw"`)
+	assert.NotContains(t, frames, "192.0.2.7")
 	assert.Equal(t, http.StatusForbidden, a.request(http.MethodGet, pagesPath, nil, frame).Code, "a frame's key")
 }
 
 // Nor do its previews show what there is at home, also if one was just drawn.
-func TestPreviewForAKeyForPages(t *testing.T) {
+func TestPreviewForAnAgent(t *testing.T) {
 	needsChrome(t)
 	a := newTestApp(t)
 	a.home(map[string]string{
@@ -520,8 +520,7 @@ func TestPreviewForAKeyForPages(t *testing.T) {
 		"/api/states/sensor.a": `{"entity_id":"sensor.a","state":"17.3","attributes":{"friendly_name":"Attic","unit_of_measurement":"°C"}}`,
 	})
 	a.uploadPhoto(80, 48)
-	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
-	key := decodeJSON[map[string]string](t, rec)["token"]
+	key := a.agent()
 	look := func(token string) (said string, picture []byte) {
 		rec := a.request(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480, "page": dashboard(
 			map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}},
@@ -566,6 +565,6 @@ func TestPreviewForAKeyForPages(t *testing.T) {
 		assert.NotContains(t, rec.Body.String(), "album_ids", path)
 	}
 	// Nor can one be written into a page for all to read
-	rec = ask(a.token, pagesPath, map[string]any{"name": "x", "layout": "html", "html": `<widget type="core/ha-value" entity="sensor.a"></widget>`})
+	rec := ask(a.token, pagesPath, map[string]any{"name": "x", "layout": "html", "html": `<widget type="core/ha-value" entity="sensor.a"></widget>`})
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }

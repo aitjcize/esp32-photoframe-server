@@ -63,9 +63,9 @@ func respondWidgetError(c echo.Context, err error) error {
 	return respondError(c, status, what)
 }
 
-// byAgent tells whether a key to make widgets with is used. It is for the
-// owner's own ones only.
-func byAgent(c echo.Context) bool { return c.Get("scope") == model.ScopeWidgets }
+// byAgent tells whether an AI agent's key is used. It is for the owner's own
+// widgets only.
+func byAgent(c echo.Context) bool { return c.Get("scope") == model.ScopeAgent }
 
 func isLocal(id string) bool { return strings.HasPrefix(id, widget.Local+"/") }
 

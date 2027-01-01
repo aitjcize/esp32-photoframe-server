@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
 	"time"
 
@@ -21,9 +20,9 @@ const (
 	evening = "bbbbbbbb"
 )
 
-func (a *testApp) agent(scope string) string {
+func (a *testApp) agent() string {
 	a.t.Helper()
-	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": scope})
+	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "agent"})
 	require.Equal(a.t, http.StatusOK, rec.Code, rec.Body.String())
 	return decodeJSON[map[string]string](a.t, rec)["token"]
 }
@@ -60,13 +59,6 @@ func (a *testApp) framesFor(key string) framesAnswer {
 	return decodeJSON[framesAnswer](a.t, rec)
 }
 
-func TestKeyForPagesAndFrames(t *testing.T) {
-	a := newTestApp(t)
-	assert.ElementsMatch(t, append(slices.Clone(routesForPages),
-		"GET /api/pages/choices", "PUT /api/pages/:id/frames/:frame", "GET /api/home-assistant/entities", "GET /api/weather/places",
-	), a.reached(a.agent("frames")))
-}
-
 // A calendar is found by its name, and only one there is can be shown.
 func TestAgentPutsACalendarOnAFrame(t *testing.T) {
 	a := newTestApp(t)
@@ -85,7 +77,7 @@ func TestAgentPutsACalendarOnAFrame(t *testing.T) {
 	account := model.Connection{Source: model.SourceGoogleCalendar, Name: "Mine", Enabled: true, State: string(signedIn)}
 	require.NoError(t, a.db.Create(&account).Error)
 	d := a.hall(model.Device{Source: model.SourceGallery})
-	key := a.agent("frames")
+	key := a.agent()
 
 	rec := a.request(http.MethodGet, pagesPath+"/choices", nil, key)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -113,7 +105,7 @@ func TestAgentPutsAPageOnAFrame(t *testing.T) {
 	a.home(map[string]string{"/api/states": `[{"entity_id":"sensor.living","state":"21.7","attributes":{"friendly_name":"Living Room"}}]`})
 	require.NoError(t, a.db.Create(&model.Album{Source: model.SourceGallery, Name: "Kids"}).Error)
 	d := a.hall(model.Device{Source: model.SourceGallery, RotationOrder: model.RotationNewestFirst, WeatherLat: 25.03, WeatherLon: 121.56})
-	key := a.agent("frames")
+	key := a.agent()
 	page := a.page(map[string]any{"name": "Living", "layout": "html", "html": `<widget id="photo" type="core/photo"></widget>
 <widget id="chart" type="core/ha-chart"></widget><widget id="sky" type="core/weather"></widget>
 <placeholder id="more" label="More"></placeholder>`})
@@ -204,7 +196,7 @@ func TestAgentChangesWhatIsInAPlaceholder(t *testing.T) {
 	a := newTestApp(t)
 	a.home(map[string]string{"/api/states": `[{"entity_id":"sensor.a"},{"entity_id":"sensor.b"}]`})
 	d := a.hall(model.Device{Source: model.SourceGallery})
-	key := a.agent("frames")
+	key := a.agent()
 	page := a.page(map[string]any{"name": "Day", "layout": "html",
 		"html": `<placeholder id="x" label="X"></placeholder><placeholder id="y" type="core/ha-value" label="Y"></placeholder>`})
 	show := func(id, kind string, settings map[string]any) (int, string) {
@@ -235,7 +227,7 @@ func TestAgentChangesWhatIsInAPlaceholder(t *testing.T) {
 func TestAgentDoesNotSpreadAIPictures(t *testing.T) {
 	a := newTestApp(t)
 	d := a.hall(model.Device{Source: model.SourceAIGeneration, AIPrompt: "My secret garden"})
-	key := a.agent("frames")
+	key := a.agent()
 	assert.NotContains(t, a.request(http.MethodGet, pagesPath+"/frames", nil, key).Body.String(), "secret")
 	page := a.page(map[string]any{"name": "Photo", "layout": "html", "html": `<widget id="p" type="core/photo"></widget>`})
 	rec := a.request(http.MethodPut, fmt.Sprintf("%s/%d/frames/%d", pagesPath, page.ID, d.ID), map[string]any{"schedule": morning}, key)
@@ -249,7 +241,7 @@ func TestAgentPutsAPageOnAnOldFrame(t *testing.T) {
 	d, token := a.device(model.Device{Name: "Old"})
 	require.NoError(t, a.db.Model(&d).Update("device_config",
 		fmt.Sprintf(`{"auto_rotate":false,"rotate_cron":["0 * * * *"],"rotation_mode":"url","image_url":"http://server/image","access_token":%q}`, token)).Error)
-	key := a.agent("frames")
+	key := a.agent()
 	frame := a.framesFor(key)[0]
 	assert.False(t, *frame.Rotates)
 	require.Len(t, frame.Schedules, 1)
@@ -268,7 +260,7 @@ func TestScheduleSetUpHereIsFromHere(t *testing.T) {
 	d, _ := a.device(model.Device{})
 	require.NoError(t, a.db.Model(&d).Update("device_config",
 		`{"rotate_schedules":[{"id":"aaaaaaaa","cron":[],"source":"url","url":"http://server/image","access_token":"other"}]}`).Error)
-	key := a.agent("frames")
+	key := a.agent()
 	assert.False(t, a.framesFor(key)[0].Schedules[0].Here)
 	// A token made by hand lets the frame in, a key of an agent doesn't
 	with := func(token string) bool {
@@ -300,7 +292,7 @@ func TestChoicesForAgents(t *testing.T) {
 	photo := model.Image{Source: model.SourceImmich, ConnectionID: &immich.ID}
 	require.NoError(t, a.db.Create(&photo).Error)
 	require.NoError(t, a.db.Create(&model.ImageAlbumMembership{ImageID: photo.ID, AlbumID: kids.ID}).Error)
-	rec := a.request(http.MethodGet, pagesPath+"/choices", nil, a.agent("frames"))
+	rec := a.request(http.MethodGet, pagesPath+"/choices", nil, a.agent())
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.JSONEq(t, fmt.Sprintf(`{"photos":[{"source":"gallery","name":"Gallery","albums":[]},
 		{"source":"immich","connection_id":%d,"name":"Home","albums":[{"id":%d,"name":"Kids","photos":1}]}],

@@ -120,15 +120,15 @@ func TestAPasswordCheckedBeforeItChangedIsRefused(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-// A key to build pages with is never taken for a frame's, nor made one.
-func TestPagesToken(t *testing.T) {
+// An agent's key is never taken for a frame's, nor made one.
+func TestAgentToken(t *testing.T) {
 	svc := NewAuthService(setupAuthDB(t), "s")
 	u := adminUser(t, svc)
-	token, err := svc.GenerateAgentToken(u.ID, u.Username, "Hall", model.ScopePages)
+	token, err := svc.GenerateAgentToken(u.ID, u.Username, "Hall")
 	require.NoError(t, err)
 	claims, err := svc.ValidateToken(token)
 	require.NoError(t, err)
-	assert.Equal(t, model.ScopePages, claims.Scope)
+	assert.Equal(t, model.ScopeAgent, claims.Scope)
 	// To a server from before scopes it is a key of no frame. As a login it
 	// would stand for the session with its number.
 	assert.True(t, claims.IsDevice())

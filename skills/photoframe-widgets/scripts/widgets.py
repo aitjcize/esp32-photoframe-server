@@ -16,9 +16,10 @@ import urllib.request
 import uuid
 import zipfile
 
+# The skills for pages and for widgets share it: a login with one is for both
 CONFIG = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
-    "photoframe-widgets.json",
+    "photoframe-agent.json",
 )
 # All the files a widget has. The last two it can do without
 FILES = ("widget.yaml", "widget.html", "sample.json", "README.md", "LICENSE")

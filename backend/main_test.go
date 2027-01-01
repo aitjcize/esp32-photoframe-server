@@ -198,7 +198,7 @@ func TestBackfillDeviceTokensMatchesByUniqueName(t *testing.T) {
 		{Name: "Kitchen", UserID: 1},
 		{Name: "Twin", UserID: 1},
 		{Name: "Nobody", UserID: 1},
-		{Name: "Kitchen", UserID: 1, Scope: model.ScopePages},
+		{Name: "Kitchen", UserID: 1, Scope: model.ScopeAgent},
 	}
 	for i := range keys {
 		require.NoError(t, database.Create(&keys[i]).Error)

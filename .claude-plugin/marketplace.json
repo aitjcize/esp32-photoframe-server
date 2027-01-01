@@ -4,14 +4,11 @@
   "description": "Skills for AI agents that work with ESP32 PhotoFrame",
   "plugins": [
     {
-      "name": "photoframe-pages",
-      "source": "./skills/photoframe-pages",
-      "description": "Design pages for an e-paper photo frame, see how they look and save them to your ESP32 PhotoFrame Server"
-    },
-    {
-      "name": "photoframe-widgets",
-      "source": "./skills/photoframe-widgets",
-      "description": "Build widgets for an e-paper photo frame, check and preview them, and add them to your ESP32 PhotoFrame Server"
+      "name": "photoframe",
+      "source": "./skills",
+      "description": "Design pages and build widgets for an e-paper photo frame, and put them on your frames with your ESP32 PhotoFrame Server",
+      "strict": false,
+      "skills": ["./photoframe-pages", "./photoframe-widgets"]
     }
   ]
 }

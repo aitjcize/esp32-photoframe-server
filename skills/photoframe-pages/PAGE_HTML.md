@@ -196,7 +196,7 @@ Three cards that each frame fills. With only two filled, those are wider:
 
 ### With a token for an AI agent
 
-Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent, for pages** or **AI agent, for pages and frames** (in the app: **Settings > Access tokens**). A frame's token won't do.
+Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent** (in the app: **Settings > Access tokens**). A frame's token won't do.
 
 | It can                                                                      | Request                                  |
 | --------------------------------------------------------------------------- | ---------------------------------------- |
@@ -207,9 +207,7 @@ Each request needs a token, as `Authorization: Bearer …`. Make one under **Set
 | list the frames: name, size and inks                                        | `GET /api/pages/frames`                  |
 | preview a page                                                              | `POST /api/layout-preview`               |
 
-It can do nothing else: not delete pages, and not read your photos, calendars, Home Assistant or settings. Previews made with it have examples in their place, so nothing of yours is sent to an AI company. You can revoke it in the same place.
-
-One for pages and frames can also:
+To put a page on a frame, it can:
 
 | It can                                                                     | Request                                 |
 | -------------------------------------------------------------------------- | --------------------------------------- |
@@ -220,3 +218,5 @@ One for pages and frames can also:
 | have a schedule of a frame show a page, from the frame's next picture on   | `PUT /api/pages/{id}/frames/{frame id}` |
 
 The last one takes `{"schedule": "1a2b3c4d", "spots": {"chart": {"settings": {"entity": "sensor.hall"}}}}`: by the `id` of a widget or placeholder, its settings that are chosen on each frame, and for a placeholder the `widget` in it. What you leave out stays as it is, and a new page gets the photos and the place the schedule shows now. The schedule has to get its pictures from this server already.
+
+It can also add widgets, with the script of the skill for those. It can do nothing else: not delete pages, and not read your photos, what is in your calendars, the values in Home Assistant, or your settings. Previews made with it have examples in their place. You can revoke it in the same place.

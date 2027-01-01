@@ -2,16 +2,9 @@ package model
 
 import "time"
 
-// ScopePages is the scope of a key to build pages with, as for an AI agent.
-const ScopePages = "pages"
-
-// ScopeFrames is ScopePages, and to put pages on frames: which page a schedule
-// shows, and what of the home is on it.
-const ScopeFrames = "frames"
-
-// ScopeWidgets is the scope of a key to try widgets and to add those called
-// local/, for an AI agent that makes them.
-const ScopeWidgets = "widgets"
+// ScopeAgent is the scope of an AI agent's key: it makes pages and widgets, and
+// puts pages on frames.
+const ScopeAgent = "agent"
 
 type APIKey struct {
 	ID        uint      `gorm:"primarykey" json:"id"`

@@ -54,13 +54,13 @@ func TestSkillForPages(t *testing.T) {
 	}
 
 	refused("login", "", "list")
-	key := decodeJSON[map[string]string](t, a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"}))["token"]
+	key := a.agent()
 	refused("doesn't accept the token", server.URL+"\nwrong\n", "login")
 	refused("Can't reach", "http://127.0.0.1:1\n"+key+"\n", "login")
 	elsewhere := httptest.NewServer(http.RedirectHandler(server.URL+"/api/pages", http.StatusFound))
 	defer elsewhere.Close()
 	refused("sent us on", elsewhere.URL+"\n"+key+"\n", "login")
-	kept := filepath.Join(config, "photoframe-pages.json")
+	kept := filepath.Join(config, "photoframe-agent.json")
 	assert.NoFileExists(t, kept)
 	refused("http:// or https://", strings.TrimPrefix(server.URL, "http://")+"\n"+key+"\n", "login")
 	out, err := run(server.URL+"/\n"+key+"\n", "login")
@@ -92,8 +92,6 @@ func TestSkillForPages(t *testing.T) {
 	a.device(model.Device{Name: "Hall", Width: 800, Height: 480, Orientation: "portrait", DisplayType: "bw"})
 	assert.Contains(t, ok("frames"), "Hall: 480x800, bw")
 	refused("There are: Hall", "", "preview", page, "--frame", "Attic")
-	refused("only for pages", "", "show", "1", "--frame", "Hall")
-	refused("token is only for building pages", "", "entities")
 
 	needsChrome(t)
 	write(`<style>#flat{height:0} #wide{position:absolute;top:0;left:50vw;width:90vw;height:20vh}</style>
@@ -113,7 +111,7 @@ func TestSkillForPages(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(ok("preview", page, "--size", "640x384", "--inks", "bw"), ".jpg"))
 }
 
-// With a key for that it also puts a page on a frame.
+// It also puts a page on a frame.
 func TestSkillForFrames(t *testing.T) {
 	python, err := exec.LookPath("python3")
 	if err != nil {
@@ -125,7 +123,7 @@ func TestSkillForFrames(t *testing.T) {
 	d := a.hall(model.Device{Source: model.SourceGallery, DisplayType: "bw"})
 	server := httptest.NewServer(a.e)
 	defer server.Close()
-	key := a.agent("frames")
+	key := a.agent()
 	run := func(args ...string) (string, error) {
 		script, err := filepath.Abs("../skills/photoframe-pages/scripts/pages.py")
 		require.NoError(t, err)
@@ -185,7 +183,7 @@ func TestSkillWithoutHomeAssistant(t *testing.T) {
 	script, err := filepath.Abs("../skills/photoframe-pages/scripts/pages.py")
 	require.NoError(t, err)
 	cmd := exec.Command(python, script, "widgets")
-	cmd.Env = append(os.Environ(), "PHOTOFRAME_URL="+server.URL, "PHOTOFRAME_TOKEN="+a.agent("pages"), "no_proxy=*")
+	cmd.Env = append(os.Environ(), "PHOTOFRAME_URL="+server.URL, "PHOTOFRAME_TOKEN="+a.agent(), "no_proxy=*")
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
 	assert.Contains(t, string(out), "core/date")
@@ -193,29 +191,39 @@ func TestSkillWithoutHomeAssistant(t *testing.T) {
 	assert.Contains(t, string(out), "isn't connected to it")
 }
 
-// Claude Code and Codex find the skill through this list.
+// Claude Code and Codex find the skills through this list.
 func TestSkillsAreListed(t *testing.T) {
 	root := filepath.Join(backendRoot(t), "..")
 	raw, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "marketplace.json"))
 	require.NoError(t, err)
 	var list struct {
 		Name    string
-		Plugins []struct{ Name, Source string }
+		Plugins []struct {
+			Name, Source string
+			Skills       []string
+		}
 	}
 	require.NoError(t, json.Unmarshal(raw, &list))
 	guide, err := os.ReadFile(filepath.Join(root, "docs", "AI_AGENTS.md"))
 	require.NoError(t, err)
-	require.NotEmpty(t, list.Plugins)
+	listed := []string{}
 	for _, p := range list.Plugins {
-		skill, err := os.ReadFile(filepath.Join(root, p.Source, "SKILL.md"))
-		require.NoError(t, err)
-		assert.True(t, strings.HasPrefix(string(skill), "---\nname: "+p.Name+"\ndescription: "))
 		assert.Contains(t, string(guide), p.Name+"@"+list.Name)
-		for _, link := range regexp.MustCompile(`\]\(([\w/.-]+)\)`).FindAllStringSubmatch(string(skill), -1) {
-			_, err := os.Stat(filepath.Join(root, p.Source, link[1]))
-			assert.NoError(t, err)
+		for _, name := range p.Skills {
+			folder := filepath.Join(root, p.Source, name)
+			listed = append(listed, folder)
+			skill, err := os.ReadFile(filepath.Join(folder, "SKILL.md"))
+			require.NoError(t, err)
+			assert.True(t, strings.HasPrefix(string(skill), "---\nname: "+filepath.Base(folder)+"\ndescription: "))
+			for _, link := range regexp.MustCompile(`\]\(([\w/.-]+)\)`).FindAllStringSubmatch(string(skill), -1) {
+				_, err := os.Stat(filepath.Join(folder, link[1]))
+				assert.NoError(t, err)
+			}
 		}
 	}
+	all, err := filepath.Glob(filepath.Join(root, "skills", "*"))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, all, listed)
 }
 
 // The same for the one that makes widgets.
@@ -252,16 +260,23 @@ func TestSkillForWidgets(t *testing.T) {
 	}
 
 	refused("login", "list")
-	pagesOnly, err := run(server.URL+"\n"+a.agent("pages")+"\n", "login")
+	_, frame := a.device(model.Device{Name: "Hall"})
+	framesOnly, err := run(server.URL+"\n"+frame+"\n", "login")
 	require.Error(t, err)
-	assert.Contains(t, pagesOnly, "only for building pages")
-	key := a.agent("widgets")
+	assert.Contains(t, framesOnly, "can only fetch images")
+	key := a.agent()
 	out, err := run(server.URL+"/\n"+key+"\n", "login")
 	require.NoError(t, err, out)
 	assert.NotContains(t, out, key)
-	info, err := os.Stat(filepath.Join(config, "photoframe-widgets.json"))
+	info, err := os.Stat(filepath.Join(config, "photoframe-agent.json"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	// That login is for the other skill, too
+	pages := exec.Command(python, filepath.Join(filepath.Dir(script), "../../photoframe-pages/scripts/pages.py"), "list")
+	pages.Env = append(os.Environ(), "XDG_CONFIG_HOME="+config, "PHOTOFRAME_URL=", "PHOTOFRAME_TOKEN=", "no_proxy=*")
+	listed, err := pages.CombinedOutput()
+	require.NoError(t, err, string(listed))
 
 	assert.Contains(t, ok("list"), "None")
 	ok("get", "core/ha-chart", "chart")

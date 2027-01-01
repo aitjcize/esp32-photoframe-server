@@ -95,33 +95,29 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 
 	// Pages of widgets
 	protectedApi.DELETE("/pages/:id", r.Pages.Delete)
-	// Widgets people add. No key of an agent reaches these.
+	// Widgets people add. An agent's key doesn't reach these.
 	protectedApi.POST("/widgets/look", r.Widgets.Look)
 	protectedApi.POST("/widgets/:author/:name/copy", r.Widgets.Copy)
 	protectedApi.GET("/widgets/:author/:name/pictures", r.Widgets.Pictures)
 	protectedApi.GET("/widgets/:author/:name/update", r.Widgets.Update)
 	protectedApi.DELETE("/widgets/:author/:name", r.Widgets.Remove)
-	// What a key to make widgets with can do, and all it can do
-	widgetsMiddleware := middleware.WidgetsMiddleware(auth)
-	e.GET("/api/widgets/installed", r.Widgets.List, widgetsMiddleware)
-	e.POST("/api/widgets/try", r.Widgets.Try, widgetsMiddleware)
-	e.POST("/api/widgets/install", r.Widgets.Install, widgetsMiddleware)
-	e.GET("/api/widgets/:author/:name/zip", r.Widgets.Zip, widgetsMiddleware)
-	// What a key to build pages with can do, and all it can do
-	pagesMiddleware := middleware.PagesMiddleware(auth)
-	e.GET("/api/widgets", r.Pages.ListWidgets, pagesMiddleware)
-	e.GET("/api/pages", r.Pages.List, pagesMiddleware)
-	e.GET("/api/pages/frames", r.Pages.Frames, pagesMiddleware)
-	e.POST("/api/pages", r.Pages.Save, pagesMiddleware)
-	e.POST("/api/pages/html", r.Pages.Markup, pagesMiddleware)
-	e.PUT("/api/pages/:id", r.Pages.Save, pagesMiddleware)
-	e.POST("/api/layout-preview", r.Images.LayoutPreview, pagesMiddleware)
-	// What one that also puts them on frames can do besides
-	framesMiddleware := middleware.FramesMiddleware(auth)
-	e.GET("/api/pages/choices", r.Pages.Choices, framesMiddleware)
-	e.PUT("/api/pages/:id/frames/:frame", r.Pages.ShowOn, framesMiddleware)
-	e.GET("/api/home-assistant/entities", r.Pages.ListEntities, framesMiddleware)
-	e.GET("/api/weather/places", r.Images.Places, framesMiddleware)
+	// What an AI agent can do with its key, and all it can do
+	agentMiddleware := middleware.AgentMiddleware(auth)
+	e.GET("/api/widgets/installed", r.Widgets.List, agentMiddleware)
+	e.POST("/api/widgets/try", r.Widgets.Try, agentMiddleware)
+	e.POST("/api/widgets/install", r.Widgets.Install, agentMiddleware)
+	e.GET("/api/widgets/:author/:name/zip", r.Widgets.Zip, agentMiddleware)
+	e.GET("/api/widgets", r.Pages.ListWidgets, agentMiddleware)
+	e.GET("/api/pages", r.Pages.List, agentMiddleware)
+	e.GET("/api/pages/frames", r.Pages.Frames, agentMiddleware)
+	e.POST("/api/pages", r.Pages.Save, agentMiddleware)
+	e.POST("/api/pages/html", r.Pages.Markup, agentMiddleware)
+	e.PUT("/api/pages/:id", r.Pages.Save, agentMiddleware)
+	e.POST("/api/layout-preview", r.Images.LayoutPreview, agentMiddleware)
+	e.GET("/api/pages/choices", r.Pages.Choices, agentMiddleware)
+	e.PUT("/api/pages/:id/frames/:frame", r.Pages.ShowOn, agentMiddleware)
+	e.GET("/api/home-assistant/entities", r.Pages.ListEntities, agentMiddleware)
+	e.GET("/api/weather/places", r.Images.Places, agentMiddleware)
 
 	// Source albums (persisted), shared by device picker + gallery
 	protectedApi.GET("/albums", r.Devices.ListAlbums)

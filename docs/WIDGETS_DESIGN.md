@@ -469,7 +469,7 @@ below are proposed.
   agent looks at them and improves its work.
 
 **A skill for pages,** `skills/photoframe-pages/`, is there already: an agent
-designs a page in HTML, looks at previews and saves it with the token for pages.
+designs a page in HTML, looks at previews, saves it and puts it on a frame.
 [AI_AGENTS.md](AI_AGENTS.md) is its guide. `.claude-plugin/marketplace.json`
 offers it to both Claude Code and Codex.
 
@@ -491,14 +491,19 @@ do it.
 [AI_AGENTS.md](AI_AGENTS.md) is the guide for both skills, for Claude Code, Codex and
 assistants without skills. The dashboard links to it.
 
-**On the user's own server,** an agent has a token (`api_keys.scope`) that reaches a
-fixed list of routes:
+**On the user's own server,** an agent has one token (`api_keys.scope` is `agent`) for
+everything, as one request often needs a widget, a page and a frame. It reaches a fixed
+list of routes:
 
-| Token     | What it can do                                                                                                                                                                                                                                                               |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pages`   | Build pages. Previews always use sample data, see [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api)                                                                                                                                                     |
-| `frames`  | Also put pages on frames. It may know the names of entities, calendars and albums, but no values, and only changes which page a schedule shows and what is on it                                                                                                            |
-| `widgets` | Try widgets with their sample data, and add or replace those called `local/`, from a zip only. It can read those and `core/`, and sees the names of the pages that have them. It can't remove one, and can't have the server fetch something from GitHub |
+- **Pages:** add, change and preview them. Previews always use sample data, see
+  [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api).
+- **Frames:** choose which page a schedule shows and what is on it. For that it knows the
+  names of entities, calendars and albums, but no values.
+- **Widgets:** try them with their sample data, and add or replace those called `local/`,
+  from a zip only. It can read those and `core/`, and can't have the server fetch something
+  from GitHub.
+
+It can delete nothing. Both skills are one plugin and share the login.
 
 What an agent adds is listed as made by an agent and not reviewed, and is drawn with the
 same limits as anyone else's.

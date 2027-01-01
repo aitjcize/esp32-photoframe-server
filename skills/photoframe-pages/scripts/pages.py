@@ -13,9 +13,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# The skills for pages and for widgets share it: a login with one is for both
 CONFIG = os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"),
-    "photoframe-pages.json",
+    "photoframe-agent.json",
 )
 # What to look at without --size: the shapes and inks there are
 VIEWS = ((800, 480, "spectra6"), (480, 800, "spectra6"), (1200, 1600, "spectra6"), (400, 300, "bwry"))
@@ -118,10 +119,10 @@ def list_pages(_):
 
 def list_frames(_):
     frames = call("GET", "pages/frames")
-    names = {p["id"]: p["name"] for p in call("GET", "pages")} if any("rotates" in f for f in frames) else {}
+    names = {p["id"]: p["name"] for p in call("GET", "pages")}
     for f in frames:
         print(f"{f['name']}: {f['width']}x{f['height']}, {f['display_type'] or 'spectra6'}")
-        if f.get("rotates") is False:
+        if not f["rotates"]:
             print("  doesn't change its picture by itself: automatic rotation is off")
         for s in f.get("schedules") or []:
             when = " and ".join(s["cron"] or []) or "never"
@@ -313,8 +314,6 @@ def show(args):
             raise Failed(f"Write --set {given} as ID.SETTING=VALUE.")
         spots.setdefault(spot, {}).setdefault("settings", {})[key] = value_of(value)
     frame = frame_called(args.frame)
-    if "rotates" not in frame:
-        raise Failed("This token is only for pages. To put them on frames, the user has to make one for pages and frames.")
     here = [s["id"] for s in frame.get("schedules") or [] if s["here"]]
     schedule = args.schedule
     if schedule is None:
