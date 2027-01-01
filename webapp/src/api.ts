@@ -676,6 +676,29 @@ export const previewPage = async (
   old: boolean;
 }> => (await api.post('layout-preview', { ...settings, page, fresh })).data;
 
+// Has the server make a picture with its API key. It keeps none.
+export const createPicture = async (request: {
+  provider: string;
+  model: string;
+  prompt: string;
+  orientation: string;
+}): Promise<Blob> => {
+  try {
+    return (await api.post('ai/generate', request, { responseType: 'blob' }))
+      .data;
+  } catch (e: any) {
+    // What went wrong comes as the picture would
+    if (e?.response?.data instanceof Blob) {
+      try {
+        e.response.data = JSON.parse(await e.response.data.text());
+      } catch {
+        // Not from the server itself
+      }
+    }
+    throw e;
+  }
+};
+
 // Where cover crops a photo (JPEG in base64) to a shape: the share of
 // what is cut off that is cut off at the left and at the top.
 export const cropPosition = async (

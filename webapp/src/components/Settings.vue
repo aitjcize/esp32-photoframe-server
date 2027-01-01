@@ -1,16 +1,18 @@
 <template>
   <div class="pa-1 pa-sm-4">
-    <!-- Icons above the names on phones, where all four have to fit -->
+    <!-- Icons above the names on phones, where all five have to fit -->
     <v-tabs
       v-model="activeMainTab"
       color="primary"
       grow
       :stacked="phone"
-      class="mb-6"
+      class="main-tabs mb-6"
+      :class="{ phone }"
     >
       <v-tab value="frames" prepend-icon="mdi-image-frame">Frames</v-tab>
       <v-tab value="photos" prepend-icon="mdi-image-multiple">Photos</v-tab>
       <v-tab value="pages" prepend-icon="mdi-view-dashboard">Pages</v-tab>
+      <v-tab value="create" prepend-icon="mdi-creation">Create</v-tab>
       <v-tab value="settings" prepend-icon="mdi-cog">Settings</v-tab>
     </v-tabs>
 
@@ -330,6 +332,18 @@
       </v-window-item>
 
       <v-window-item
+        value="create"
+        :transition="false"
+        :reverse-transition="false"
+      >
+        <CreateTab
+          v-if="!store.loading"
+          :devices="availableDevices"
+          @keys="openAiKeys"
+        />
+      </v-window-item>
+
+      <v-window-item
         value="settings"
         :transition="false"
         :reverse-transition="false"
@@ -434,13 +448,12 @@
 
                   <v-divider class="my-6"></v-divider>
 
-                  <h3 class="text-h6 mb-3">AI generation</h3>
+                  <h3 ref="aiKeys" class="text-h6 mb-3">AI generation</h3>
                   <p class="text-body-2 mb-4">
-                    Optional. With a key, frames can show pictures made by
-                    OpenAI or Google Gemini. What to make is set per frame (<b
-                      >Frames</b
-                    >
-                    → edit → <b>AI generation</b>).
+                    Optional. With a key, OpenAI or Google Gemini make pictures
+                    of what you describe, in the <b>Create</b> tab or for a
+                    frame by itself (<b>Frames</b> → edit →
+                    <b>AI generation</b>).
                   </p>
 
                   <v-text-field
@@ -2112,6 +2125,7 @@ import ScheduleBindingEditor from './ScheduleBindingEditor.vue';
 import AiFields from './AiFields.vue';
 import HomeAssistantForm from './HomeAssistantForm.vue';
 import LayoutPreview from './LayoutPreview.vue';
+import CreateTab from './CreateTab.vue';
 import PagesTab from './PagesTab.vue';
 import ProcessingPreview from './ProcessingPreview.vue';
 import PageSetup from './PageSetup.vue';
@@ -2215,6 +2229,14 @@ const {
   provider: pendingProvider,
 } = usePageLocation();
 const settingsTab = ref('general');
+const aiKeys = ref<HTMLElement>();
+const openAiKeys = async () => {
+  activeMainTab.value = 'settings';
+  settingsTab.value = 'general';
+  // The tab may be there for the first time, and is laid out after it is
+  await nextTick();
+  setTimeout(() => aiKeys.value?.scrollIntoView());
+};
 const activeConnectionId = computed(() => {
   const m = /^conn:(\d+)$/.exec(sourceKey.value);
   return m ? Number(m[1]) : null;
@@ -4765,6 +4787,13 @@ const getImageUrl = (source?: string) =>
 </script>
 
 <style scoped>
+/* All five beside each other down to 320px */
+.main-tabs.phone :deep(.v-tab) {
+  min-width: 0;
+  padding: 0 2px;
+  font-size: clamp(0.625rem, 3vw, 0.8125rem);
+  letter-spacing: 0.02em;
+}
 /* Button groups wrap onto more rows on a narrow screen, each row full height */
 .wrap-toggle {
   flex-wrap: wrap;

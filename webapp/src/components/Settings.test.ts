@@ -142,13 +142,13 @@ describe('The page', () => {
   const selected = () =>
     document.querySelector('.v-tab[aria-selected="true"]')?.textContent?.trim();
 
-  it('opens on the frames, with Photos, Pages and Settings beside them', async () => {
+  it('opens on the frames, with the other tabs beside them', async () => {
     await mountSettings();
     expect(
       Array.from(document.querySelectorAll('.v-tab')).map((t) =>
         t.textContent?.trim()
       )
-    ).toEqual(['Frames', 'Photos', 'Pages', 'Settings']);
+    ).toEqual(['Frames', 'Photos', 'Pages', 'Create', 'Settings']);
     expect(selected()).toBe('Frames');
     await click(tab('Settings')!);
     expect(document.body.textContent).toContain('Server URL for frames');

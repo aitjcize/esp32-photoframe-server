@@ -130,7 +130,7 @@ export async function confirm(
 // Opens one of the page's own tabs, or one of the settings' below it.
 export async function openTab(
   page: Page,
-  name: 'Frames' | 'Photos' | 'Pages' | 'Settings',
+  name: 'Frames' | 'Photos' | 'Pages' | 'Create' | 'Settings',
   settings?: 'General' | 'Calendar' | 'URL Proxy' | 'Security'
 ) {
   for (const tab of [name, settings]) {

@@ -230,6 +230,25 @@ export const useGalleryStore = defineStore('gallery', {
       }
     },
 
+    // Files a picture under the album of that name, made if there is none, and
+    // returns its number.
+    async addToAlbum(name: string, picture: Blob, filename: string) {
+      const res = await api.get('/albums?source=gallery');
+      const album =
+        (res.data || []).find(
+          (a: any) => a.name.trim().toLowerCase() === name.toLowerCase()
+        ) ?? (await api.post('/gallery/albums', { name })).data;
+      const fd = new FormData();
+      fd.append('file', picture, filename);
+      fd.append('album_id', String(album.id));
+      const added = await api.post('/gallery/upload', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      await this.fetchAlbums();
+      this.triggerRefresh();
+      return added.data.id as number;
+    },
+
     // Opens the Google Photos Picker for one connected Google account and
     // imports what the user picks into it. Called from the Gallery's "Add
     // Photos via Google" (connectionId optional) and from the Google

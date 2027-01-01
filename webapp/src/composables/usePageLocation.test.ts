@@ -19,6 +19,7 @@ describe('parsePageHash', () => {
     for (const [tab, source] of [
       ['frames', ''],
       ['pages', ''],
+      ['create', ''],
       ['settings', ''],
       ['photos', ''],
       ['photos', 'gallery'],
