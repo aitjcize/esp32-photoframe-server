@@ -84,6 +84,21 @@ test('a page is made once, and each frame has its own on it', async ({
   await look('pages');
 
   await app.getByRole('button', { name: 'Add page' }).click();
+  // Side by side, also where one has more words below it
+  const templates = app.locator('.template');
+  await expect(templates).toHaveCount(6);
+  await expect(async () => {
+    const tops = await templates.evaluateAll((all) =>
+      all.map((t) => [
+        Math.round(t.getBoundingClientRect().top),
+        Math.round(t.querySelector('.look')!.getBoundingClientRect().top),
+      ])
+    );
+    expect(new Set(tops.map(([, look]) => look)).size).toBe(2);
+    for (const [top, look] of tops) expect(look).toBe(top);
+  }).toPass({ timeout: 5_000 });
+  await expect(templates.locator('img')).toHaveCount(6);
+  await look('templates');
   await app.getByRole('button', { name: /^Photo and cards/ }).click();
   const editor = editorOf(app);
   await editor.getByLabel('Name', { exact: true }).fill('Morning');

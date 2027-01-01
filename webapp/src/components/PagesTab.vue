@@ -172,7 +172,7 @@
               class="template"
               @click="start(template)"
             >
-              <span class="look small">
+              <span class="look small" aria-hidden="true">
                 <LayoutPreview
                   :settings="panels[0].settings"
                   :page="template"
@@ -329,6 +329,8 @@ const show = async (page: Page, device: Device): Promise<void> => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 24px 16px;
+  /* A button that is stretched has its content in the middle */
+  align-items: start;
 }
 .open,
 .template {
