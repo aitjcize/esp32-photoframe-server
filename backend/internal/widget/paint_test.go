@@ -907,6 +907,9 @@ func TestOurWidgetsAreLikeAnyoneElses(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, All(), len(folders), "each folder is offered")
 	p := painter(t)
+	// It is about how they look, also on a busy computer
+	p.limit = func(*Widget) time.Duration { return pictureLimit }
+	p.readyIn, p.layIn = pictureLimit, pictureLimit
 	pages := map[string][2][]Item{} // By layout: ours, and the same ones renamed
 	for _, ours := range All() {
 		assert.NotEmpty(t, ours.Icon, ours.ID)

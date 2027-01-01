@@ -64,6 +64,8 @@ type Painter struct {
 	memo    memo   // Of previews
 	// limit is how long a step of a widget may take
 	limit func(w *Widget) time.Duration
+	// For others' together: see readyLimit and layLimit
+	readyIn, layIn time.Duration
 	// Unguarded has other people's widgets drawn in any browser, for who works
 	// on one on a computer without a server's data
 	Unguarded bool
@@ -75,7 +77,10 @@ type Painter struct {
 // Other people's widgets are drawn only where the browser can't get at the
 // private files and folders, those of the server's data.
 func NewPainter(private ...string) *Painter {
-	p := &Painter{browser: newBrowser(private), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")))}
+	p := &Painter{
+		browser: newBrowser(private), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT"))),
+		readyIn: readyLimit, layIn: layLimit,
+	}
 	if p.font == "" {
 		log.Printf("Warning: could not read Material Symbols font from any known path (weather icons will degrade to text)")
 	}
@@ -535,7 +540,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 	defer freeAll()
 	// Its pages are closed before another picture gets its turn
 	done := func() { freeAll(); closeOurs(); leave(); <-p.browser.scenes }
-	othersCtx, cancelOthers := context.WithTimeout(ctx, readyLimit)
+	othersCtx, cancelOthers := context.WithTimeout(ctx, p.readyIn)
 	defer cancelOthers()
 	each(drawings, func(i int, d *drawing) error {
 		if chrome.open != nil && !d.widget.ours() && !p.Unguarded {
@@ -593,7 +598,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		done()
 		return nil, nil, nil, fmt.Errorf("failed to set page content: %w", err)
 	}
-	layCtx, cancelLay := context.WithTimeout(ctx, layLimit)
+	layCtx, cancelLay := context.WithTimeout(ctx, p.layIn)
 	defer cancelLay()
 	for _, d := range drawings {
 		if d.ctx = layCtx; d.widget.ours() {
