@@ -152,7 +152,7 @@ func (c *Client) GetTodayEvents(httpClient *http.Client, calendarID string, time
 		if item.Start.DateTime != "" {
 			t, err := time.Parse(time.RFC3339, item.Start.DateTime)
 			if err == nil {
-				ev.Start = t
+				ev.Start = t.In(loc)
 			}
 		} else if item.Start.Date != "" {
 			// Parse all-day dates in device timezone
@@ -166,7 +166,7 @@ func (c *Client) GetTodayEvents(httpClient *http.Client, calendarID string, time
 		if item.End.DateTime != "" {
 			t, err := time.Parse(time.RFC3339, item.End.DateTime)
 			if err == nil {
-				ev.End = t
+				ev.End = t.In(loc)
 			}
 		} else if item.End.Date != "" {
 			t, err := time.ParseInLocation("2006-01-02", item.End.Date, loc)

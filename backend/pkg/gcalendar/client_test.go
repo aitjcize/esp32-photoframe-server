@@ -184,3 +184,22 @@ func TestFormatEventTime(t *testing.T) {
 	assert.Equal(t, "09:05", FormatEventTime(Event{Start: time.Date(2025, 1, 1, 9, 5, 0, 0, time.UTC)}))
 	assert.Equal(t, "23:59", FormatEventTime(Event{Start: time.Date(2025, 1, 1, 23, 59, 0, 0, time.UTC)}))
 }
+
+// A calendar can be in another time zone than the frame.
+func TestEventsAreInTheFramesTimeZone(t *testing.T) {
+	zone, err := time.LoadLocation("Asia/Taipei")
+	require.NoError(t, err)
+	now := time.Now().In(zone)
+	end := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, zone)
+	at := func(t time.Time) map[string]string {
+		return map[string]string{"dateTime": t.UTC().Format(time.RFC3339)}
+	}
+	hc := fakeAPI(t, func(w http.ResponseWriter, _ *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"items": []item{{"Call", at(end.Add(-time.Hour)), at(end)}}})
+	})
+	events, err := NewClient().GetTodayEvents(hc, "", "Asia/Taipei")
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	assert.Equal(t, "22:59", FormatEventTime(events[0]))
+	assert.Equal(t, "23:59", events[0].End.Format("15:04"))
+}
