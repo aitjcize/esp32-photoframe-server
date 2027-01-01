@@ -230,6 +230,8 @@ func TestCardColors(t *testing.T) {
 	value := Item{Widget: Find(HAValue)}
 	assert.Equal(t, []string{"#f00", "#fff", "#000", "#00f"}, colors(InksSix, value))
 	assert.Equal(t, []string{"#fff", "#f00", "#fff", "#fff"}, colors(InksSix, Item{Widget: &Widget{Manifest: Manifest{Color: Red}}}), "its widget's own")
+	assert.Equal(t, []string{"#000", "#b5743a", "#000", "#000"}, colors(InksSix, Item{Widget: Find(Date)}), "mixed, as dark as a photo")
+	assert.Equal(t, []string{"#000", "#fff", "#000", "#000"}, colors(InksGray, Item{Widget: Find(Date)}))
 	value.Color = Yellow
 	assert.Equal(t, []string{"#000", "#ff0", "#000", "#000"}, colors(InksSix, value))
 	assert.Equal(t, "#fff", colors(InksGray, value)[1], "no text on dots")

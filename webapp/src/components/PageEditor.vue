@@ -145,7 +145,7 @@
                     </div>
                     <p class="text-caption text-medium-emphasis mt-2 mb-4">
                       {{
-                        colorOf(picked).startsWith('#')
+                        isMixed(colorOf(picked))
                           ? 'The frame mixes this color from dots of its own. On a black and white or gray frame the card is white or black.'
                           : 'The frame’s own colors, which are the clearest.'
                       }}
@@ -348,6 +348,7 @@ import {
   cardPaint,
   defaultSettings,
   fitToLayout,
+  isMixed,
   isOfFrame,
   itemAbout,
   lookOf,

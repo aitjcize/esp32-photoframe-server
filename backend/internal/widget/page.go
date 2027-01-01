@@ -247,10 +247,14 @@ const (
 	Yellow = "yellow"
 	Blue   = "blue"
 	Green  = "green"
+	// Orange is none of a panel's own: it is mixed like any other color
+	Orange = "orange"
 )
 
+const orange = "#e8954a"
+
 // Colors are the known ones.
-var Colors = []string{White, Black, Red, Yellow, Blue, Green}
+var Colors = []string{White, Black, Red, Orange, Yellow, Blue, Green}
 
 // pure are those by what is drawn for them
 var pure = map[string]string{
@@ -277,10 +281,14 @@ func (i *Item) color() string {
 func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 	switch {
 	case item.Zone == ZoneCards:
-		if color := item.color(); hexColor.MatchString(color) {
+		color := item.color()
+		if color == Orange {
+			color = orange
+		}
+		if hexColor.MatchString(color) {
 			return s.mixed(color)
 		}
-		return s.Inks.card(item.color())
+		return s.Inks.card(color)
 	case s.Layout == LayoutOverlay:
 		return "#000", "#fff", "#fff"
 	}

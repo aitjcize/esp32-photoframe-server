@@ -46,6 +46,7 @@ export const CARD_COLORS = [
   { title: 'White', value: 'white', paint: '#ffffff' },
   { title: 'Black', value: 'black', paint: '#222222' },
   { title: 'Red', value: 'red', paint: '#b3261e' },
+  { title: 'Orange', value: 'orange', paint: '#e8954a' },
   { title: 'Yellow', value: 'yellow', paint: '#f2c318' },
   { title: 'Blue', value: 'blue', paint: '#2a5db0' },
   { title: 'Green', value: 'green', paint: '#3d7a4a' },
@@ -54,6 +55,9 @@ export const CARD_COLORS = [
 // What a card's color looks like: one of those, or any as #rrggbb
 export const cardPaint = (color: string) =>
   CARD_COLORS.find((one) => one.value === color)?.paint ?? color;
+// Those a panel has no ink of its own for
+export const isMixed = (color: string) =>
+  color === 'orange' || color.startsWith('#');
 // What can be read on it; the server goes by the same
 export const onPaint = (paint: string) => {
   const [r, g, b] = [1, 3, 5].map(

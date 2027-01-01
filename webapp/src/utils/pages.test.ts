@@ -12,6 +12,7 @@ import {
   panelsOf,
   widgetsFor,
   cardPaint,
+  isMixed,
   onPaint,
 } from './pages';
 
@@ -67,6 +68,11 @@ describe('pages', () => {
     expect(cardPaint('#8ecae6')).toBe('#8ecae6');
     expect(onPaint('#8ecae6')).toBe('#000000');
     expect(onPaint('#3d004a')).toBe('#ffffff');
+    expect(['blue', 'orange', '#8ecae6'].map(isMixed)).toEqual([
+      false,
+      true,
+      true,
+    ]);
   });
 
   it('offers the widgets made for a zone', () => {
