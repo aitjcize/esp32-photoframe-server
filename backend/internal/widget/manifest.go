@@ -38,7 +38,7 @@ const (
 	TypeNumber   = "number"
 	TypeSwitch   = "switch"
 	TypeChoice   = "choice"
-	TypePlace    = "place"    // {lat, lon}
+	TypePlace    = "place"    // {lat, lon}, and its name if it was found by that
 	TypeCalendar = "calendar" // {id, connection_id}
 	// How to write a date, as Go does: "02.01.2006"
 	TypeDateFormat = "date_format"
@@ -388,6 +388,9 @@ func (s *Setting) Check(value any) error {
 		lon, hasLon := number(place["lon"])
 		if !hasLat || !hasLon || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
 			return fmt.Errorf("%s: not a place", s.Label)
+		}
+		if name, isText := place["name"].(string); place["name"] != nil && (!isText || len(name) > 200) {
+			return fmt.Errorf("%s: not the name of a place", s.Label)
 		}
 	case TypePhotos:
 		picked, _ := value.(map[string]any)

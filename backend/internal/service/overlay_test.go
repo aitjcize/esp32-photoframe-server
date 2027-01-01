@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
 
 func TestClassicPage(t *testing.T) {
@@ -57,4 +59,22 @@ func TestPhotoTakenAsIs(t *testing.T) {
 	}
 	local := time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC)
 	assert.Equal(t, PhotoTaken{At: &local, Local: true}, PhotoTaken{At: &local, Local: true}.asIs())
+}
+
+// The weather says where it is, if the place was found by its name.
+func TestWeatherKnowsItsPlace(t *testing.T) {
+	w := &paintWeather{fetch: func(lat, lon float64) (*weather.CurrentWeather, error) {
+		if lat == 0 {
+			return nil, errNoPlace
+		}
+		return &weather.CurrentWeather{Temperature: 20}, nil
+	}}
+	at := func(place map[string]any) any {
+		data, _ := w.source(context.Background(), map[string]any{"place": place}, time.Now())
+		shown, _ := data.(map[string]any)
+		return shown["place"]
+	}
+	assert.Equal(t, "Taipei", at(map[string]any{"lat": 25.0, "lon": 121.5, "name": "Taipei"}))
+	assert.Nil(t, at(map[string]any{"lat": 25.0, "lon": 121.5}))
+	assert.Nil(t, at(map[string]any{"lat": 0.0, "lon": 0.0, "name": "Nowhere"}))
 }

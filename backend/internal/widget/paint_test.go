@@ -250,17 +250,26 @@ func TestCardsFitWhatTheyShow(t *testing.T) {
 		weather := Item{Zone: ZoneCards, Widget: Find(Weather)}
 		s := scene(LayoutDashboard, size[0], size[1], events, weather, weather, events, weather, weather)
 		s.Sources["calendar"] = always(dayOf(titles...))
-		s.Sources["weather"] = always(map[string]any{"temperature": -12.0, "humidity": 100, "description": "Thunderstorm", "icon": "cloud"})
-		for i, item := range paint(t, p, s).Items {
-			require.NoError(t, item.Err)
-			if s.Items[i].Widget.ID == Calendar {
-				assert.Contains(t, item.Text, "Event 0.", size)
-				assert.NotContains(t, item.Text, "Event 9.", size)
-			} else {
-				assert.Contains(t, item.Text, "-12°", size)
-				assert.Contains(t, item.Text, "100%", size)
+		for _, place := range []any{nil, "Llanfairpwllgwyngyll"} {
+			s.Sources["weather"] = always(map[string]any{
+				"temperature": -12.0, "humidity": 100, "description": "Thunderstorm", "icon": "cloud", "place": place})
+			for i, item := range paint(t, p, s).Items {
+				require.NoError(t, item.Err)
+				if s.Items[i].Widget.ID == Calendar {
+					assert.Contains(t, item.Text, "Event 0.", size)
+					assert.NotContains(t, item.Text, "Event 9.", size)
+				} else {
+					assert.Contains(t, item.Text, "-12°", size)
+					assert.Contains(t, item.Text, "Thunderstorm", size)
+					if place != nil {
+						assert.Contains(t, item.Text, place, size)
+					}
+					if place == nil || size != [2]int{400, 300} {
+						assert.Contains(t, item.Text, "100%", size)
+					}
+				}
+				assert.False(t, item.Cut, "%v: %d %s", size, i, item.Text)
 			}
-			assert.False(t, item.Cut, "%v: %d %s", size, i, item.Text)
 		}
 	}
 }

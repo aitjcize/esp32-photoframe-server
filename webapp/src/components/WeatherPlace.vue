@@ -9,6 +9,7 @@
           density="compact"
           hide-details
           type="number"
+          @update:model-value="name = ''"
         ></v-text-field>
       </v-col>
       <v-col cols="12" sm="6">
@@ -19,6 +20,7 @@
           density="compact"
           hide-details
           type="number"
+          @update:model-value="name = ''"
         ></v-text-field>
       </v-col>
     </v-row>
@@ -64,6 +66,8 @@ type Choice = WeatherPlace & { title: string; key: string };
 defineProps<{ error?: string }>();
 const latitude = defineModel<number | null>('latitude');
 const longitude = defineModel<number | null>('longitude');
+// What it was found as: none for one entered by its coordinates
+const name = defineModel<string>('name');
 
 const byHand = ref(false);
 const busy = ref(false);
@@ -82,15 +86,19 @@ const choiceOf = (place: WeatherPlace): Choice => ({
 // The server takes 0 for none
 const off = (degrees: number) => degrees || 0.0001;
 
-// The server keeps where it is, not what it is called
 const chosen = computed<Choice | null>(() => {
   const lat = latitude.value,
     lon = longitude.value;
   if (!lat || !lon) return null;
   const last = picked.value;
-  if (last && off(last.lat) === lat && off(last.lon) === lon) return last;
-  const name = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
-  return choiceOf({ name, region: '', country: '', lat, lon });
+  const same =
+    last &&
+    off(last.lat) === lat &&
+    off(last.lon) === lon &&
+    last.name === name.value;
+  if (same) return last;
+  const called = name.value || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+  return choiceOf({ name: called, region: '', country: '', lat, lon });
 });
 
 const choose = (place: Choice | null) => {
@@ -100,33 +108,34 @@ const choose = (place: Choice | null) => {
   picked.value = place;
   latitude.value = off(place.lat);
   longitude.value = off(place.lon);
+  name.value = place.name;
 };
 
 let soon: ReturnType<typeof setTimeout> | undefined;
 let wanted = '';
 const typed = (text: string) => {
   clearTimeout(soon);
-  const name = (text ?? '').trim();
-  wanted = name;
+  const sought = (text ?? '').trim();
+  wanted = sought;
   busy.value = false;
   // What was said of the last search is not about this text
   looked.value = false;
   problem.value = '';
   // The field also says so when it shows the one chosen
   const shown = [chosen.value?.title, picked.value?.title];
-  if (!name || shown.includes(name)) return;
-  soon = setTimeout(() => look(name), 400);
+  if (!sought || shown.includes(sought)) return;
+  soon = setTimeout(() => look(sought), 400);
 };
-const look = async (name: string) => {
+const look = async (sought: string) => {
   busy.value = true;
   problem.value = '';
   try {
-    const places = await findPlaces(name);
-    if (name !== wanted) return;
+    const places = await findPlaces(sought);
+    if (sought !== wanted) return;
     found.value = places.map(choiceOf);
     looked.value = true;
   } catch (e: any) {
-    if (name !== wanted) return;
+    if (sought !== wanted) return;
     found.value = [];
     looked.value = false;
     problem.value = e.response?.data?.error || 'Could not search for places.';

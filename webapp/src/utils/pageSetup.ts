@@ -95,7 +95,7 @@ export const choicesFor = (
 // What is known of a frame, for a page it hasn't shown yet
 export interface FrameData {
   photos?: PhotoChoice;
-  place?: { lat: number; lon: number };
+  place?: { lat: number; lon: number; name?: string };
   calendar?: { id: string; connection_id: number };
 }
 const known = (s: WidgetSetting, data: FrameData) => {

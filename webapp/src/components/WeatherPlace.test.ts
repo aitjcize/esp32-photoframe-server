@@ -26,11 +26,17 @@ const at = () => {
   const { latitude, longitude } = wrapper.props() as any;
   return [latitude, longitude];
 };
-function mountPlace(latitude: number | null, longitude: number | null) {
+function mountPlace(
+  latitude: number | null,
+  longitude: number | null,
+  name?: string
+) {
   wrapper = mountWithVuetify(WeatherPlace, {
     props: {
       latitude,
       longitude,
+      name,
+      'onUpdate:name': (v: any) => wrapper.setProps({ name: v }),
       'onUpdate:latitude': (v: any) => wrapper.setProps({ latitude: v }),
       'onUpdate:longitude': (v: any) => wrapper.setProps({ longitude: v }),
     },
@@ -75,10 +81,20 @@ describe('WeatherPlace', () => {
     await choose(0);
     await wait();
     expect(at()).toEqual([25.05, 121.53]);
+    expect((wrapper.props() as any).name).toBe('Taipei');
     expect(field().props('modelValue').title).toBe(
       'Taipei, Taipei City, Taiwan'
     );
     expect(findPlaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('no longer names a town once its coordinates were typed', async () => {
+    mountPlace(null, null);
+    await type('Taip');
+    await wait();
+    await choose(0);
+    await wrapper.setProps({ name: '' });
+    expect(field().props('modelValue').title).toBe('25.05, 121.53');
   });
 
   it('keeps a town on the equator from being none', async () => {
@@ -94,6 +110,8 @@ describe('WeatherPlace', () => {
     mountPlace(25.0478, 121.5319);
     await wait();
     expect(field().props('modelValue').title).toBe('25.05, 121.53');
+    await wrapper.setProps({ name: 'Taipei' });
+    expect(field().props('modelValue').title).toBe('Taipei');
     expect(findPlaces).not.toHaveBeenCalled();
   });
 
@@ -117,7 +135,7 @@ describe('WeatherPlace', () => {
   });
 
   it('takes coordinates too', async () => {
-    mountPlace(25.05, 121.53);
+    mountPlace(25.05, 121.53, 'Taipei');
     await click(findButton('Enter coordinates instead')!);
     const latitude = inputByLabel('Latitude') as HTMLInputElement;
     expect(latitude.value).toBe('25.05');
@@ -125,5 +143,6 @@ describe('WeatherPlace', () => {
     latitude.dispatchEvent(new Event('input'));
     await flushPromises();
     expect(at()).toEqual([35.7, 121.53]);
+    expect((wrapper.props() as any).name).toBe('');
   });
 });

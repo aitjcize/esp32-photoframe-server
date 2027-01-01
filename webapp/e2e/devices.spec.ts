@@ -859,7 +859,7 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
   await frameTile(app, 'Hall').click();
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await weather.locator('.name').click();
-  await expect(d.getByText('25.05, 121.53')).toBeVisible();
+  await expect(d.getByText('Taipei', { exact: true })).toBeVisible();
 });
 
 test('a page is previewed as the server lays it out', async ({

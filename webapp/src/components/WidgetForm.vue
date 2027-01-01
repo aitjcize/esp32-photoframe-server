@@ -40,9 +40,11 @@
         v-else-if="s.type === 'place'"
         :latitude="placeOf(s.key).lat"
         :longitude="placeOf(s.key).lon"
+        :name="placeOf(s.key).name"
         :error="problemOf(s)"
         @update:latitude="(lat: any) => setPlace(s.key, { lat })"
         @update:longitude="(lon: any) => setPlace(s.key, { lon })"
+        @update:name="(name?: string) => setPlace(s.key, { name })"
       />
       <CalendarPicker
         v-else-if="s.type === 'calendar'"
@@ -117,12 +119,13 @@ const set = (key: string, value: unknown) =>
   emit('update:modelValue', { ...props.modelValue, [key]: value });
 
 // A place is entered in two parts, and is only one with both
-type Place = { lat?: any; lon?: any };
+type Place = { lat?: any; lon?: any; name?: string };
 const places = ref<Record<string, Place>>({});
 const placeOf = (key: string): Place =>
   places.value[key] ?? props.modelValue[key] ?? {};
 const setPlace = (key: string, part: Place) => {
   const now = (places.value[key] = { ...placeOf(key), ...part });
+  if (!now.name) delete now.name;
   const whole = typeof now.lat === 'number' && typeof now.lon === 'number';
   set(key, whole ? now : null);
 };

@@ -177,7 +177,13 @@ func (w *paintWeather) at(place any) (*weather.CurrentWeather, error) {
 
 func (w *paintWeather) source(_ context.Context, args map[string]any, _ time.Time) (any, error) {
 	current, err := w.at(args["place"])
-	return weatherData(current), err
+	data := weatherData(current)
+	if shown, ok := data.(map[string]any); ok {
+		if at, _ := args["place"].(map[string]any); at["name"] != nil {
+			shown["place"] = at["name"]
+		}
+	}
+	return data, err
 }
 
 // asIs is the time as it is stored, for a frame whose time zone isn't known.

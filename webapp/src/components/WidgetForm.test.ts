@@ -97,6 +97,12 @@ describe('WidgetForm', () => {
     place.vm.$emit('update:longitude', 121);
     await flushPromises();
     expect(now()).toEqual({ lat: 25, lon: 121 });
+    place.vm.$emit('update:name', 'Taipei');
+    await flushPromises();
+    expect(now()).toEqual({ lat: 25, lon: 121, name: 'Taipei' });
+    place.vm.$emit('update:name', '');
+    await flushPromises();
+    expect(now()).toEqual({ lat: 25, lon: 121 });
   });
 
   it('asks Home Assistant for the kinds it takes', async () => {

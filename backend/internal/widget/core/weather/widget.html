@@ -63,10 +63,20 @@
     flex-wrap: wrap; /* Below the temperature where it is narrow */
     gap: 0 0.4em;
   }
+  .sky,
   .humidity {
     font-size: min(var(--body-size), 15cqh);
     font-weight: 600;
     white-space: nowrap;
+  }
+  .beside-it {
+    min-width: 0;
+    text-align: right;
+  }
+  .sky {
+    font-weight: 400;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .humidity .icon {
     vertical-align: -0.14em;
@@ -90,16 +100,21 @@
         ? make(
             'div',
             'whole',
-            make('div', 'top', make('span', '', now.description), icon),
+            make('div', 'top', make('span', '', now.place || now.description), icon),
             make(
               'div',
               'bottom',
               make('div', 'big', `${Math.round(now.temperature)}°`),
               make(
                 'div',
-                'humidity',
-                make('span', 'icon', 'humidity_percentage'),
-                ` ${now.humidity}%`
+                'beside-it',
+                ...(now.place ? [make('div', 'sky', now.description)] : []),
+                make(
+                  'div',
+                  'humidity',
+                  make('span', 'icon', 'humidity_percentage'),
+                  ` ${now.humidity}%`
+                )
               )
             )
           )
@@ -128,8 +143,10 @@
             )
           )
     );
-    // Where it is low the humidity goes, never the temperature
-    for (const part of place.parentElement.querySelectorAll('.bottom > *')) {
+    // Where it is low the humidity goes, then the sky, never the temperature
+    for (const part of place.parentElement.querySelectorAll(
+      '.big, .sky, .humidity'
+    )) {
       part.dataset.drop = '';
     }
   }

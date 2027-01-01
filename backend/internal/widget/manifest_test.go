@@ -157,6 +157,7 @@ func TestSettingCheck(t *testing.T) {
 		many[i] = "sensor.a"
 	}
 	place := func(lat, lon any) any { return map[string]any{"lat": lat, "lon": lon} }
+	called := func(name any) any { return map[string]any{"lat": 25.0, "lon": 121.5, "name": name} }
 	for _, one := range []struct {
 		setting   Setting
 		good, bad []any
@@ -166,7 +167,7 @@ func TestSettingCheck(t *testing.T) {
 		{Setting{Type: TypeNumber, Min: &low, Max: &high}, []any{1.0, 5}, []any{0.0, 6.0, "2"}},
 		{Setting{Type: TypeSwitch}, []any{true, false}, []any{"yes"}},
 		{Setting{Type: TypeChoice, Options: []string{"a", "b"}}, []any{"b"}, []any{"c", 1.0}},
-		{Setting{Type: TypePlace}, []any{place(25.0, 121.5)}, []any{"Taipei", place(91.0, 0.0), place("1", 2.0), place(1.0, nil)}},
+		{Setting{Type: TypePlace}, []any{place(25.0, 121.5), called("Taipei"), called("")}, []any{"Taipei", called(5), called(strings.Repeat("a", 201)), place(91.0, 0.0), place("1", 2.0), place(1.0, nil)}},
 		{Setting{Type: TypeCalendar}, []any{map[string]any{"id": "x", "connection_id": 2.0}, map[string]any{}},
 			[]any{"x", map[string]any{"id": 1.0}, map[string]any{"connection_id": "2"}}},
 		{Setting{Type: TypeEntity, Domain: oneOrMore{"sensor"}}, []any{"sensor.a"}, []any{"light.a", "sensor", "sensor.a/..", []any{"sensor.a"}}},
