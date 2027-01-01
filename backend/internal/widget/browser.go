@@ -206,6 +206,11 @@ func open(own *rod.Browser, width, height int) (*rod.Page, error) {
 	if err == nil {
 		err = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: width, Height: height, DeviceScaleFactor: 1})
 	}
+	if err == nil {
+		// Chrome draws only the page in front, and a picture in one of the
+		// others is never decoded. This has each think it is in front.
+		err = proto.EmulationSetFocusEmulationEnabled{Enabled: true}.Call(page)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to create page: %w", err)
 	}

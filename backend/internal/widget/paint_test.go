@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
 	"github.com/go-rod/rod/lib/launcher/flags"
 	"github.com/go-rod/rod/lib/proto"
@@ -502,6 +503,37 @@ func TestBrowserIsReplacedWhenItIsGone(t *testing.T) {
 	assert.True(t, b.gone(late), "frozen")
 	b.using, b.silent = 0, 0
 	assert.True(t, b.gone(late), "nobody else needs it")
+}
+
+// Chrome decodes no picture on a page it takes to be behind another.
+func TestEveryPageIsInFront(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	r, done, err := p.browser.use()
+	require.NoError(t, err)
+	defer done()
+	own, closeAll, err := session(context.Background(), r)
+	require.NoError(t, err)
+	defer closeAll()
+	var pages []*rod.Page
+	for range 3 {
+		page, err := open(own, 800, 480)
+		require.NoError(t, err)
+		pages = append(pages, page)
+	}
+	picture := dataPhoto(t, solid(400, 400, blue))
+	for _, page := range pages {
+		res, err := page.Timeout(20*time.Second).Eval(`async (src) => {
+			const image = new Image();
+			image.src = src;
+			document.body.append(image);
+			await image.decode();
+			return document.visibilityState;
+		}`, picture)
+		if assert.NoError(t, err) {
+			assert.Equal(t, "visible", res.Value.Str())
+		}
+	}
 }
 
 // A picture that can't be finished gives its place to the next only when its
