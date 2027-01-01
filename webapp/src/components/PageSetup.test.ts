@@ -218,6 +218,39 @@ describe('PageSetup', () => {
     expect(open('Date').getAttribute('aria-expanded')).toBeNull();
   });
 
+  it('lets each frame choose whether a photo tells when it was taken', async () => {
+    await mountSetup({ 3: {} });
+    usePagesStore().widgets = widgets.map((w) =>
+      w.id === 'core/date'
+        ? widget(
+            'date',
+            'Photo',
+            {
+              key: 'taken',
+              type: 'switch',
+              label: 'When the photo was taken',
+              sizes: ['card'],
+            },
+            {
+              key: 'format',
+              type: 'date_format',
+              label: 'Date format',
+              sizes: ['card'],
+              with: 'taken',
+            }
+          )
+        : w
+    );
+    await flushPromises();
+    await click(open('Photo'));
+    expect(row('Photo').textContent).not.toContain('Date format');
+    await click(
+      row('Photo').querySelector<HTMLElement>('.settings input[type=checkbox]')!
+    );
+    expect(setups()[3].d.settings).toEqual({ taken: true });
+    expect(row('Photo').textContent).toContain('Date format');
+  });
+
   it('turns widgets on and off', async () => {
     await mountSetup({ 3: { w: { widget: 'none' } } });
     await click(toggle('Date'));
