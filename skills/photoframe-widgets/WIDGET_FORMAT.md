@@ -181,10 +181,10 @@ For a card of another shape, use `@container (height < 90px)` or `(aspect-ratio 
 | Variable                                     | What it is                                                                                                                                                             |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--ink`                                      | Text and lines. What is written has it already. White on a dark card and on a photo                                                                                     |
-| `--accent`                                   | What stands out: a curve, an icon, a marker. Blue on a white card of a color panel, and elsewhere what can be seen there                                                |
+| `--accent`                                   | What stands out: a curve, an icon, a marker. Blue on a white card, and elsewhere what can be seen there                                                                 |
 | `--on-accent`                                | What is written on an area in `--accent`                                                                                                                                |
 | `--paper`                                    | What is behind the widget, for gaps and outlines                                                                                                                        |
-| `--red`, `--yellow`, `--blue`, `--green`     | The inks of the panel, where a color has a meaning, such as red for an alarm. On a colored card, and on a panel without that ink, they are like `--ink`, so say it in words, too |
+| `--red`, `--yellow`, `--blue`, `--green`     | The inks of a six-color panel, where a color has a meaning, such as red for an alarm. On a colored card they are like `--ink`, and other panels show grays or dots, so say it in words, too |
 
 Use no other colors, and no `opacity`. The background of the card is the user's to choose.
 

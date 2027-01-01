@@ -222,7 +222,7 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 			boxes[i].Text, boxes[i].Cut = item.Text, item.Cut
 		}
 	}
-	if scene.Inks == InksGray || scene.Inks == InksTwo {
+	if scene.Gray {
 		// Photos too, and any other color of the page
 		if _, err := page.Eval(`() => document.documentElement.style.setProperty("filter", "grayscale(1)", "important")`); err != nil {
 			return nil, nil, false, err
@@ -286,7 +286,7 @@ func (s *Scene) html(shown func(i int) bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	colors := append(s.Inks.colors(), [2]string{"black", "#000"})
+	colors := append(colors(), [2]string{"black", "#000"})
 	for i := range colors {
 		colors[i][1] = natural(colors[i][1])
 	}

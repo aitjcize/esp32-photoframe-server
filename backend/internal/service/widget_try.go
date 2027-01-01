@@ -66,7 +66,7 @@ type WidgetProblem struct {
 func drawWidget(ctx context.Context, p *widget.Painter, w *widget.Widget, v WidgetView, noData bool) (image.Image, []widget.Drawn, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	res, err := p.Paint(ctx, widget.SampleScene(w, v.Size, v.Width, v.Height, v.Panel.Colors.Inks(), noData))
+	res, err := p.Paint(ctx, widget.SampleScene(w, v.Size, v.Width, v.Height, noData))
 	if err != nil {
 		return nil, nil, err
 	}

@@ -6,7 +6,6 @@ import (
 	"image/jpeg"
 	"slices"
 
-	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 )
 
@@ -25,7 +24,7 @@ func (p *PagePainter) WidgetPictures(ctx context.Context, w *widget.Widget) ([]W
 		if size == widget.SizePhoto {
 			continue // Only ours, below a whole page
 		}
-		res, err := p.painter.Paint(ctx, widget.SampleScene(w, size, 800, 480, ColorModelFor(&model.Device{}).Inks(), false))
+		res, err := p.painter.Paint(ctx, widget.SampleScene(w, size, 800, 480, false))
 		if err != nil {
 			return nil, err
 		}

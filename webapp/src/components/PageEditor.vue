@@ -151,8 +151,8 @@
                       :model-value="colorOf(picked)"
                       :note="
                         isMixed(colorOf(picked))
-                          ? 'The frame mixes this color from dots of its own. On a black and white or gray frame the card is white or black.'
-                          : 'The frame’s own colors, which are the clearest.'
+                          ? 'A frame mixes this color from dots of its own, or shows it in gray. Choose yours under Seen on to see how it looks.'
+                          : 'One of the colors of most color frames, which are the clearest.'
                       "
                       @update:model-value="(color) => change({ color })"
                     />

@@ -96,7 +96,7 @@ You can't change anything else about a frame, and can't choose AI pictures or we
 - The picture stays for an hour or a day. Leave out what must be up to the minute: clocks and countdowns in minutes.
 - Text and lines are in a pure ink: black or white first, a color for what matters. Mixed colors, light gray and thin strokes turn into dots.
 - Large areas of one calm color look good. Shadows, blur and fine patterns don't.
-- There are four-color and black and white frames, so nothing may depend on color alone.
+- There are four-color frames, and some in grays or only black and white. They show other colors as grays or dots, so nothing may depend on color alone. On a frame in black and white, text is black on white or white on black.
 - Widgets bring their own text in the language and units of the server. Don't write a made-up temperature or event into the HTML.
 - Nothing moves, and nobody can tap anything.
 

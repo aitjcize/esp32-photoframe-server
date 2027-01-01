@@ -890,6 +890,42 @@ func TestPageColorsAreCleanOnAPanel(t *testing.T) {
 	}
 }
 
+// A panel without colors shows a card's as the converter makes it of any photo's:
+// a shade, or dots.
+func TestPageIsConvertedLikeAPhoto(t *testing.T) {
+	requireCLI(t)
+	painter := widget.NewPainter()
+	defer painter.Close()
+	processor := NewProcessorService()
+	drawn, err := painter.Paint(context.Background(), widget.Scene{
+		Page:  widget.Page{Layout: widget.LayoutDashboard, Items: []widget.Item{{Zone: widget.ZoneCards, Widget: widget.Find(widget.Date)}}},
+		Width: 400, Height: 300, Now: time.Now(),
+	})
+	require.NoError(t, err)
+	for _, levels := range []ColorModel{16, 4, 2} {
+		opts := processor.MapPageSettings(nil, nil, levels)
+		opts["dimension"], opts["format"] = "400x300", "png"
+		out, _, err := processor.ProcessImage(drawn.Image, opts)
+		require.NoError(t, err)
+		img, err := png.Decode(bytes.NewReader(out))
+		require.NoError(t, err)
+		shades := map[uint32]int{}
+		for y := range 300 {
+			for x := range 400 {
+				r, _, _, _ := img.At(x, y).RGBA()
+				shades[r>>8]++
+			}
+		}
+		assert.LessOrEqual(t, len(shades), int(levels))
+		// The orange card is more than half of the page, its text is black
+		assert.Less(t, shades[255], 90000, "%d levels: %v", levels, shades)
+		assert.Greater(t, shades[0], 2000, "%d levels: %v", levels, shades)
+		if levels > 2 {
+			assert.Greater(t, 120000-shades[0]-shades[255], 50000, "%d levels: %v", levels, shades)
+		}
+	}
+}
+
 func TestPushPage(t *testing.T) {
 	requireCLI(t)
 	painter := widget.NewPainter()

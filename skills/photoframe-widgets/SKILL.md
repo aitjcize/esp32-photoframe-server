@@ -68,9 +68,9 @@ You can't remove a widget from the server. The user does that in **Pages > Widge
 
 - It is read from across a room. One thing stands out, such as a number, and the rest explains it.
 - The picture stays for an hour or a day. Leave out what must be up to the minute, such as clocks and countdowns in minutes. Say when a value is from if that matters, and always when it is `stale`.
-- Text and lines are in `--ink` or `--accent`, which every panel shows clearly. Mixed colors, light gray, thin strokes, shadows and gradients turn into dots.
+- Text and lines are in `--ink` or `--accent`, which are black and the blue ink on a white card. Mixed colors, light gray, thin strokes, shadows and gradients turn into dots.
 - Nothing smaller than `--secondary-size`. The sizes grow with the panel, so use them rather than pixels.
-- There are panels with four colors, and black and white ones. Nothing may depend on color alone.
+- There are panels with four colors, and some in grays or only black and white. They show other colors as grays or dots, so nothing may depend on color alone.
 - It says what it shows, in few words, and something sensible when there is no data.
 - Nothing moves, and nobody can tap anything.
 

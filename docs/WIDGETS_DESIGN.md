@@ -203,7 +203,9 @@ It can use:
 
 It also gets our CSS variables for text sizes, spacing and colors. The sizes grow
 with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and
-`--green` are the panel's inks, and black where it lacks one.
+`--green` are the usual inks of color panels. A page is drawn in the same colors
+for every panel. The converter makes the best of them, as of a photo's: grays, or
+dots of the inks there are.
 
 **Settings types:** `text`, `number`, `switch`, `choice`, `date_format`, `place`,
 `calendar`, `photos` and `ha_entity`, and later `secret`. Each frame has its own

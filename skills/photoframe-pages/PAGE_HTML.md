@@ -155,9 +155,10 @@ If you take an option away, frames that had chosen it go back to the default. A 
 
 ## Colors
 
-A frame has only a few inks: black, white, red, yellow, blue and green on most color frames, fewer on others. All other colors are mixed from dots, which looks fine on large areas and poor on text.
+A frame has only a few inks: black, white, red, yellow, blue and green on most color frames, fewer on others, or shades of gray. All other colors are mixed from dots, which looks fine on large areas and poor on text.
 
-- Use `var(--black)`, `var(--white)`, `var(--red)`, `var(--yellow)`, `var(--blue)` and `var(--green)` for text and lines. They are always an ink the frame has: on a black and white frame `var(--red)` is black.
+- Use `var(--black)`, `var(--white)`, `var(--red)`, `var(--yellow)`, `var(--blue)` and `var(--green)` for text and lines. They are the inks of a six-color frame.
+- A page has the same colors on every frame, and each frame shows them as it does those of a photo: one in grays as shades of gray, one in black and white as dots. Text is hard to read on dots, so a page for such a frame has black text on white, or white on black. Look at a preview for that frame, and make a page of its own for it if need be.
 - `var(--orange)` and any `#rrggbb` are for backgrounds.
 - Avoid thin lines and small text on mixed colors, shadows, and light gray text.
 

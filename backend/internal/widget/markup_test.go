@@ -263,9 +263,9 @@ func TestHTMLOverAWidget(t *testing.T) {
 func TestPreviewInGrays(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	for _, inks := range []Inks{InksSix, InksGray, InksTwo} {
+	for _, gray := range []bool{false, true} {
 		s := htmlScene(t, 400, 300, `<div style="position: fixed; inset: 50% 0 0; background: #3a7bd5"></div><widget type="core/photo" style="height: 50vh"></widget>`)
-		s.Inks = inks
+		s.Gray = gray
 		shot, _, _, err := p.PreviewJPEG(context.Background(), s)
 		require.NoError(t, err)
 		img, err := jpeg.Decode(bytes.NewReader(shot))
@@ -275,7 +275,7 @@ func TestPreviewInGrays(t *testing.T) {
 			r, g, b, _ := img.At(at[0], at[1]).RGBA()
 			most = max(most, int(max(r, g, b)>>8)-int(min(r, g, b)>>8))
 		}
-		assert.Equal(t, inks == InksSix, most > 8, "%v: %d", inks, most)
+		assert.Equal(t, !gray, most > 8, "%d", most)
 	}
 }
 

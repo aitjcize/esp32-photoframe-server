@@ -134,7 +134,7 @@ func (p *PagePainter) scene(ctx context.Context, page widget.Page, pic PagePictu
 		}
 	}
 	return widget.Scene{
-		Page: page, Width: pic.Width, Height: pic.Height, Inks: pic.Colors.Inks(),
+		Page: page, Width: pic.Width, Height: pic.Height, Gray: pic.Colors.GrayLevels() > 0,
 		Photo: pic.Photo, DisplayMode: pic.DisplayMode,
 		Now: now, Taken: taken.At, TakenLocal: taken.Local, Sources: sources,
 	}

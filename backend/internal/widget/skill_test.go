@@ -33,7 +33,7 @@ func TestFormatIsWrittenDown(t *testing.T) {
 	for _, name := range append(append(append([]string{}, Icons...), Sizes...), Colors...) {
 		assert.Contains(t, told, "`"+name+"`")
 	}
-	scene := SampleScene(Find("core/date"), SizeCard, 800, 480, InksGray, false)
+	scene := SampleScene(Find("core/date"), SizeCard, 800, 480, false)
 	for _, one := range scene.variables(scene.Items[0]) {
 		assert.Contains(t, told, "`--"+one[0]+"`")
 	}

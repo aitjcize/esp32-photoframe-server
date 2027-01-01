@@ -164,13 +164,14 @@ type Item struct {
 type Scene struct {
 	Page
 	Width, Height int
-	Inks          Inks
 	Photo         image.Image
 	DisplayMode   string // "cover" (the default) or "fit"
 	// SendPhoto: with the photo in it, also in a preview
 	SendPhoto bool
 	// Preview: for a screen, and drawn again and again with small changes
 	Preview bool
+	// Gray: with a preview in grays, as on a panel without colors
+	Gray bool
 	// Bars is the color around a photo shown whole, in place of its blurred copy
 	Bars string
 	// Now is the time to show, in the frame's time zone
@@ -191,37 +192,16 @@ func (s *Scene) portrait() bool { return s.Height > s.Width }
 // small: a panel with room for little text
 func (s *Scene) small() bool { return s.Width*s.Height < 500000 }
 
-// Inks are the colors a panel has besides black and white.
-type Inks int
-
-const (
-	InksSix  Inks = iota // red, yellow, blue and green
-	InksFour             // red and yellow
-	InksGray             // shades of gray
-	InksTwo              // none
-	InksAny              // the frame finds the nearest to any color itself
-)
-
-// colors are the CSS variables for a panel's inks. A color it doesn't have is
-// one that can still be told from the paper.
-func (i Inks) colors() [][2]string {
-	red, yellow, blue, green := "#f00", "#ff0", "#00f", "#0f0"
-	switch i {
-	case InksFour:
-		blue, green = "#000", "#000"
-	case InksGray:
-		red, yellow, blue, green = "#000", "#aaa", "#000", "#000"
-	case InksTwo:
-		red, yellow, blue, green = "#000", "#000", "#000", "#000"
-	}
-	return [][2]string{{"red", red}, {"yellow", yellow}, {"blue", blue}, {"green", green}}
+// colors are the CSS variables for the inks.
+func colors() [][2]string {
+	return [][2]string{{"red", "#f00"}, {"yellow", "#ff0"}, {"blue", "#00f"}, {"green", "#0f0"}}
 }
 
 // variables are the CSS variables an item's widget can use.
 func (s *Scene) variables(item Item) [][2]string {
 	overlay := s.Layout == LayoutOverlay || item.Zone == SizeOverlay
 	paper, ink, accent := s.itemColors(item)
-	colors := s.Inks.colors()
+	colors := colors()
 	if item.Zone == ZoneCards && s.colorOf(item) != White {
 		// On a colored card only one is sure to be seen
 		for i := range colors {
@@ -232,8 +212,6 @@ func (s *Scene) variables(item Item) [][2]string {
 	for i := range colors {
 		if picked {
 			colors[i][1] = accent
-		} else if item.Zone == ZoneCards && colors[i][1] == "#000" {
-			colors[i][1] = ink // One the panel lacks is as its text
 		}
 	}
 	onAccent, plain := paper, item
@@ -329,9 +307,9 @@ func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 			color = orange
 		}
 		if hexColor.MatchString(color) {
-			paper, ink, accent = s.mixed(color)
+			paper, ink, accent = mixed(color)
 		} else {
-			paper, ink, accent = s.Inks.card(color)
+			paper, ink, accent = card(color)
 		}
 		text := cmp.Or(s.picked(item, item.Text, paper), ink)
 		if accent == ink {
@@ -341,36 +319,25 @@ func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 	case s.Layout == LayoutOverlay, item.Zone == SizeOverlay:
 		return "#000", "#fff", "#fff"
 	}
-	return s.Inks.card(White)
+	return card(White)
 }
 
 // card are the colors of a card as CSS: the paper, what is written on it, and
-// what stands out there. A color the panel lacks is one it can show.
-func (i Inks) card(color string) (paper, ink, accent string) {
-	for _, one := range i.colors() {
-		if one[0] == color {
-			paper = one[1]
-		}
+// what stands out there.
+func card(color string) (paper, ink, accent string) {
+	switch color {
+	case White:
+		return "#fff", "#000", "#00f"
+	case Yellow:
+		return "#ff0", "#000", "#000"
 	}
-	blue := i.colors()[2][1]
-	switch {
-	case color == Black, paper == "#000":
-		return "#000", "#fff", "#fff"
-	case color == Yellow && i == InksGray:
-		return "#fff", "#000", blue // Text is hard to read on dots
-	case color == Yellow:
-		return paper, "#000", "#000"
-	case paper == "":
-		return "#fff", "#000", blue
-	}
-	return paper, "#fff", "#fff"
+	return pen(color), "#fff", "#fff"
 }
 
 // picked is the pen for a color picked for what is on a card, "" if it wouldn't
-// be seen there, as where a panel lacks it. What is behind a card without a
-// color is the page's business.
+// be seen there. What is behind a card without a color is the page's business.
 func (s *Scene) picked(item Item, color, paper string) string {
-	pen := s.pen(color)
+	pen := pen(color)
 	if clear := s.Layout == LayoutHTML && item.Color == ""; natural(pen) == natural(paper) && !clear {
 		return ""
 	}
@@ -380,7 +347,7 @@ func (s *Scene) picked(item Item, color, paper string) string {
 // readableOn is black or white, for what is drawn on a color given as CSS.
 func readableOn(color string) string {
 	switch color {
-	case "#fff", "#ff0", "#aaa":
+	case "#fff", "#ff0":
 		return "#000"
 	case "#000", "#f00", "#00f", "#0f0":
 		return "#fff"
@@ -392,7 +359,7 @@ func readableOn(color string) string {
 }
 
 // pen is a color to write and draw with as CSS, "" for none.
-func (s *Scene) pen(color string) string {
+func pen(color string) string {
 	if named := pure[color]; named != "" {
 		color = named
 	}
@@ -406,16 +373,10 @@ func (s *Scene) pen(color string) string {
 	case Orange:
 		color = orange
 	}
-	for _, one := range s.Inks.colors() {
+	for _, one := range colors() {
 		if one[0] == color {
 			return one[1]
 		}
-	}
-	if s.Inks == InksGray || s.Inks == InksTwo {
-		if isDark(color) {
-			return "#000"
-		}
-		return "#fff"
 	}
 	return color
 }
@@ -431,17 +392,9 @@ func isDark(color string) bool {
 	return light < 0.18
 }
 
-// mixed are the same for a card of any color, which a panel makes of dots.
-func (s *Scene) mixed(color string) (paper, ink, accent string) {
-	dark := isDark(color)
-	if s.Inks == InksGray || s.Inks == InksTwo {
-		// Text is hard to read on their few shades
-		if dark {
-			return s.Inks.card(Black)
-		}
-		return s.Inks.card(White)
-	}
-	if dark {
+// mixed are the same for a card of any color.
+func mixed(color string) (paper, ink, accent string) {
+	if isDark(color) {
 		return color, "#fff", "#fff"
 	}
 	return color, "#000", "#000"

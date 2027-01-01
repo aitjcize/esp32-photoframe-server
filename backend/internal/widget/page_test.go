@@ -179,44 +179,23 @@ func TestLayoutsHaveWidgets(t *testing.T) {
 	assert.Len(t, Layouts(), len(layoutZones))
 }
 
-func TestColorsAreThoseOfThePanel(t *testing.T) {
-	variable := func(layout string, inks Inks, name string) string {
-		for _, one := range (&Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}).variables(Item{Widget: Find(HAValue)}) {
-			if one[0] == name {
-				return one[1]
-			}
-		}
-		return ""
-	}
-	assert.Equal(t, "#2a4db0", variable(LayoutDashboard, InksSix, "blue"))
-	assert.Equal(t, "#000", variable(LayoutDashboard, InksFour, "blue"), "it has none")
-	assert.Equal(t, "#b3260e", variable(LayoutDashboard, InksFour, "red"))
-	assert.Equal(t, "#000", variable(LayoutDashboard, InksGray, "red"))
-}
-
-// A page is drawn in natural colors, in a preview and for a panel alike.
+// A page is drawn in natural colors, in a preview and for a panel alike. What a
+// panel makes of them is the converter's business.
 func TestColorsAreNatural(t *testing.T) {
-	paper := func(inks Inks, color string, preview bool) string {
-		s := Scene{Page: Page{Layout: LayoutDashboard}, Inks: inks, Width: 800, Height: 480, Preview: preview}
-		for _, one := range s.variables(Item{Zone: ZoneCards, Widget: Find(Date), Color: color}) {
-			if one[0] == "paper" {
-				return one[1]
-			}
-		}
-		return ""
-	}
 	for _, preview := range []bool{false, true} {
-		assert.Equal(t, "#3d8a4a", paper(InksSix, Green, preview))
-		assert.Equal(t, "#000", paper(InksGray, Green, preview))
-		assert.Equal(t, "#fff", paper(InksSix, White, preview))
-		assert.Equal(t, "#123456", paper(InksSix, "#123456", preview))
+		for color, want := range map[string]string{Green: "#3d8a4a", White: "#fff", "#123456": "#123456"} {
+			s := Scene{Page: Page{Layout: LayoutDashboard}, Width: 800, Height: 480, Preview: preview, Gray: preview}
+			assert.Contains(t, s.variables(Item{Zone: ZoneCards, Widget: Find(Date), Color: color}), [2]string{"paper", want})
+		}
+		s := Scene{Page: Page{Layout: LayoutPanel}, Width: 800, Height: 480, Preview: preview, Gray: preview}
+		assert.Contains(t, s.variables(Item{Widget: Find(HAValue)}), [2]string{"blue", "#2a4db0"})
 	}
 }
 
 func TestCardColors(t *testing.T) {
-	colors := func(inks Inks, item Item) []string {
+	colors := func(item Item) []string {
 		item.Zone = ZoneCards
-		s := Scene{Page: Page{Layout: LayoutDashboard}, Inks: inks, Width: 800, Height: 480}
+		s := Scene{Page: Page{Layout: LayoutDashboard}, Width: 800, Height: 480}
 		var out []string
 		for _, one := range s.variables(item) {
 			switch one[0] {
@@ -227,33 +206,31 @@ func TestCardColors(t *testing.T) {
 		return out // red, paper, ink, accent
 	}
 	value := Item{Widget: Find(HAValue)}
-	assert.Equal(t, []string{"#b3260e", "#fff", "#000", "#2a4db0"}, colors(InksSix, value))
-	assert.Equal(t, []string{"#fff", "#b3260e", "#fff", "#fff"}, colors(InksSix, Item{Widget: &Widget{Manifest: Manifest{Color: Red}}}), "its widget's own")
-	assert.Equal(t, []string{"#000", "#e8954a", "#000", "#000"}, colors(InksSix, Item{Widget: Find(Date)}), "mixed")
-	assert.Equal(t, []string{"#000", "#fff", "#000", "#000"}, colors(InksGray, Item{Widget: Find(Date)}))
+	assert.Equal(t, []string{"#b3260e", "#fff", "#000", "#2a4db0"}, colors(value))
+	assert.Equal(t, []string{"#fff", "#b3260e", "#fff", "#fff"}, colors(Item{Widget: &Widget{Manifest: Manifest{Color: Red}}}), "its widget's own")
+	assert.Equal(t, []string{"#000", "#e8954a", "#000", "#000"}, colors(Item{Widget: Find(Date)}), "mixed")
 	value.Color = Yellow
-	assert.Equal(t, []string{"#000", "#ffec30", "#000", "#000"}, colors(InksSix, value))
-	assert.Equal(t, "#fff", colors(InksGray, value)[1], "no text on dots")
+	assert.Equal(t, []string{"#000", "#ffec30", "#000", "#000"}, colors(value))
 	value.Color = Blue
-	assert.Equal(t, []string{"#fff", "#000", "#fff", "#fff"}, colors(InksFour, value), "it has none")
+	assert.Equal(t, []string{"#fff", "#2a4db0", "#fff", "#fff"}, colors(value))
+	value.Color = Black
+	assert.Equal(t, []string{"#fff", "#000", "#fff", "#fff"}, colors(value))
 	// Nothing on a card is in the color of its paper
-	for _, inks := range []Inks{InksSix, InksFour, InksGray, InksTwo, InksAny} {
-		for _, color := range Colors {
-			value.Color = color
-			got := colors(inks, value)
-			for _, on := range []int{0, 2, 3} {
-				assert.NotEqual(t, got[1], got[on], "%v %s", inks, color)
-			}
+	for _, color := range Colors {
+		value.Color = color
+		got := colors(value)
+		for _, on := range []int{0, 2, 3} {
+			assert.NotEqual(t, got[1], got[on], color)
 		}
 	}
 }
 
 func TestTextAndAccentColors(t *testing.T) {
-	colors := func(layout string, inks Inks, color, text, accent string) []string {
+	colors := func(layout string, color, text, accent string) []string {
 		item := Item{Zone: ZoneCards, Widget: Find(HAChart), Color: color, Text: text, Accent: accent}
 		page := Page{Layout: layout, Items: []Item{item}}
 		require.NoError(t, page.Check())
-		s := Scene{Page: page, Inks: inks, Width: 800, Height: 480}
+		s := Scene{Page: page, Width: 800, Height: 480}
 		var out []string
 		for _, one := range s.variables(item) {
 			if slices.Contains([]string{"ink", "accent", "red"}, one[0]) {
@@ -263,22 +240,21 @@ func TestTextAndAccentColors(t *testing.T) {
 		return out // red, ink, accent
 	}
 	dash := LayoutDashboard
-	assert.Equal(t, []string{"#b3260e", "#3d8a4a", "#2a4db0"}, colors(dash, InksSix, White, Green, ""), "only its text")
-	assert.Equal(t, []string{"#e8954a", "#000", "#e8954a"}, colors(dash, InksSix, White, "", Orange), "all that stands out")
-	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(dash, InksSix, Orange, White, ""), "as its text, on a colored card")
-	assert.Equal(t, []string{"#ffec30", "#fff", "#ffec30"}, colors(dash, InksSix, Black, "", Yellow))
-	assert.Equal(t, []string{"#8ecae6", "#123456", "#8ecae6"}, colors(dash, InksAny, White, "#123456", "#8ecae6"))
-	assert.Equal(t, []string{"#b3260e", "#000", "#2a4db0"}, colors(dash, InksSix, White, "#ffffff", ""), "not white on white")
-	assert.Equal(t, []string{"#b3260e", "#000", "#2a4db0"}, colors(dash, InksSix, White, "", White), "nor does that change others")
-	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(dash, InksSix, Red, "#b3260e", "#b3260e"), "nor red on what red looks like")
-	assert.Equal(t, []string{"#2a4db0", "#000", "#2a4db0"}, colors(dash, InksSix, White, "", Blue))
-	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(LayoutHTML, InksSix, "", White, White), "the page can be dark there")
-	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(LayoutHTML, InksTwo, "", White, ""), "nor is what it lacks black then")
-	assert.Equal(t, []string{"#b3260e", "#fff", "#fff"}, colors(LayoutHTML, InksFour, "", White, ""))
+	assert.Equal(t, []string{"#b3260e", "#3d8a4a", "#2a4db0"}, colors(dash, White, Green, ""), "only its text")
+	assert.Equal(t, []string{"#e8954a", "#000", "#e8954a"}, colors(dash, White, "", Orange), "all that stands out")
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(dash, Orange, White, ""), "as its text, on a colored card")
+	assert.Equal(t, []string{"#ffec30", "#fff", "#ffec30"}, colors(dash, Black, "", Yellow))
+	assert.Equal(t, []string{"#8ecae6", "#123456", "#8ecae6"}, colors(dash, White, "#123456", "#8ecae6"))
+	assert.Equal(t, []string{"#b3260e", "#000", "#2a4db0"}, colors(dash, White, "#ffffff", ""), "not white on white")
+	assert.Equal(t, []string{"#b3260e", "#000", "#2a4db0"}, colors(dash, White, "", White), "nor does that change others")
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(dash, Red, "#b3260e", "#b3260e"), "nor red on what red looks like")
+	assert.Equal(t, []string{"#2a4db0", "#000", "#2a4db0"}, colors(dash, White, "", Blue))
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(LayoutHTML, "", White, White), "the page can be dark there")
+	assert.Equal(t, []string{"#b3260e", "#fff", "#2a4db0"}, colors(LayoutHTML, "", White, ""))
 	// The icon in a dot can be seen in any
-	on := func(layout string, inks Inks, color, text, accent string) string {
+	on := func(layout string, color, text, accent string) string {
 		item := Item{Zone: ZoneCards, Widget: Find(HAValue), Color: color, Text: text, Accent: accent}
-		s := Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}
+		s := Scene{Page: Page{Layout: layout}, Width: 800, Height: 480}
 		for _, one := range s.variables(item) {
 			if one[0] == "on-accent" {
 				return one[1]
@@ -286,27 +262,24 @@ func TestTextAndAccentColors(t *testing.T) {
 		}
 		return ""
 	}
-	assert.Equal(t, "#fff", on(dash, InksSix, White, "", ""))
-	assert.Equal(t, "#e8954a", on(dash, InksSix, Orange, "", ""), "the card's")
-	assert.Equal(t, "#e8954a", on(dash, InksSix, Orange, Black, ""))
-	assert.Equal(t, "#fff", on(dash, InksSix, Black, Blue, ""), "a dot is as the text")
-	assert.Equal(t, "#000", on(dash, InksSix, Yellow, White, ""))
-	assert.Equal(t, "#000", on(dash, InksFour, White, Yellow, ""))
-	assert.Equal(t, "#000", on(dash, InksSix, White, "", Yellow))
-	assert.Equal(t, "#000", on(dash, InksSix, White, "", "#8ecae6"))
-	assert.Equal(t, "#fff", on(dash, InksSix, Black, "", Blue))
-	assert.Equal(t, "#000", on(dash, InksSix, Yellow, "", White))
-	assert.Equal(t, "#000", on(LayoutHTML, InksSix, "", "", White))
-	assert.Equal(t, "#000", on(LayoutHTML, InksTwo, "", White, ""))
-	// What a panel lacks can still be seen
-	for _, inks := range []Inks{InksFour, InksGray, InksTwo} {
-		for _, paper := range append(Colors, "#8ecae6") {
-			for _, pen := range append(Colors, "#3d004a", "#8ecae6") {
-				s := Scene{Page: Page{Layout: dash}, Inks: inks}
-				on, ink, accent := s.itemColors(Item{Zone: ZoneCards, Widget: Find(HAChart), Color: paper, Text: pen, Accent: pen})
-				assert.NotEqual(t, on, ink, "%v %s on %s", inks, pen, paper)
-				assert.NotEqual(t, on, accent, "%v %s on %s", inks, pen, paper)
-			}
+	assert.Equal(t, "#fff", on(dash, White, "", ""))
+	assert.Equal(t, "#e8954a", on(dash, Orange, "", ""), "the card's")
+	assert.Equal(t, "#e8954a", on(dash, Orange, Black, ""))
+	assert.Equal(t, "#fff", on(dash, Black, Blue, ""), "a dot is as the text")
+	assert.Equal(t, "#000", on(dash, Yellow, White, ""))
+	assert.Equal(t, "#fff", on(dash, White, Yellow, ""))
+	assert.Equal(t, "#000", on(dash, White, "", Yellow))
+	assert.Equal(t, "#000", on(dash, White, "", "#8ecae6"))
+	assert.Equal(t, "#fff", on(dash, Black, "", Blue))
+	assert.Equal(t, "#000", on(dash, Yellow, "", White))
+	assert.Equal(t, "#000", on(LayoutHTML, "", "", White))
+	// Nothing is drawn in the color it is on
+	for _, paper := range append(Colors, "#8ecae6") {
+		for _, pen := range append(Colors, "#3d004a", "#8ecae6") {
+			s := Scene{Page: Page{Layout: dash}}
+			on, ink, accent := s.itemColors(Item{Zone: ZoneCards, Widget: Find(HAChart), Color: paper, Text: pen, Accent: pen})
+			assert.NotEqual(t, on, ink, "%s on %s", pen, paper)
+			assert.NotEqual(t, on, accent, "%s on %s", pen, paper)
 		}
 	}
 	for _, bad := range []Item{{Zone: ZoneCards, Text: "pink"}, {Zone: ZoneCards, Accent: "#fff"}, {Zone: ZoneStart, Text: Red}} {
@@ -325,20 +298,17 @@ func TestAccentIsNamedWhereThereIsOne(t *testing.T) {
 }
 
 func TestCardOfAnyColor(t *testing.T) {
-	card := func(inks Inks, color string) []string {
+	card := func(color string) []string {
 		item := Item{Zone: ZoneCards, Widget: Find(HAValue), Color: color}
 		page := Page{Layout: LayoutDashboard, Items: []Item{item}}
 		require.NoError(t, page.Check())
-		s := Scene{Page: page, Inks: inks}
+		s := Scene{Page: page}
 		paper, ink, _ := s.itemColors(item)
 		return []string{paper, ink}
 	}
-	assert.Equal(t, []string{"#8ecae6", "#000"}, card(InksSix, "#8ecae6"), "as picked")
-	assert.Equal(t, []string{"#8ecae6", "#000"}, card(InksAny, "#8ecae6"))
-	assert.Equal(t, []string{"#3d004a", "#fff"}, card(InksSix, "#3d004a"))
-	assert.Equal(t, []string{"#f00", "#fff"}, card(InksSix, "#ff0000"), "one of its inks")
-	assert.Equal(t, []string{"#000", "#fff"}, card(InksGray, "#3d004a"), "no text on dots")
-	assert.Equal(t, []string{"#fff", "#000"}, card(InksTwo, "#8ecae6"))
+	assert.Equal(t, []string{"#8ecae6", "#000"}, card("#8ecae6"), "as picked")
+	assert.Equal(t, []string{"#3d004a", "#fff"}, card("#3d004a"))
+	assert.Equal(t, []string{"#f00", "#fff"}, card("#ff0000"), "one of its inks")
 	for _, bad := range []string{"#8ECAE6", "#fff", "8ecae6", "#8ecae6;", "url(x)"} {
 		page := Page{Layout: LayoutDashboard, Items: []Item{{Zone: ZoneCards, Widget: Find(Date), Color: bad}}}
 		assert.ErrorContains(t, page.Check(), "can have a color", bad)

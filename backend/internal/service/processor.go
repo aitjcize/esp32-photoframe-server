@@ -13,7 +13,6 @@ import (
 	"strconv"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
-	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	_ "golang.org/x/image/bmp" // Register BMP decoder
 )
@@ -45,22 +44,6 @@ func (c ColorModel) GrayLevels() int {
 		return 0
 	}
 	return int(c)
-}
-
-// Inks are the colors widgets can use on such a panel.
-func (c ColorModel) Inks() widget.Inks {
-	switch {
-	case c == ColorFourInks:
-		return widget.InksFour
-	case c == ColorOnDevice:
-		return widget.InksAny
-	case c.GrayLevels() == 2:
-		return widget.InksTwo
-	case c.GrayLevels() > 0:
-		return widget.InksGray
-	default:
-		return widget.InksSix
-	}
 }
 
 // ColorModelFor picks a known device's color model.

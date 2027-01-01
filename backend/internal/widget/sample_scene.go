@@ -15,7 +15,7 @@ var sampleCards = []string{"", "", CardWide, CardShort, CardShort}
 
 // SampleScene shows a widget alone in one of its sizes, with its sample data or
 // as if there was none.
-func SampleScene(w *Widget, size string, width, height int, inks Inks, noData bool) Scene {
+func SampleScene(w *Widget, size string, width, height int, noData bool) Scene {
 	at, shapes := samplePlaces[size], []string{""}
 	if size == SizeCard {
 		shapes = sampleCards
@@ -34,7 +34,7 @@ func SampleScene(w *Widget, size string, width, height int, inks Inks, noData bo
 	}
 	return Scene{
 		Page:  Page{Layout: at.layout, Items: items},
-		Width: width, Height: height, Photo: SamplePhoto(), Inks: inks,
+		Width: width, Height: height, Photo: SamplePhoto(),
 		Now: now,
 	}
 }
