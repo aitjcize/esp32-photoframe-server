@@ -91,14 +91,23 @@ func (p *PagePainter) UsePhotos(db *gorm.DB, sources *imagesource.Registry) {
 type PagePicture struct {
 	Photo         image.Image
 	Taken         PhotoTaken
+	Item          string // The photo on a page that Photo is for, "" for the one it is around
 	DisplayMode   string // "cover" or "fit"
 	Width, Height int    // As the frame hangs
 	Colors        ColorModel
 	// Tone prepares a photo for the panel, on a page that is converted as it
 	// is; nil leaves it
 	Tone func(image.Image) (image.Image, error)
+	// Chosen has a preview show this photo as Item, in place of one it finds
+	Chosen *ChosenPhoto
 	// Examples has a preview show made-up data and photos only
 	Examples bool
+}
+
+// ChosenPhoto is one of the photos of the server.
+type ChosenPhoto struct {
+	ID   uint
+	Load func() (image.Image, PhotoTaken, error)
 }
 
 // Paint draws a page, around a photo if it has one.

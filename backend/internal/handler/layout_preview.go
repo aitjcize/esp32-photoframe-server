@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"net/http"
 	"slices"
@@ -27,6 +28,7 @@ import (
 // base64), width, height, boxes: [{item, x, y, width, height, text}], old}.
 // With page.html they are of the items it answers with, as they are in it, and
 // unseen has the IDs of those that take no space.
+// With image_id that photo is shown as the item it names, as a push of it would.
 // old: drawn a while ago, ask again with fresh: true for how it is now.
 func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	var req struct {
@@ -50,6 +52,8 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 			Items  []model.PageItem `json:"items"`
 			HTML   string           `json:"html"`
 		} `json:"page"`
+		ImageID     uint   `json:"image_id"`
+		Item        string `json:"item"`
 		DisplayType string `json:"display_type"`
 		Fresh       bool   `json:"fresh"`
 	}
@@ -84,10 +88,27 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		if err != nil {
 			return respondPageError(c, err)
 		}
-		drawn, err := h.pages.PreviewPage(c.Request().Context(), service.WidgetPage(checked), service.PagePicture{
+		pic := service.PagePicture{
 			DisplayMode: req.DisplayMode, Width: w, Height: hgt, Colors: colors,
 			Examples: examples,
-		}, req.Fresh)
+		}
+		if req.ImageID != 0 {
+			if examples {
+				return respondError(c, http.StatusForbidden, "this access key shows examples only, not your photos")
+			}
+			if req.Item == "" || !slices.ContainsFunc(checked.Items, func(i model.PageItem) bool { return i.ID == req.Item && i.Widget == widget.Photo }) {
+				return respondError(c, http.StatusBadRequest, "item is not a photo on the page")
+			}
+			var img model.Image
+			if err := h.db.First(&img, req.ImageID).Error; err != nil {
+				return respondError(c, http.StatusNotFound, "image not found")
+			}
+			pic.Item, pic.Chosen = req.Item, h.chosenPhoto(img)
+		}
+		drawn, err := h.pages.PreviewPage(c.Request().Context(), service.WidgetPage(checked), pic, req.Fresh)
+		if errors.Is(err, service.ErrPhotoMissing) {
+			return respondPhotoError(c, err)
+		}
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, err.Error())
 		}
@@ -127,6 +148,14 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
 	return c.JSON(http.StatusOK, map[string]any{"html": html, "width": w, "height": hgt})
+}
+
+func (h *ImageHandler) chosenPhoto(img model.Image) *service.ChosenPhoto {
+	return &service.ChosenPhoto{ID: img.ID, Load: func() (image.Image, service.PhotoTaken, error) {
+		taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
+		photo, err := h.conns.Photo(img)
+		return photo, taken, err
+	}}
 }
 
 func bindPhoto(data []byte) (image.Image, error) {

@@ -230,6 +230,7 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 		DB:        database,
 		DataDir:   dataDir,
 		Pictures:  framePictures,
+		Conns:     connections,
 	})
 	ah := handler.NewAuthHandler(authService, settingsService)
 

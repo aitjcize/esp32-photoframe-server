@@ -188,9 +188,13 @@ type PagePainted struct {
 var ErrNoPhotoChosen = errors.New("choose where the photo of the page is from")
 
 // PaintPage draws a page as a frame has it, with other photos than last time.
-// A photo in pic, one sent to the frame, is the one the page is around.
+// A photo in pic is one sent to the frame: it takes the place it is for.
 func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame model.Device, pic PagePicture) (PagePainted, error) {
 	page := WidgetPage(stored).Turned(pic.Width, pic.Height)
+	sent := imagesource.Response{Image: pic.Photo, PhotoTakenAt: pic.Taken.At, PhotoDateLocal: pic.Taken.Local}
+	if pic.Item != "" {
+		pic.Photo, pic.Taken = nil, PhotoTaken{} // Not what the page is around
+	}
 	if widget.HasPhoto(page.Layout) && pic.Photo == nil && !slices.ContainsFunc(page.Items, func(i widget.Item) bool { return i.Zone == widget.ZonePhoto }) {
 		return PagePainted{}, ErrNoPhotoChosen
 	}
@@ -202,8 +206,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 		if item.Widget.ID != widget.Photo {
 			continue
 		}
-		if item.Zone == widget.ZonePhoto && pic.Photo != nil {
-			sent := imagesource.Response{Image: pic.Photo, PhotoTakenAt: pic.Taken.At, PhotoDateLocal: pic.Taken.Local}
+		if sent.Image != nil && (item.ID == pic.Item || pic.Item == "" && item.Zone == widget.ZonePhoto) {
 			if err := place(item, &sent, &pic, true); err != nil {
 				return PagePainted{}, err
 			}
@@ -376,14 +379,31 @@ func covering(photo image.Image, w, h int) image.Image {
 var samplesOnly = []string{model.SourceAIGeneration, model.SourceFractal, model.SourceDLA}
 
 // previewPhotosOf puts photos on a page for a preview, without counting them
-// as shown: an example where there is none to be had.
-func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pic *PagePicture) (all bool) {
+// as shown: an example where there is none to be had. Only for the one chosen
+// that is an error.
+func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pic *PagePicture) (all bool, err error) {
 	all = true
 	seen := map[string]int{}
 	shapeOf := p.shapes(ctx, *page, *pic)
 	for i := range page.Items {
 		item := &page.Items[i]
 		if item.Widget.ID != widget.Photo {
+			continue
+		}
+		if pic.Chosen != nil && item.ID == pic.Item {
+			got, err := p.previewPhotos.get(fmt.Sprint("chosen ", pic.Chosen.ID, pic.Width, pic.Height), func() (*imagesource.Response, error) {
+				photo, taken, err := pic.Chosen.Load()
+				if err != nil {
+					return nil, err
+				}
+				return &imagesource.Response{Image: covering(photo, pic.Width, pic.Height), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
+			})
+			if err == nil {
+				err = place(item, got, pic, false)
+			}
+			if err != nil {
+				return false, err
+			}
 			continue
 		}
 		choice, err := photoChoiceOf(item.Settings["photos"])
@@ -424,5 +444,5 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 			}
 		}
 	}
-	return all
+	return all, nil
 }

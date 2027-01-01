@@ -7,6 +7,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -298,6 +299,31 @@ func TestPreviewOfAPage(t *testing.T) {
 	rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480,
 		"page": dashboard(map[string]any{"zone": "cards", "widget": "ada/none"})})
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestPreviewWithAChosenPhoto(t *testing.T) {
+	needsChrome(t)
+	a := newTestApp(t)
+	a.uploadPhoto(80, 48)
+	var img model.Image
+	require.NoError(t, a.db.First(&img).Error)
+	rec := a.admin(http.MethodPost, "/api/auth/tokens", map[string]any{"name": "Agent", "scope": "pages"})
+	key := decodeJSON[map[string]string](t, rec)["token"]
+	page := dashboard(map[string]any{"id": "a", "zone": "cards", "widget": "core/photo"}, map[string]any{"id": "b", "zone": "cards", "widget": "core/date"})
+	look := func(token string, image uint, item string) int {
+		return a.request(http.MethodPost, "/api/layout-preview", map[string]any{
+			"width": 800, "height": 480, "page": page, "image_id": image, "item": item}, token).Code
+	}
+	assert.Equal(t, http.StatusOK, look(a.token, img.ID, "a"))
+	assert.Equal(t, http.StatusBadRequest, look(a.token, img.ID, "b"), "not a photo")
+	page["items"] = append(page["items"].([]map[string]any), map[string]any{"zone": "cards", "widget": "core/photo"})
+	assert.Equal(t, http.StatusBadRequest, look(a.token, img.ID, ""), "nor one that isn't named")
+	assert.Equal(t, http.StatusNotFound, look(a.token, 99, "a"))
+	assert.Equal(t, http.StatusForbidden, look(key, img.ID, "a"), "only examples")
+
+	gone := model.Image{Source: model.SourceGallery, FilePath: filepath.Join(t.TempDir(), "gone.jpg")}
+	require.NoError(t, a.db.Create(&gone).Error)
+	assert.Equal(t, http.StatusNotFound, look(a.token, gone.ID, "a"))
 }
 
 func TestPageOfHTMLAPI(t *testing.T) {

@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -428,6 +430,10 @@ func TestPushToDeviceErrors(t *testing.T) {
 	gone := model.Image{Source: model.SourceGallery, FilePath: "/nonexistent/photo.jpg"}
 	empty := model.Image{Source: model.SourceGallery}
 	badSyno := model.Image{Source: model.SourceSynologyPhotos, ExternalID: "not-a-number"}
+	path := filepath.Join(t.TempDir(), "here.jpg")
+	require.NoError(t, os.WriteFile(path, nil, 0o644))
+	here := model.Image{Source: model.SourceGallery, FilePath: path}
+	require.NoError(t, a.db.Create(&here).Error)
 	require.NoError(t, a.db.Create(&gone).Error)
 	require.NoError(t, a.db.Create(&empty).Error)
 	require.NoError(t, a.db.Create(&badSyno).Error)
@@ -443,8 +449,12 @@ func TestPushToDeviceErrors(t *testing.T) {
 		{"no image id", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{}, http.StatusBadRequest, "image_id required"},
 		{"malformed", fmt.Sprintf("/api/devices/%d/push", d.ID), "{", http.StatusBadRequest, "invalid request"},
 		{"unknown image", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": 999}, http.StatusNotFound, "image not found"},
+		{"page without a place", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": empty.ID, "page_id": 1}, http.StatusBadRequest, "go together"},
+		{"place without a page", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": empty.ID, "item": "photo"}, http.StatusBadRequest, "go together"},
+		{"no such photo there", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": here.ID, "page_id": 1, "item": "date"}, http.StatusBadRequest, "no such photo"},
+		{"no such page", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": here.ID, "page_id": 99, "item": "photo"}, http.StatusNotFound, ""},
 		{"file gone", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": gone.ID}, http.StatusNotFound, "not found on server"},
-		{"no path", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": empty.ID}, http.StatusBadRequest, "image path or id required"},
+		{"no path", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": empty.ID}, http.StatusNotFound, "not found on server"},
 		{"bad synology id", fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": badSyno.ID}, http.StatusInternalServerError, "invalid synology photo id"},
 	}
 	for _, tc := range cases {

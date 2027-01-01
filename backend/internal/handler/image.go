@@ -50,6 +50,8 @@ type ImageHandlerDeps struct {
 	DataDir string
 	// Pictures keeps what was last sent to each frame.
 	Pictures *service.FramePictures
+	// Conns has the photos that are kept elsewhere.
+	Conns *service.ConnectionManager
 }
 
 type ImageHandler struct {
@@ -72,6 +74,7 @@ type ImageHandler struct {
 	db        *gorm.DB
 	dataDir   string
 	pictures  *service.FramePictures
+	conns     *service.ConnectionManager
 }
 
 func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
@@ -86,6 +89,7 @@ func NewImageHandler(deps ImageHandlerDeps) *ImageHandler {
 		db:        deps.DB,
 		dataDir:   deps.DataDir,
 		pictures:  deps.Pictures,
+		conns:     deps.Conns,
 	}
 }
 

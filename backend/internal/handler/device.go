@@ -6,16 +6,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
-
-	"io/ioutil"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/btwake"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
-	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/labstack/echo/v4"
 	"gorm.io/gorm"
@@ -628,131 +624,62 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	// file on the server it named -- to any host registered as a device.
 	var req struct {
 		ImageID uint `json:"image_id"`
-		// Or a page
-		PageID uint `json:"page_id"`
+		// Or a page, or the image as one of its photos: the one with this ID,
+		// as the frame or the schedule has the page
+		PageID     uint   `json:"page_id"`
+		Item       string `json:"item"`
+		ScheduleID string `json:"schedule_id"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if req.PageID != 0 {
+	if req.ImageID != 0 && (req.PageID != 0) != (req.Item != "") {
+		return respondError(c, http.StatusBadRequest, "page_id and item go together")
+	}
+	if req.PageID != 0 && req.ImageID == 0 {
 		err := h.deviceService.PushPage(c.Request().Context(), uint(deviceID), req.PageID)
-		switch {
-		case errors.Is(err, service.ErrDeviceNotFound):
-			return respondError(c, http.StatusNotFound, "device not found")
-		case errors.Is(err, service.ErrInvalidPage), errors.Is(err, service.ErrPageNotFound):
-			return respondPageError(c, err)
-		}
-		return respondPushed(c, err, "page")
+		return respondPushedPage(c, err, "page")
 	}
 	if req.ImageID == 0 {
 		return respondError(c, http.StatusBadRequest, "image_id required")
 	}
 
-	var imagePath string
-	var tempFile string // If we create a temp file, we must clean it up
-
 	var img model.Image
 	if err := h.db.First(&img, req.ImageID).Error; err != nil {
 		return respondError(c, http.StatusNotFound, "image not found")
 	}
-
-	// Library sources keep the photo on the remote server: download it
-	// from the connection it came from into a temp file.
-	var remote func() ([]byte, error)
-	switch img.Source {
-	case model.SourceSynologyPhotos:
-		remote = func() ([]byte, error) {
-			// The Synology photo id lives in ExternalID, matching the serving path.
-			synoID, err := strconv.Atoi(img.ExternalID)
-			if err != nil {
-				return nil, fmt.Errorf("invalid synology photo id %q: %v", img.ExternalID, err)
-			}
-			svc, err := h.conns.SynologyForImage(img)
-			if err != nil {
-				return nil, err
-			}
-			return svc.DownloadPhoto(synoID)
-		}
-	case model.SourceImmich:
-		remote = func() ([]byte, error) {
-			svc, err := h.conns.ImmichForImage(img)
-			if err != nil {
-				return nil, err
-			}
-			return svc.DownloadPhoto(img.ExternalID)
-		}
-	case model.SourceNextcloudMemories:
-		remote = func() ([]byte, error) {
-			svc, err := h.conns.NextcloudForImage(img)
-			if err != nil {
-				return nil, err
-			}
-			return svc.DownloadPhoto(img.ExternalID)
-		}
+	imagePath, done, err := h.conns.PhotoFile(img)
+	if err != nil {
+		return respondPhotoError(c, err)
 	}
-
-	if remote != nil {
-		data, err := remote()
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download %s photo: %v", img.Source, err))
-		}
-		tmp, err := ioutil.TempFile("", "library_push_*.jpg")
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to create temp file")
-		}
-		defer os.Remove(tmp.Name())
-		tempFile = tmp.Name()
-
-		if _, err := tmp.Write(data); err != nil {
-			tmp.Close()
-			return respondError(c, http.StatusInternalServerError, "failed to write temp file")
-		}
-		tmp.Close()
-		imagePath = tempFile
-	} else if strings.HasPrefix(img.FilePath, "http://") || strings.HasPrefix(img.FilePath, "https://") {
-		// Topic sources (unsplash, pexels) store a remote image URL in
-		// FilePath rather than a local file — fetch it to a temp file.
-		resp, err := imageops.Download.Get(img.FilePath)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: %v", err))
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to download photo: status %d", resp.StatusCode))
-		}
-		data, err := imageops.ReadLimited(resp.Body)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, fmt.Sprintf("failed to read photo: %v", err))
-		}
-
-		tmp, err := ioutil.TempFile("", "url_push_*.jpg")
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to create temp file")
-		}
-		defer os.Remove(tmp.Name())
-		tempFile = tmp.Name()
-
-		if _, err := tmp.Write(data); err != nil {
-			tmp.Close()
-			return respondError(c, http.StatusInternalServerError, "failed to write temp file")
-		}
-		tmp.Close()
-		imagePath = tempFile
-	} else {
-		imagePath = img.FilePath
-	}
-
-	if imagePath == "" {
-		return respondError(c, http.StatusBadRequest, "image path or id required")
-	}
-
-	if _, err := os.Stat(imagePath); os.IsNotExist(err) {
-		return respondError(c, http.StatusNotFound, "image file not found on server")
-	}
+	defer done()
 
 	// Push
 	taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
+	if req.PageID != 0 {
+		at := service.PhotoPlace{PageID: req.PageID, ScheduleID: req.ScheduleID, Item: req.Item}
+		return respondPushedPage(c, h.deviceService.PushPhotoTo(c.Request().Context(), uint(deviceID), at, imagePath, taken), "photo")
+	}
 	return respondPushed(c, h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), imagePath, taken), "photo")
+}
+
+// respondPhotoError answers for a photo that couldn't be had.
+func respondPhotoError(c echo.Context, err error) error {
+	if errors.Is(err, service.ErrPhotoMissing) {
+		return respondError(c, http.StatusNotFound, err.Error())
+	}
+	return respondError(c, http.StatusInternalServerError, err.Error())
+}
+
+// respondPushedPage is respondPushed for what is on a page.
+func respondPushedPage(c echo.Context, err error, what string) error {
+	switch {
+	case errors.Is(err, service.ErrDeviceNotFound):
+		return respondError(c, http.StatusNotFound, "device not found")
+	case errors.Is(err, service.ErrInvalidPage), errors.Is(err, service.ErrPageNotFound):
+		return respondPageError(c, err)
+	}
+	return respondPushed(c, err, what)
 }
 
 // respondPushed answers for a push of a photo or a page that ended with err.

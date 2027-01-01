@@ -116,7 +116,7 @@ func newTestApp(t *testing.T) *testApp {
 	images := NewImageHandler(ImageHandlerDeps{
 		Settings: settings, Pages: pages, Processor: processor,
 		Sources: sources, Weather: weatherClient,
-		Auth: auth, Waker: waker, DB: database, DataDir: dataDir, Pictures: pictures,
+		Auth: auth, Waker: waker, DB: database, DataDir: dataDir, Pictures: pictures, Conns: conns,
 	})
 	pages.UsePhotos(database, sources)
 	deviceHandler := NewDeviceHandler(devices, conns, database)

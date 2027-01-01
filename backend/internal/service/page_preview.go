@@ -47,7 +47,11 @@ func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	for _, one := range page.Items {
 		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Text, one.Accent, one.Widget.ID, one.Scale, one.Settings})
 	}
-	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples})
+	var chosen uint
+	if pic.Chosen != nil {
+		chosen = pic.Chosen.ID
+	}
+	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples, pic.Item, chosen})
 	return sha256.Sum256(asked), err
 }
 
@@ -104,7 +108,10 @@ func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic Pag
 			delete(item.Settings, "photos") // Without any, it has an example
 		}
 	}
-	photos := p.previewPhotosOf(ctx, &page, &pic)
+	photos, err := p.previewPhotosOf(ctx, &page, &pic)
+	if err != nil {
+		return PagePreview{}, err
+	}
 	for i := range page.Items {
 		item := &page.Items[i]
 		for _, setting := range item.Widget.Settings {

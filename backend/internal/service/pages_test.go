@@ -6,8 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -628,6 +632,78 @@ func TestPreviewPhotos(t *testing.T) {
 }
 
 // What a frame still has to choose is an example, not an empty place.
+// The one to be sent is in its place, and nothing else is asked for it.
+func TestPreviewWithAChosenPhoto(t *testing.T) {
+	p, db, ids := pagePhotos(t, [2]int{80, 60})
+	page, err := CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{
+		{ID: "a", Zone: "cards", Widget: widget.Photo}, {ID: "b", Zone: "cards", Widget: widget.Photo},
+	})
+	require.NoError(t, err)
+	red := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	draw.Draw(red, red.Rect, image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	loads := 0
+	isRed := func(item int, x int) bool {
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{
+			Width: 800, Height: 480, Item: page.Items[item].ID,
+			Chosen: &ChosenPhoto{ID: ids[0], Load: func() (image.Image, PhotoTaken, error) {
+				loads++
+				return red, PhotoTaken{}, nil
+			}},
+		}, false)
+		require.NoError(t, err)
+		img, err := jpeg.Decode(bytes.NewReader(got.JPEG))
+		require.NoError(t, err)
+		r, g, _, _ := img.At(x*img.Bounds().Dx()/800, img.Bounds().Dy()/2).RGBA()
+		return r > 0xc000 && g < 0x6000
+	}
+	assert.True(t, isRed(0, 200))
+	assert.False(t, isRed(0, 600))
+	assert.True(t, isRed(1, 600), "another place is another preview")
+	assert.False(t, isRed(1, 200))
+	assert.Equal(t, 1, loads)
+
+	_, err = p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{
+		Width: 800, Height: 480, Item: page.Items[0].ID,
+		Chosen: &ChosenPhoto{ID: 99, Load: func() (image.Image, PhotoTaken, error) { return nil, PhotoTaken{}, ErrPhotoMissing }},
+	}, false)
+	assert.ErrorIs(t, err, ErrPhotoMissing, "not an example in its place")
+}
+
+func TestPhotoFile(t *testing.T) {
+	db := setupGoogleDB(t)
+	m := NewConnectionManager(db, nil, nil, nil)
+	_, _, err := m.PhotoFile(model.Image{Source: model.SourceGallery, FilePath: filepath.Join(t.TempDir(), "gone.jpg")})
+	assert.ErrorIs(t, err, ErrPhotoMissing)
+
+	own := filepath.Join(t.TempDir(), "own.jpg")
+	require.NoError(t, os.WriteFile(own, []byte("x"), 0o600))
+	file, done, err := m.PhotoFile(model.Image{Source: model.SourceGallery, FilePath: own})
+	require.NoError(t, err)
+	done()
+	assert.Equal(t, own, file)
+	assert.FileExists(t, own, "only a download goes")
+
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/a.jpg" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte("photo"))
+	}))
+	defer web.Close()
+	file, done, err = m.PhotoFile(model.Image{Source: model.SourcePexels, FilePath: web.URL + "/a.jpg"})
+	require.NoError(t, err)
+	got, err := os.ReadFile(file)
+	require.NoError(t, err)
+	assert.Equal(t, "photo", string(got))
+	done()
+	assert.NoFileExists(t, file)
+	_, _, err = m.PhotoFile(model.Image{Source: model.SourcePexels, FilePath: web.URL + "/b.jpg"})
+	assert.ErrorContains(t, err, "failed to download pexels photo: status 404")
+	_, _, err = m.PhotoFile(model.Image{Source: model.SourceSynologyPhotos, ExternalID: "x"})
+	assert.ErrorContains(t, err, "invalid synology photo id")
+}
+
 func TestPreviewOfAPageNotSetUp(t *testing.T) {
 	p, db, _ := pagePhotos(t)
 	preview := func(item model.PageItem) string {
@@ -781,6 +857,67 @@ func TestPushPage(t *testing.T) {
 	assert.Equal(t, alone, send(), "or by itself, if that has none to be around")
 	photos.db.Model(&model.DeviceHistory{}).Where("device_id = ?", dev.ID).Count(&shown)
 	assert.EqualValues(t, 1, shown)
+}
+
+// A photo can be sent to the place of one of those on a page: all else stays,
+// and it isn't what the page is around.
+func TestPushPhotoToItsPlace(t *testing.T) {
+	requireCLI(t)
+	painter := widget.NewPainter()
+	defer painter.Close()
+	s, db := pushService(t, painter)
+	frame := newPushFrame(t, `{"width":800,"height":480,"display_type":"spectra6","version":"2.28.0","image_accept":"image/png"}`)
+	dev := &model.Device{Name: "Hall", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 800, Height: 480}
+	require.NoError(t, db.Create(dev).Error)
+	page := namedPage(t, db, widget.LayoutDashboard,
+		model.PageItem{Zone: "cards", Size: "large", Widget: widget.Photo}, model.PageItem{Zone: "cards", Size: "large", Widget: widget.Photo})
+	off := map[string]model.Spot{page.Items[1].ID: {Widget: model.NoWidget}}
+	_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &off})
+	require.ErrorIs(t, err, ErrInvalidPage, "the first still has no photos")
+	off[page.Items[0].ID] = model.Spot{Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}
+	_, err = SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &off})
+	require.NoError(t, err)
+	gray, _, _ := pagePhotos(t, [2]int{80, 60})
+	s.pages.UsePhotos(gray.db, gray.sources)
+	both := map[string]model.Spot{page.Items[0].ID: off[page.Items[0].ID], page.Items[1].ID: off[page.Items[0].ID]}
+	require.NoError(t, db.Create(&model.PageSetup{DeviceID: dev.ID, PageID: page.ID, Spots: both}).Error)
+
+	red := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	draw.Draw(red, red.Bounds(), image.NewUniform(color.RGBA{255, 0, 0, 255}), image.Point{}, draw.Src)
+	path := filepath.Join(t.TempDir(), "red.png")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(f, red))
+	require.NoError(t, f.Close())
+	isRed := func(x int) bool {
+		pushed := frame.pushed()
+		img, err := png.Decode(bytes.NewReader(pushed[len(pushed)-1]))
+		require.NoError(t, err)
+		red := 0 // Of an area: gray is made of dots of every color
+		for i := range 400 {
+			if r, g, _, _ := img.At(x+i%20, 240+i/20).RGBA(); r > 0x7000 && g < 0x6000 {
+				red++
+			}
+		}
+		return red > 300
+	}
+	send := func(schedule string, item int) error {
+		at := PhotoPlace{PageID: page.ID, ScheduleID: schedule, Item: page.Items[item].ID}
+		return s.PushPhotoTo(context.Background(), dev.ID, at, path, PhotoTaken{})
+	}
+	require.NoError(t, send("", 0))
+	assert.True(t, isRed(200))
+	assert.False(t, isRed(600))
+	require.NoError(t, send("", 1))
+	assert.False(t, isRed(200))
+	assert.True(t, isRed(600))
+	// The schedule doesn't have the second
+	assert.NoError(t, send("00000001", 0))
+	assert.ErrorIs(t, send("00000001", 1), ErrInvalidPage)
+	at := PhotoPlace{PageID: 99, Item: "a"}
+	assert.ErrorIs(t, s.PushPhotoTo(context.Background(), dev.ID, at, path, PhotoTaken{}), ErrPageNotFound)
+	assert.ErrorIs(t, s.PushPhotoTo(context.Background(), 99, at, path, PhotoTaken{}), ErrDeviceNotFound)
+	assert.Len(t, frame.pushed(), 3)
 }
 
 const ownHTML = `<widget id="when" type="core/date" format="2006-01-02"></widget>

@@ -9,10 +9,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"gorm.io/gorm"
@@ -601,7 +603,30 @@ func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePa
 		return errors.New("device not found")
 	}
 
-	return s.push(ctx, &device, imagePath, taken, nil, nil)
+	return s.push(ctx, &device, imagePath, taken, nil, nil, "")
+}
+
+// PhotoPlace is a photo on a page, as a frame or one of its schedules has it.
+type PhotoPlace struct {
+	PageID     uint
+	ScheduleID string // "" for the frame's own
+	Item       string
+}
+
+// PushPhotoTo shows a photo in its place on a page.
+func (s *DeviceService) PushPhotoTo(ctx context.Context, deviceID uint, at PhotoPlace, imagePath string, taken PhotoTaken) error {
+	var device model.Device
+	if err := s.db.First(&device, deviceID).Error; err != nil {
+		return ErrDeviceNotFound
+	}
+	page, err := PageToShow(s.db, &model.Device{ID: deviceID, ScheduleID: at.ScheduleID, PageID: &at.PageID})
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(page.Items, func(i model.PageItem) bool { return i.ID == at.Item && i.Widget == widget.Photo }) {
+		return invalidPage("this frame has no such photo on the page")
+	}
+	return s.push(ctx, &device, imagePath, taken, nil, page, at.Item)
 }
 
 // PushPage shows a page on a frame, whatever the frame's source is.
@@ -614,18 +639,18 @@ func (s *DeviceService) PushPage(ctx context.Context, deviceID, pageID uint) err
 	if err != nil {
 		return err
 	}
-	return s.push(ctx, &device, "", PhotoTaken{}, nil, page)
+	return s.push(ctx, &device, "", PhotoTaken{}, nil, page, "")
 }
 
 // PushToHost processes an image file and pushes it to a target host
 // This encapsulates the logic previously in Telegram bot
 // Now includes fetching device parameters if configured
 func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error {
-	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, nil)
+	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, nil, "")
 }
 
-// push shows a photo on a frame, or a page.
-func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, page *model.Page) error {
+// push shows a photo on a frame, or a page, or a photo as the item of a page.
+func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, page *model.Page, item string) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
@@ -691,13 +716,16 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// 2. Open and decode the photo
 	var srcImg image.Image
 	var smallPhoto []byte
-	if page == nil {
+	if imagePath != "" {
 		var err error
 		if srcImg, err = decodeFile(imagePath); err != nil {
 			return err
 		}
 		smallPhoto = SmallPhoto(srcImg)
+	}
+	if page == nil {
 		// In the place of the photo there, when it shows its photos on a page
+		var err error
 		if page, err = pageAround(s.db, *device); err != nil {
 			return err
 		}
@@ -754,7 +782,7 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// 5. Draw the page, or the frame's own around the photo
 	var finalImg image.Image
 	record := func() {}
-	pic := PagePicture{Photo: srcImg, Taken: taken, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors}
+	pic := PagePicture{Photo: srcImg, Taken: taken, Item: item, DisplayMode: displayMode, Width: logicalW, Height: logicalH, Colors: colors}
 	if page != nil {
 		pic.Tone = func(photo image.Image) (image.Image, error) {
 			return s.processor.TonePhoto(photo, pushSettings, palette, colors)
