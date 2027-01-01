@@ -62,13 +62,10 @@ frame. Home Assistant needs the
 [ESP32 PhotoFrame integration](https://github.com/aitjcize/ha-esp32-photoframe),
 later than v2.15.0, with at least one frame added.
 
-- As a Home Assistant add-on, the server needs no settings.
-- Elsewhere, create a long-lived access token in Home Assistant (your profile
-  → **Security**) and enter it with Home Assistant's address under
-  **Settings** → **General** → **Home Assistant**.
-
-**Save and check** there (**Check connection** in the add-on) tells whether
-Home Assistant is ready. Without Home Assistant, leave it empty.
+The server has to be [connected to Home Assistant](HOME_ASSISTANT.md), which
+it is by itself as an add-on. **Settings** → **General** → **Home Assistant**
+tells whether it can wake frames (**Save and check**, or **Check connection**
+in the add-on).
 
 The dashboard calls `POST /api/devices/:id/wake` with a login session and
 no body. Only the frame's own `/api/system-info` sets the target

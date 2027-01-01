@@ -519,6 +519,8 @@ export async function startFakeHome() {
       return json(res, 401, {});
     }
     if (req.path === '/api/states') return json(res, 200, states);
+    // Without the integration for frames
+    if (req.path === '/api/services') return json(res, 200, []);
     if (req.path === '/api/config') return json(res, 200, { time_zone: 'UTC' });
     if (req.path.startsWith('/api/history/period/')) {
       const from = Date.parse(

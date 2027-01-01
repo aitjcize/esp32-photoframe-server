@@ -2280,7 +2280,7 @@ describe('Settings Home Assistant', () => {
       },
     ]);
     expect(backend.calls('POST home-assistant/check')).toHaveLength(1);
-    expect(snackbar.message).toBe('Home Assistant can wake frames');
+    expect(snackbar.message).toContain('pages can show it');
     expect(inputByLabel('Access token').value).toBe('');
     expect(inputByLabel('Access token').placeholder).toBe('(unchanged)');
   });
@@ -2298,13 +2298,27 @@ describe('Settings Home Assistant', () => {
     expect(inputByLabel('Access token').placeholder).toBe('');
   });
 
+  it('removes the token when asked to', async () => {
+    await open({
+      home_assistant_url: 'http://ha.local:8123',
+      has_home_assistant_token: true,
+    });
+    const field = inputByLabel('Access token').closest('.v-field')!;
+    await click(field.querySelector<HTMLElement>('.mdi-delete-outline')!);
+    expect(saved()).toEqual([]);
+    await click(findButton('Confirm'));
+    expect(saved()).toEqual([
+      { settings: {}, clear: ['home_assistant_token'] },
+    ]);
+  });
+
   it('needs no settings as a Home Assistant app', async () => {
     await open(
       { home_assistant_app: true },
       {
         'POST home-assistant/check': {
           status: 502,
-          data: { error: 'install or update its integration' },
+          data: { error: 'install or update its integration', connected: true },
         },
       }
     );
@@ -2312,5 +2326,6 @@ describe('Settings Home Assistant', () => {
     await click(findButton('Check connection'));
     expect(saved()).toEqual([]);
     expect(snackbar.message).toContain('install or update');
+    expect(snackbar.color).toBe('success'); // It is connected
   });
 });

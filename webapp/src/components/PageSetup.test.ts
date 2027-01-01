@@ -297,6 +297,33 @@ describe('PageSetup', () => {
     expect(setups()[4].right).toEqual({ settings: {} });
   });
 
+  it('offers Home Assistant to connect in place of its widgets', async () => {
+    await mountSetup({}, 4);
+    const store = usePagesStore();
+    store.homeAssistant = false;
+    await click(open('Left card'));
+    const names = () =>
+      select('Show')
+        .props('items')
+        .map((i: any) => i.name);
+    expect(names()).toEqual([
+      'Nothing',
+      'Date',
+      'Weather',
+      'Connect Home Assistant',
+    ]);
+    select('Show').vm.$emit('update:modelValue', '+home');
+    await flushPromises();
+    expect(setups()[4]?.left).toBeUndefined();
+    expect(bodyText()).toContain('long-lived access token');
+    // One that is there already stays in its list
+    await click(open('Right card'));
+    expect(names()).toContain('Value');
+    store.homeAssistant = true;
+    await flushPromises();
+    expect(names()).not.toContain('Connect Home Assistant');
+  });
+
   it('drops what it had for a widget that the page has another for now', async () => {
     const had = { settings: { entity: 'sensor.a' } };
     await mountSetup(

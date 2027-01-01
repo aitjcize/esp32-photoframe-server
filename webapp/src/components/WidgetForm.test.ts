@@ -129,7 +129,7 @@ describe('WidgetForm', () => {
         data: { connected: false, entities: [] },
       },
     });
-    expect(bodyText()).toContain('Connect this server to Home Assistant');
+    expect(bodyText()).toContain('This needs Home Assistant');
     wrapper.unmount();
     await mountForm({ type: 'ha_entity' }, undefined, {
       'GET home-assistant/entities': {

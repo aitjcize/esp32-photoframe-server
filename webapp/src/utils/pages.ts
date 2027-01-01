@@ -111,6 +111,14 @@ export const addable = (
   });
 };
 
+// Whether it shows something of Home Assistant
+export const needsHome = (widget: Widget) =>
+  widget.settings.some((s) => s.type === 'ha_entity');
+export const CONNECT_HOME = {
+  title: 'Connect Home Assistant',
+  about: 'To show its charts, values, calendars, to-do lists and cameras',
+};
+
 // What each frame has of its own on a page: a page has only how it looks
 const OF_FRAME = ['photos', 'place', 'calendar', 'ha_entity'];
 export const isOfFrame = (s: WidgetSetting) => OF_FRAME.includes(s.type);

@@ -424,6 +424,7 @@ export interface PageLayout {
 export const getWidgets = async (): Promise<{
   widgets: Widget[];
   layouts: PageLayout[];
+  home_assistant?: boolean;
 }> => (await api.get('widgets')).data;
 
 export const getPages = async (): Promise<Page[]> =>

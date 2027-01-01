@@ -179,9 +179,13 @@ func TestCheckHomeAssistant(t *testing.T) {
 	assert.Equal(t, http.StatusOK, postJSON(t, h.CheckHomeAssistant, "").Code)
 
 	services = "[]"
-	assert.Contains(t, postJSON(t, h.CheckHomeAssistant, "").Body.String(), "install or update")
+	said := postJSON(t, h.CheckHomeAssistant, "").Body.String()
+	assert.Contains(t, said, "install or update")
+	assert.Contains(t, said, `"connected":true`, "pages need no integration")
 	code = http.StatusUnauthorized
-	assert.Contains(t, postJSON(t, h.CheckHomeAssistant, "").Body.String(), "refused the access token")
+	said = postJSON(t, h.CheckHomeAssistant, "").Body.String()
+	assert.Contains(t, said, "refused the access token")
+	assert.NotContains(t, said, `"connected":true`)
 	ha.Close()
 	rec := postJSON(t, h.CheckHomeAssistant, "")
 	assert.Equal(t, http.StatusBadGateway, rec.Code)

@@ -13,6 +13,8 @@ export const usePagesStore = defineStore('pages', {
     pages: [] as Page[],
     widgets: [] as Widget[],
     layouts: [] as PageLayout[],
+    // Whether the server has one, for the widgets that need it
+    homeAssistant: true,
     loaded: false,
     // The last load, which leaves what an earlier one got
     failed: false,
@@ -22,17 +24,19 @@ export const usePagesStore = defineStore('pages', {
       state.pages.find((page) => page.id === id),
   },
   actions: {
+    async loadWidgets() {
+      const known = await getWidgets();
+      this.widgets = known.widgets;
+      this.layouts = known.layouts;
+      this.homeAssistant = known.home_assistant !== false;
+    },
     async fetch() {
       try {
-        const [pages, known] = await Promise.all([
+        const [pages] = await Promise.all([
           getPages(),
-          this.widgets.length ? undefined : getWidgets(),
+          this.widgets.length ? undefined : this.loadWidgets(),
         ]);
         this.pages = pages;
-        if (known) {
-          this.widgets = known.widgets;
-          this.layouts = known.layouts;
-        }
         this.loaded = true;
         this.failed = false;
       } catch (e) {

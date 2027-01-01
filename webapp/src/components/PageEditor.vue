@@ -271,12 +271,19 @@
                       />
                       <v-divider class="my-1" />
                       <v-list-item
-                        v-for="widget in widgets"
+                        v-for="widget in widgets.filter(offered)"
                         :key="widget.id"
                         :prepend-icon="widgetIcon(widget.id)"
                         :title="widget.name"
                         :subtitle="widget.description"
                         @click="insert(tagFor(widget))"
+                      />
+                      <v-list-item
+                        v-if="!widgets.every(offered)"
+                        prepend-icon="mdi-home-assistant"
+                        :title="CONNECT_HOME.title"
+                        :subtitle="CONNECT_HOME.about"
+                        @click="connectHome!.open()"
                       />
                     </v-list>
                   </v-menu>
@@ -382,12 +389,21 @@
                   </template>
                   <v-list max-width="380">
                     <v-list-item
-                      v-for="{ widget, zone } in choices"
+                      v-for="{ widget, zone } in choices.filter((c) =>
+                        offered(c.widget)
+                      )"
                       :key="widget.id"
                       :prepend-icon="widgetIcon(widget.id)"
                       :title="widget.name"
                       :subtitle="widget.description"
                       @click="add(widget, zone)"
+                    />
+                    <v-list-item
+                      v-if="!choices.every((c) => offered(c.widget))"
+                      prepend-icon="mdi-home-assistant"
+                      :title="CONNECT_HOME.title"
+                      :subtitle="CONNECT_HOME.about"
+                      @click="connectHome!.open()"
                     />
                   </v-list>
                 </v-menu>
@@ -417,6 +433,7 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
+  <HomeAssistantDialog ref="connectHome" />
 </template>
 
 <script setup lang="ts">
@@ -431,11 +448,13 @@ import {
   type PageLayout,
   type Widget,
 } from '../api';
+import { usePagesStore } from '../stores/pages';
 import { getLayoutPreviewSvg } from '../utils/deviceSettings';
 import { getApiError } from '../utils/errors';
 import {
   CARD_COLORS,
   CARD_SIZES,
+  CONNECT_HOME,
   HTML_LAYOUT,
   PAGE_LAYOUTS,
   addable,
@@ -448,6 +467,7 @@ import {
   lookOf,
   missingSettings,
   moveItem,
+  needsHome,
   onPaint,
   panelFor,
   tagAt,
@@ -456,6 +476,7 @@ import {
   zoneTitle,
   type Panel,
 } from '../utils/pages';
+import HomeAssistantDialog from './HomeAssistantDialog.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import WidgetForm from './WidgetForm.vue';
 
@@ -567,6 +588,11 @@ const inHtml = computed(() => draft.value?.layout === HTML_LAYOUT);
 const code = ref<HTMLTextAreaElement>();
 // The page before it was made HTML, until that is saved
 const asLayout = ref<Draft>();
+const pagesStore = usePagesStore();
+const connectHome = ref<InstanceType<typeof HomeAssistantDialog>>();
+const offered = (widget: Widget) =>
+  pagesStore.homeAssistant || !needsHome(widget);
+
 const turning = ref(false);
 const toHtml = async () => {
   const page = draft.value!;

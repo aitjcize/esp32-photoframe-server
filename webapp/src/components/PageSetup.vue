@@ -123,16 +123,16 @@
             :model-value="now?.widget || NO_WIDGET"
             :items="[
               { id: NO_WIDGET, name: 'Nothing' },
-              ...choicesFor(
-                page,
-                item,
-                shown.items,
-                store.widgets,
-                store.layouts
+              ...choicesAt(item).filter(
+                (w) => offered(w) || w.id === now?.widget
               ),
+              ...(choicesAt(item).every(offered)
+                ? []
+                : [{ id: CONNECT, name: CONNECT_HOME.title }]),
             ]"
             item-title="name"
             item-value="id"
+            :item-props="rowOf"
             label="Show"
             variant="outlined"
             density="compact"
@@ -164,13 +164,14 @@
       :panels="[{ key: 'frame', title: 'This frame', settings: panel }]"
       @saved="reload"
     />
+    <HomeAssistantDialog ref="connectHome" />
   </div>
 </template>
 
 <script setup lang="ts">
 // The page a frame or a schedule shows, and what it has on it.
 import { computed, inject, nextTick, ref, watch } from 'vue';
-import type { LayoutSettings, PageItem, Spots } from '../api';
+import type { LayoutSettings, PageItem, Spots, Widget } from '../api';
 import { useSnackbar } from '../composables/useSnackbar';
 import { usePagesStore } from '../stores/pages';
 import {
@@ -185,8 +186,15 @@ import {
   unfinishedOn,
   type FrameData,
 } from '../utils/pageSetup';
-import { itemAbout, missingSettings, widgetIcon } from '../utils/pages';
+import {
+  CONNECT_HOME,
+  itemAbout,
+  missingSettings,
+  needsHome,
+  widgetIcon,
+} from '../utils/pages';
 import { PREVIEW_SIDE } from '../utils/previewSide';
+import HomeAssistantDialog from './HomeAssistantDialog.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import PageEditor from './PageEditor.vue';
 import WidgetForm from './WidgetForm.vue';
@@ -207,6 +215,18 @@ const store = usePagesStore();
 const { showMessage } = useSnackbar();
 const side = inject(PREVIEW_SIDE, ref(null));
 const editor = ref<InstanceType<typeof PageEditor>>();
+
+// Among the widgets, for the keyboard to get there
+const CONNECT = '+home';
+const rowOf = (one: { id: string; name: string }) => ({
+  title: one.name,
+  ...(one.id === CONNECT && {
+    subtitle: CONNECT_HOME.about,
+    prependIcon: 'mdi-home-assistant',
+  }),
+});
+const connectHome = ref<InstanceType<typeof HomeAssistantDialog>>();
+const offered = (widget: Widget) => store.homeAssistant || !needsHome(widget);
 
 const page = computed(() => store.byId(props.pageId));
 const spots = computed(() => props.setups[props.pageId ?? 0] ?? {});
@@ -236,6 +256,14 @@ const choose = (id: number) => {
   emit('update:pageId', id);
 };
 
+const choicesAt = (item: PageItem) =>
+  choicesFor(
+    page.value!,
+    item,
+    shown.value.items,
+    store.widgets,
+    store.layouts
+  );
 const widgetOf = (id: string) => store.widgets.find((w) => w.id === id);
 const nameOf = (id: string) => widgetOf(id)?.name ?? id;
 // A placeholder is called what the page calls it, whatever is there
@@ -318,6 +346,7 @@ const turn = (item: PageItem, on: boolean) => {
 };
 // Puts a widget in a placeholder, as the page has it if that is its own
 const fill = (item: PageItem, id: string) => {
+  if (id === CONNECT) return connectHome.value!.open();
   const widget = widgetOf(id);
   if (!widget) return put(item, item.widget ? { widget: NO_WIDGET } : {});
   const own = id === item.widget ? item.settings : {};

@@ -62,6 +62,8 @@ docker run -d \
 
 Then open `http://<your server>:9607`.
 
+If you have Home Assistant elsewhere, [connect it](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md) with its address and a token, and your frames can show its charts, values, to-do lists and cameras.
+
 ### Proxmox
 
 In an Alpine container (2 CPUs, 1 GB of memory and 4 GB of disk are plenty), as root:
@@ -105,6 +107,7 @@ Describe the page you would like, and Claude Code or Codex designs it, looks at 
 ## Learn more
 
 - [Setting up photo sources](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/SOURCES.md), step by step, and Google Calendar
+- [Home Assistant](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md): showing it on your frames, and your frames in it
 - [Managing frames](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/FRAMES.md): passwords, waking them over Bluetooth, reaching them away from home, time zones and firmware updates
 - [Using the server with other frames and displays](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/OTHER_FRAMES.md): it isn't tied to our firmware
 - [Contributing](https://github.com/aitjcize/esp32-photoframe-server/blob/main/CONTRIBUTING.md): building and testing it

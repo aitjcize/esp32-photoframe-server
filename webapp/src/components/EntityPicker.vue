@@ -7,8 +7,12 @@
       density="compact"
       class="mb-2"
     >
-      Connect this server to Home Assistant under <b>Settings</b> →
-      <b>General</b> first.
+      This needs Home Assistant.
+      <template #append>
+        <v-btn size="small" variant="text" @click="connectHome!.open()"
+          >Connect</v-btn
+        >
+      </template>
     </v-alert>
     <v-autocomplete
       :model-value="modelValue"
@@ -39,6 +43,7 @@
         />
       </template>
     </v-autocomplete>
+    <HomeAssistantDialog ref="connectHome" @connected="load" />
   </div>
 </template>
 
@@ -47,6 +52,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { getHomeEntities, type HomeEntity, type WidgetSetting } from '../api';
 import { getApiError } from '../utils/errors';
+import HomeAssistantDialog from './HomeAssistantDialog.vue';
 
 const props = defineProps<{
   modelValue?: string | string[] | null;
@@ -55,6 +61,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [any] }>();
 
+const connectHome = ref<InstanceType<typeof HomeAssistantDialog>>();
 const found = ref<HomeEntity[]>([]);
 const connected = ref(true);
 const loading = ref(true);
@@ -77,7 +84,9 @@ const matches = (_: string, typed: string, item: any) => {
     .every((word) => text.includes(word));
 };
 
-onMounted(async () => {
+const load = async () => {
+  loading.value = true;
+  problem.value = '';
   try {
     const answer = await getHomeEntities(props.setting.domain);
     found.value = answer.entities;
@@ -87,5 +96,6 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
-});
+};
+onMounted(load);
 </script>

@@ -375,3 +375,48 @@ test('a page of HTML has placeholders that each frame fills', async ({
   const [device] = await server.api('GET', 'devices');
   expect(device.page_setups[0].spots.side.widget).toBe('core/date');
 });
+
+test('Home Assistant is connected where its widgets would be', async ({
+  app,
+  server,
+  track,
+}, testInfo) => {
+  const home = await track(startFakeHome());
+  await app.getByRole('tab', { name: 'Pages' }).click();
+  await app.getByRole('button', { name: 'Add page' }).click();
+  await app.getByRole('button', { name: /^Empty page/ }).click();
+  const editor = editorOf(app);
+  await editor.getByLabel('Name', { exact: true }).fill('Home');
+  const add = editor.getByRole('button', { name: 'Add widget' });
+  await add.click();
+  await expect(menuItem(app, 'Weather')).toBeVisible();
+  await expect(
+    app.locator('.v-list-item-title').getByText('Chart', { exact: true })
+  ).toHaveCount(0);
+  await testInfo.attach('without-home', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
+  await menuItem(app, 'Connect Home Assistant').click();
+  await app.getByLabel('Home Assistant address').fill(home.url);
+  await app.getByLabel('Access token', { exact: true }).fill('wrong');
+  await app.getByRole('button', { name: 'Save and check' }).click();
+  await expect(snackbar(app)).toContainText('refused the access token');
+  await testInfo.attach('connect-home', {
+    body: await app.screenshot(),
+    contentType: 'image/png',
+  });
+  await app.getByLabel('Access token', { exact: true }).fill(HOME_TOKEN);
+  await app.getByRole('button', { name: 'Save and check' }).click();
+  await expect(snackbar(app)).toContainText('so pages can show it');
+  await expect(app.getByLabel('Access token', { exact: true })).toBeHidden();
+  await expect(menuItem(app, 'Connect Home Assistant')).toBeHidden();
+
+  // On with the page, which is as it was
+  await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Home');
+  await addWidget(app, 'Chart');
+  await expect(
+    editor.getByText('Chosen on each frame that shows the page')
+  ).toBeVisible();
+  expect((await server.api('GET', 'widgets')).home_assistant).toBe(true);
+});

@@ -30,10 +30,13 @@ func NewPagesHandler(db *gorm.DB, homeAssistant func() *homeassistant.Client) *P
 }
 
 // ListWidgets lists the widgets with their settings, and the layouts with the
-// size of widget each zone takes.
+// size of widget each zone takes. home_assistant says whether there is one for
+// the widgets that need it.
 // GET /api/widgets
 func (h *PagesHandler) ListWidgets(c echo.Context) error {
-	return c.JSON(http.StatusOK, map[string]any{"widgets": widget.All(), "layouts": widget.Layouts()})
+	return c.JSON(http.StatusOK, map[string]any{
+		"widgets": widget.All(), "layouts": widget.Layouts(), "home_assistant": h.homeAssistant() != nil,
+	})
 }
 
 // respondPageError answers for a page that couldn't be stored or used.

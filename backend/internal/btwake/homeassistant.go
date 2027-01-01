@@ -19,7 +19,7 @@ const homeAssistantTimeout = 40 * time.Second
 var (
 	ErrHomeAssistantAddress = homeassistant.ErrAddress
 	ErrHomeAssistantToken   = homeassistant.ErrToken
-	ErrHomeAssistantService = errors.New("Home Assistant cannot wake frames yet: install or update its ESP32 PhotoFrame integration and add a frame to it")
+	ErrHomeAssistantService = errors.New("Home Assistant is connected, so pages can show it. To also wake frames, install or update its ESP32 PhotoFrame integration and add a frame to it")
 	ErrHomeAssistantOffline = errors.New("Home Assistant did not answer at this address")
 
 	// errNotSent wraps failures after which another radio may be tried

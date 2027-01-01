@@ -97,6 +97,7 @@ func isIDList(v string) bool {
 }
 
 // CheckHomeAssistant tells whether frames can be woken through Home Assistant.
+// In an error, connected says that all else works.
 func (h *Handler) CheckHomeAssistant(c echo.Context) error {
 	ha := h.settings.HomeAssistant()
 	if ha == nil {
@@ -106,7 +107,9 @@ func (h *Handler) CheckHomeAssistant(c echo.Context) error {
 		log.Printf("Home Assistant check: %v", err)
 		for _, known := range []error{btwake.ErrHomeAssistantAddress, btwake.ErrHomeAssistantToken, btwake.ErrHomeAssistantService} {
 			if errors.Is(err, known) {
-				return respondError(c, http.StatusBadGateway, known.Error())
+				return c.JSON(http.StatusBadGateway, map[string]any{
+					"error": known.Error(), "connected": known == btwake.ErrHomeAssistantService,
+				})
 			}
 		}
 		return respondError(c, http.StatusBadGateway, btwake.ErrHomeAssistantOffline.Error())
