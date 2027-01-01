@@ -59,7 +59,7 @@ It works like a watch face.
 
 Three pages are there from the start. Two are the ways photos were shown
 before: **Full photo**, with the date and the rest over it, and **Photo with info
-panel**. **Day at a glance** has a large photo with the day on cards. They are
+panel**. **Day at a glance** has a large photo with the day on short cards. They are
 made like any other page, and can be changed or deleted. A new page can start as
 any of the three.
 

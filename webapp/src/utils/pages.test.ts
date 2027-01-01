@@ -127,12 +127,13 @@ describe('pages', () => {
     ]);
     expect(day('photo', 'date')).toEqual(['core/photo', 'core/date']);
     expect(templatesWith([]).find((t) => t.html)!.items).toBeUndefined();
-    // Over a photo there is less room for events than on a card
+    // There is less room for events than on a whole card
     const events = (title: string) =>
       templatesWith([widget('calendar')]).find((t) => t.title === title)!
         .items![0]!.settings;
     expect(events('Full photo')).toEqual({ max: 3 });
-    expect(events('Day at a glance')).toEqual({});
+    expect(events('Day at a glance')).toEqual({ max: 3 });
+    expect(events('Photo with info panel')).toEqual({});
   });
 
   it('moves an item to where another of its zone is', () => {

@@ -365,19 +365,20 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     layout: 'dashboard',
     items: [
       item('cards', 'photo', 'large'),
-      { ...item('cards', 'date'), color: '#f8cb52' },
+      item('cards', 'date', 'short'),
       {
-        ...item('cards', 'weather'),
+        ...item('cards', 'weather', 'short'),
         color: '#cce4fb',
         accent_color: 'blue',
       },
       {
-        ...item('cards', 'calendar'),
+        ...item('cards', 'calendar', 'short'),
         color: '#fcdcd2',
         accent_color: 'red',
+        settings: { max: 3 },
       },
       {
-        ...item('cards', 'ha-chart'),
+        ...item('cards', 'ha-chart', 'short'),
         color: '#dbefda',
         accent_color: 'green',
         settings: { hours: 24 },

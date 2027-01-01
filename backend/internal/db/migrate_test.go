@@ -334,3 +334,30 @@ func TestFullPhotoShowsThreeEvents(t *testing.T) {
 	require.NoError(t, m.Migrate(63))
 	assert.Equal(t, mine, page())
 }
+
+// Day at a glance leaves more room for its photo, unless it was changed.
+func TestDayAtAGlanceIsShort(t *testing.T) {
+	db, m := migratedTo(t, 64)
+	page := func() (items string) {
+		require.NoError(t, db.Raw(`SELECT json(items) FROM pages WHERE name = 'Day at a glance'`).Scan(&items).Error)
+		return items
+	}
+	before := page()
+	require.NoError(t, m.Migrate(65))
+	after := page()
+	assert.Equal(t, 4, strings.Count(after, `"size":"short"`))
+	assert.Contains(t, after, `"settings":{"max":3}`)
+	require.NoError(t, m.Migrate(64))
+	assert.Equal(t, before, page())
+
+	// As somebody made it short before
+	require.NoError(t, db.Exec(`UPDATE pages SET items = ? WHERE name = 'Day at a glance'`, strings.Replace(after, `{"max":3}`, `{}`, 1)).Error)
+	require.NoError(t, m.Migrate(65))
+	assert.Equal(t, after, page())
+	require.NoError(t, m.Migrate(64))
+
+	require.NoError(t, db.Exec(`UPDATE pages SET items = replace(items, '#dbefda', 'yellow') WHERE name = 'Day at a glance'`).Error)
+	mine := page()
+	require.NoError(t, m.Migrate(65))
+	assert.Equal(t, mine, page())
+}
