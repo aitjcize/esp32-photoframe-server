@@ -6,6 +6,7 @@ import {
   makeGrayscale,
   processImage,
 } from '@aitjcize/epaper-image-convert';
+import { cropPosition } from '../api';
 import { isGrayscaleDisplay } from './deviceSettings';
 
 export type GrayCalibration = {
@@ -27,7 +28,11 @@ export type Panel = {
 const LONG_SIDE = 800;
 
 // The panel's size as it hangs, scaled down to what is worth previewing.
-export const previewSize = ({ width, height, orientation }: Panel) => {
+export const previewSize = ({
+  width,
+  height,
+  orientation,
+}: Pick<Panel, 'width' | 'height' | 'orientation'>) => {
   const w = width || 800;
   const h = height || 480;
   const long = Math.max(w, h);
@@ -105,6 +110,25 @@ export const decodePhoto = async (file: Blob): Promise<HTMLCanvasElement> => {
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return canvas;
+};
+
+// Where cover crops a photo to the shape of width × height: the server finds
+// the faces, in a small copy it doesn't keep.
+export const cropAround = (
+  photo: HTMLCanvasElement | HTMLImageElement,
+  { width, height }: { width: number; height: number }
+): Promise<{ x: number; y: number }> => {
+  const [w, h] =
+    photo instanceof HTMLImageElement
+      ? [photo.naturalWidth, photo.naturalHeight]
+      : [photo.width, photo.height];
+  const scale = Math.min(1, 640 / Math.max(w, h));
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(w * scale));
+  small.height = Math.max(1, Math.round(h * scale));
+  small.getContext('2d')?.drawImage(photo, 0, 0, small.width, small.height);
+  const data = small.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
+  return cropPosition(data, width, height);
 };
 
 // A photo cropped to the shape of width × height at position: the share of

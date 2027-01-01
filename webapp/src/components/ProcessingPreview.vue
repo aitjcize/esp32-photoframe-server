@@ -90,8 +90,8 @@ const ownPhoto = shallowRef<HTMLCanvasElement>();
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import sample from '../assets/sample.jpg';
-import { cropPosition } from '../api';
 import {
+  cropAround,
   cropTo,
   decodePhoto,
   previewSize,
@@ -222,13 +222,7 @@ const keepFaces = async (from: HTMLCanvasElement, to: Panel) => {
   const size = previewSize(to);
   const key = `${size.width}x${size.height}`;
   if (cropped?.photo === from && cropped.size === key) return cropped.canvas;
-  const small = document.createElement('canvas');
-  const scale = Math.min(1, 640 / Math.max(from.width, from.height));
-  small.width = Math.max(1, Math.round(from.width * scale));
-  small.height = Math.max(1, Math.round(from.height * scale));
-  small.getContext('2d')?.drawImage(from, 0, 0, small.width, small.height);
-  const data = small.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
-  const at = await cropPosition(data, size.width, size.height);
+  const at = await cropAround(from, size);
   // Around the center is what the converter does
   const canvas = at.x === 0.5 && at.y === 0.5 ? from : cropTo(from, size, at);
   cropped = { photo: from, size: key, canvas };

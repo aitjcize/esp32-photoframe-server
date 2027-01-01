@@ -88,6 +88,8 @@ export interface Device {
   layout?: string;
   display_mode?: string;
   background_color?: string;
+  // How the frame makes its pictures, in JSON
+  device_processing_settings?: string;
   battery_level?: number;
   bt_wake_ready?: boolean;
   // The frame's own ID; empty until the server has learned it.

@@ -337,65 +337,12 @@
         </v-card>
       </v-dialog>
 
-      <!-- Push Dialog -->
-      <v-dialog v-model="pushDialog.show" max-width="400">
-        <v-card>
-          <v-card-title>Show on a frame</v-card-title>
-          <v-card-text>
-            <div v-if="loadingDevices" class="d-flex justify-center pa-4">
-              <v-progress-circular indeterminate></v-progress-circular>
-            </div>
-            <div v-else-if="devices.length === 0">
-              No frames yet. Add one in the Frames tab.
-            </div>
-            <div v-else>
-              <v-radio-group v-model="pushDialog.selectedDevice" hide-details>
-                <v-radio v-for="dev in devices" :key="dev.id" :value="dev.id">
-                  <template #label>
-                    {{ dev.name }} ({{ dev.host }})
-                    <v-chip
-                      v-if="dev.auth_required"
-                      size="x-small"
-                      color="warning"
-                      variant="flat"
-                      class="ml-2"
-                      prepend-icon="mdi-lock-alert"
-                    >
-                      Password required
-                    </v-chip>
-                  </template>
-                </v-radio>
-              </v-radio-group>
-
-              <v-alert
-                v-if="pushDialog.error"
-                type="error"
-                variant="tonal"
-                density="compact"
-                class="mt-4"
-                closable
-                @click:close="pushDialog.error = ''"
-              >
-                {{ pushDialog.error }}
-              </v-alert>
-            </div>
-          </v-card-text>
-          <v-card-actions>
-            <v-spacer></v-spacer>
-            <v-btn variant="text" @click="pushDialog.show = false"
-              >Cancel</v-btn
-            >
-            <v-btn
-              color="primary"
-              :disabled="!pushDialog.selectedDevice"
-              :loading="pushDialog.loading"
-              @click="confirmPush"
-            >
-              Show now
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-dialog>
+      <ShowOnFrameDialog
+        v-model="showing"
+        :src="shownUrl"
+        :photo="() => shownId"
+        @shown="galleryStore.importMessage = 'The frame shows the photo'"
+      />
 
       <!-- Pagination Controls -->
       <div
@@ -582,16 +529,14 @@ import {
   SYNCING_SOURCES,
   useConnectionsStore,
 } from '../stores/connections';
-import { api, listDevices, pushToDevice, type Device } from '../api';
-import { useFramePasswordPrompt } from '../composables/useFramePasswordPrompt';
-import { isFrameAuthRefusal } from '../utils/frameAuth';
+import { api } from '../api';
 import { getApiError } from '../utils/errors';
 import { newestAlbumsFirst } from '../utils/albums';
+import ShowOnFrameDialog from './ShowOnFrameDialog.vue';
 
 const authStore = useAuthStore();
 const galleryStore = useGalleryStore();
 const connectionsStore = useConnectionsStore();
-const { promptFramePassword } = useFramePasswordPrompt();
 
 // The connection being viewed, when the source is one (the gallery shows a
 // connection-backed source one connection at a time).
@@ -870,84 +815,19 @@ const confirmDeletePhotos = async () => {
   }
 };
 
-// Push Dialog State
-const devices = ref<Device[]>([]);
-const loadingDevices = ref(false);
-const pushDialog = reactive({
-  show: false,
-  imageId: 0,
-  selectedDevice: null as number | null,
-  loading: false,
-  error: '',
+// The photo being put on a frame
+const showing = ref(false);
+const shownId = ref(0);
+const shownUrl = computed(() => {
+  const photo = galleryStore.photos.find((p: any) => p.id === shownId.value);
+  return photo ? getThumbnailUrl(large(photo.thumbnail_url)) : '';
 });
-
-// The frame last pushed to, kept over a reload
-const SESSION_KEY_PREFERRED_DEVICE = 'photoframe_preferred_device';
-
-const openPushDialog = async (imageId: number) => {
-  pushDialog.imageId = imageId;
-  pushDialog.error = ''; // Clear previous error
-
-  pushDialog.show = true;
-  loadingDevices.value = true;
-
-  try {
-    const list = await listDevices();
-    devices.value = list;
-
-    const last = Number(sessionStorage.getItem(SESSION_KEY_PREFERRED_DEVICE));
-    const preselected =
-      list.find((d: Device) => d.id === last) ??
-      (list.length === 1 ? list[0] : undefined);
-    pushDialog.selectedDevice = preselected?.id ?? null;
-  } catch (e) {
-    console.error(e);
-    pushDialog.error = 'Failed to load the frames';
-  } finally {
-    loadingDevices.value = false;
-  }
+const openPushDialog = (id: number) => {
+  shownId.value = id;
+  showing.value = true;
 };
-
-const confirmPush = async () => {
-  if (!pushDialog.selectedDevice) return;
-
-  pushDialog.error = ''; // Clear previous error
-
-  sessionStorage.setItem(
-    SESSION_KEY_PREFERRED_DEVICE,
-    String(pushDialog.selectedDevice)
-  );
-
-  pushDialog.loading = true;
-  try {
-    await pushToDevice(pushDialog.selectedDevice, pushDialog.imageId);
-    galleryStore.importMessage = 'The frame shows the photo';
-    pushDialog.show = false;
-  } catch (e: any) {
-    if (isFrameAuthRefusal(e)) {
-      // The frame wants its password. The server has just recorded the
-      // refusal: reload the list so its chip shows -- and stays, on "Not
-      // now" -- then ask, and push again once the password is in.
-      pushDialog.loading = false;
-      try {
-        devices.value = await listDevices();
-      } catch {
-        // The chip can wait for the next load; the prompt cannot.
-      }
-      const refused = devices.value.find(
-        (d) => d.id === pushDialog.selectedDevice
-      );
-      if (refused && (await promptFramePassword(refused)).saved) {
-        await confirmPush();
-        return;
-      }
-    }
-    pushDialog.error = getApiError(e, 'Failed to push image');
-    // Keep dialog open to show error
-  } finally {
-    pushDialog.loading = false;
-  }
-};
+const large = (url: string) =>
+  `${url}${url.includes('?') ? '&' : '?'}size=large`;
 
 const getThumbnailUrl = (url: string) => {
   const token = authStore.token;

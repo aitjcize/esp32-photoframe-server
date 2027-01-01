@@ -28,6 +28,7 @@ import {
   parseStoredJSON,
   sourceOfKey,
   sourceTitle,
+  scalingOf,
 } from './deviceSettings';
 
 const conn = (
@@ -43,6 +44,27 @@ const conn = (
   config: {},
   created_at: '',
   ...over,
+});
+
+describe('scalingOf', () => {
+  it('goes by the frame, then by the older setting', () => {
+    const old = { display_mode: 'fit', background_color: 'black' };
+    expect(scalingOf({})).toEqual({ whole: false, background: 'white' });
+    expect(scalingOf(old)).toEqual({ whole: true, background: 'black' });
+    const own = (settings: object) => ({
+      ...old,
+      device_processing_settings: JSON.stringify(settings),
+    });
+    expect(scalingOf(own({ scaleMode: 'cover' })).whole).toBe(false);
+    expect(scalingOf(own({ backgroundColor: 'red' }))).toEqual({
+      whole: true,
+      background: 'red',
+    });
+    expect(scalingOf({ ...old, device_processing_settings: '{' })).toEqual({
+      whole: true,
+      background: 'black',
+    });
+  });
 });
 
 describe('deviceNameToHostname', () => {

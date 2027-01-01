@@ -55,6 +55,26 @@ export const defaultPaletteOf = (
         green: { r: 39, g: 102, b: 60 },
       };
 
+// Whether a frame shows all of a photo or fills its panel with it, and with
+// what around it. What the frame has set goes before the server's own, older
+// setting, as in the backend's image.go.
+export const scalingOf = (device: {
+  device_processing_settings?: string;
+  display_mode?: string;
+  background_color?: string;
+}) => {
+  let own: Record<string, any> = {};
+  try {
+    own = parseStoredJSON(device.device_processing_settings);
+  } catch {
+    // As if it had none
+  }
+  return {
+    whole: (own.scaleMode || device.display_mode) === 'fit',
+    background: own.backgroundColor || device.background_color || 'white',
+  };
+};
+
 // How a board's picture is turned when the frame hangs as it is meant to:
 // BOARD_HAL_DISPLAY_ROTATION_DEG in the firmware's board_*.h.
 const UPSIDE_DOWN_PANELS = [

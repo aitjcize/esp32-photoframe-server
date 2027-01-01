@@ -9,6 +9,16 @@
           :src="src"
           :alt="alt"
           class="picture"
+          :class="{ filling: fill }"
+          :style="
+            fill && {
+              '--shape': shape,
+              objectFit: fill.whole ? 'contain' : 'cover',
+              objectPosition: `${fill.at.x * 100}% ${fill.at.y * 100}%`,
+              background: fill.background,
+            }
+          "
+          @load="emit('load', $event.target as HTMLImageElement)"
           @error="broken = src"
         />
         <div v-else class="blank" :style="{ '--shape': shape }">
@@ -27,7 +37,15 @@ defineProps<{
   alt?: string;
   // Width over height of the panel as it hangs
   shape: number;
+  // For a picture not made for the panel yet: how it fills it, and the share
+  // of what is cut off that is cut off at the left and at the top
+  fill?: {
+    whole: boolean;
+    background: string;
+    at: { x: number; y: number };
+  };
 }>();
+const emit = defineEmits<{ load: [image: HTMLImageElement] }>();
 // The address that did not load
 const broken = ref<string>();
 </script>
@@ -38,7 +56,7 @@ const broken = ref<string>();
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 236px;
+  height: calc(var(--longest, 176px) + 60px);
 }
 .moulding {
   padding: 5px;
@@ -53,16 +71,19 @@ const broken = ref<string>();
 .picture,
 .blank {
   /* One long side for all: a panel is as large upright as lying */
-  --side: min(176px, 100cqw - 60px);
+  --side: min(var(--longest, 176px), 100cqw - 60px);
   display: block;
   max-width: var(--side);
 }
 .picture {
   max-height: var(--side);
 }
+.filling,
 .blank {
   width: calc(var(--side) * min(1, var(--shape)));
   aspect-ratio: var(--shape);
+}
+.blank {
   display: flex;
   align-items: center;
   justify-content: center;
