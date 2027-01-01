@@ -276,11 +276,13 @@ describe('PagesTab', () => {
     expect(backend.calls('DELETE pages/3')).toHaveLength(0);
     await more('Morning');
     await pick('Delete');
-    expect(inform.mock.calls[0][0]).toContain('is used by the frame Hall');
+    await vi.waitFor(() =>
+      expect(inform.mock.calls[0]?.[0]).toContain('is used by the frame Hall')
+    );
     inUse = false;
     await more('Morning');
     await pick('Delete');
-    expect(backend.calls('GET pages')).toHaveLength(2);
+    await vi.waitFor(() => expect(backend.calls('GET pages')).toHaveLength(2));
   });
 
   it('says when the pages could not be loaded, and tries again', async () => {
