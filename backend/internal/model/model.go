@@ -434,6 +434,7 @@ type PageItem struct {
 	Widget   string         `json:"widget"`
 	Size     string         `json:"size,omitempty"`  // Of a card: wide, tall or large
 	Color    string         `json:"color,omitempty"` // Of a card, "" for the widget's own
+	Scale    float64        `json:"scale,omitempty"` // Of its text in HTML, 0 for 1
 	Settings map[string]any `json:"settings"`
 	// Open is a placeholder in HTML: each frame has the widget it likes there,
 	// and Widget is empty if the page has none to start with

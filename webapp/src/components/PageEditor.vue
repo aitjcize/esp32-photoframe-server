@@ -562,7 +562,7 @@ const shown = computed(() =>
 
 // The page as HTML
 const GUIDE =
-  'https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/PAGE_HTML.md';
+  'https://github.com/aitjcize/esp32-photoframe-server/blob/main/skills/photoframe-pages/PAGE_HTML.md';
 const inHtml = computed(() => draft.value?.layout === HTML_LAYOUT);
 const code = ref<HTMLTextAreaElement>();
 // The page before it was made HTML, until that is saved

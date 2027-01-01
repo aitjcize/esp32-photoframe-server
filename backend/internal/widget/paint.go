@@ -200,6 +200,12 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 			boxes[i].Text = items[boxes[i].Item].Text
 		}
 	}
+	if scene.Inks == InksGray || scene.Inks == InksTwo {
+		// Photos too, and any other color of the page
+		if _, err := page.Eval(`() => document.documentElement.style.setProperty("filter", "grayscale(1)", "important")`); err != nil {
+			return nil, nil, false, err
+		}
+	}
 	quality := 88
 	shot, err = page.Screenshot(false, &proto.PageCaptureScreenshot{
 		Format: proto.PageCaptureScreenshotFormatJpeg, Quality: &quality,
@@ -264,7 +270,7 @@ func (s *Scene) html(shown func(i int) bool) (string, error) {
 	var out strings.Builder
 	err = markupTemplate.Execute(&out, map[string]any{
 		"CSS": markupCSS, "Width": s.Width, "Height": s.Height,
-		"Variables": append(append(s.textSizes(false), s.overlaySizes()...), colors...), "Body": body,
+		"Variables": append(append(s.textSizes(false, 1), s.overlaySizes()...), colors...), "Body": body,
 	})
 	return out.String(), err
 }

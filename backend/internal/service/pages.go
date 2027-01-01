@@ -36,7 +36,7 @@ func WidgetPage(stored *model.Page) widget.Page {
 		}
 		if w := widget.Find(item.Widget); w != nil {
 			page.Items = append(page.Items, widget.Item{
-				ID: item.ID, Zone: item.Zone, Card: item.Size, Color: item.Color, Widget: w, Settings: item.Settings,
+				ID: item.ID, Zone: item.Zone, Card: item.Size, Color: item.Color, Scale: item.Scale, Widget: w, Settings: item.Settings,
 			})
 		}
 	}
@@ -60,7 +60,7 @@ func markupItems(source string, given []model.PageItem) ([]model.PageItem, error
 	}
 	items := []model.PageItem{}
 	for _, p := range places {
-		item := model.PageItem{ID: p.ID, Zone: p.Zone, Color: p.Color, Settings: p.Settings, Open: p.Open, Label: p.Label}
+		item := model.PageItem{ID: p.ID, Zone: p.Zone, Color: p.Color, Scale: p.Scale, Settings: p.Settings, Open: p.Open, Label: p.Label}
 		if p.Widget != nil {
 			item.Widget = p.Widget.ID
 		}

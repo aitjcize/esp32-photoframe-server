@@ -1,10 +1,12 @@
 package widget
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"os"
 	"regexp"
 	"slices"
@@ -88,7 +90,7 @@ func htmlScene(t *testing.T, w, h int, source string) Scene {
 			s.Vacant[p.ID] = p.Label
 			continue
 		}
-		s.Items = append(s.Items, Item{ID: p.ID, Zone: p.Zone, Color: p.Color, Widget: p.Widget, Settings: p.Settings, Sample: true})
+		s.Items = append(s.Items, Item{ID: p.ID, Zone: p.Zone, Color: p.Color, Scale: p.Scale, Widget: p.Widget, Settings: p.Settings, Sample: true})
 	}
 	require.NoError(t, s.Check())
 	return s
@@ -229,6 +231,49 @@ func TestHTMLOverAWidget(t *testing.T) {
 	assert.False(t, isBlue(paint(t, p, htmlScene(t, 400, 300, over+photo)).Image, 200, 250))
 }
 
+// A preview for a panel without colors has none, also not in its photos.
+func TestPreviewInGrays(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	for _, inks := range []Inks{InksSix, InksGray, InksTwo} {
+		s := htmlScene(t, 400, 300, `<div style="position: fixed; inset: 50% 0 0; background: #3a7bd5"></div><widget type="core/photo" style="height: 50vh"></widget>`)
+		s.Inks = inks
+		shot, _, _, err := p.PreviewJPEG(context.Background(), s)
+		require.NoError(t, err)
+		img, err := jpeg.Decode(bytes.NewReader(shot))
+		require.NoError(t, err)
+		most := 0
+		for _, at := range [][2]int{{40, 20}, {200, 120}, {200, 200}, {399, 299}} {
+			r, g, b, _ := img.At(at[0], at[1]).RGBA()
+			most = max(most, int(max(r, g, b)>>8)-int(min(r, g, b)>>8))
+		}
+		assert.Equal(t, inks == InksSix, most > 8, "%v: %d", inks, most)
+	}
+}
+
+// Larger text is drawn larger, and in the same place.
+func TestHTMLScalesAWidgetsText(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	inked := func(scale string) (dark int) {
+		res := paint(t, p, htmlScene(t, 400, 300, `<widget type="core/ha-value" style="height: 100vh" `+scale+`></widget>`))
+		assert.False(t, res.Items[0].Cut)
+		for x := 0; x < 400; x++ {
+			for y := 0; y < 300; y++ {
+				if r, _, _, _ := res.Image.At(x, y).RGBA(); r>>8 < 100 {
+					dark++
+				}
+			}
+		}
+		return dark
+	}
+	assert.Greater(t, inked(`scale="1.5"`), inked("")*3/2)
+	for _, bad := range []string{"0", "9", "large", "NaN", "-1", ""} {
+		_, _, err := ParseMarkup(`<widget type="core/date" scale="` + bad + `"></widget>`)
+		assert.ErrorContains(t, err, "from 0.5 to 4", bad)
+	}
+}
+
 // A widget is drawn in the size it has before it is turned or scaled.
 func TestHTMLTurnsAWidget(t *testing.T) {
 	t.Parallel()
@@ -356,7 +401,7 @@ func TestMarkupOfOtherLayouts(t *testing.T) {
 func TestGuideForPages(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	guide, err := os.ReadFile("../../../docs/PAGE_HTML.md")
+	guide, err := os.ReadFile("../../../skills/photoframe-pages/PAGE_HTML.md")
 	require.NoError(t, err)
 	examples := regexp.MustCompile("(?s)```html\n(.*?)```").FindAllStringSubmatch(string(guide), -1)
 	require.NotEmpty(t, examples)

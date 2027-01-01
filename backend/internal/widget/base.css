@@ -47,6 +47,7 @@ body {
   white-space: nowrap;
 }
 .big small {
+  margin-left: 0.12em; /* Or a degree sign touches the last digit */
   font-size: 0.45em;
   font-weight: 600;
   letter-spacing: 0;

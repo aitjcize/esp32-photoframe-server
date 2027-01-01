@@ -18,7 +18,7 @@ import (
 //	<widget type="core/date" format="long"></widget>
 //	<placeholder id="left" label="Left card"></placeholder>
 //
-// What is in a placeholder is chosen on each frame. See docs/PAGE_HTML.md.
+// What is in a placeholder is chosen on each frame. See skills/photoframe-pages/PAGE_HTML.md.
 const LayoutHTML = "html"
 
 var (
@@ -44,6 +44,7 @@ type Place struct {
 	Label    string  // What an open one is called
 	Zone     string  // For the form its widget has
 	Color    string
+	Scale    float64 // Of its text, 0 for 1
 	Settings map[string]any
 }
 
@@ -244,6 +245,12 @@ func placeOf(token html.Token) (Place, error) {
 			if p.Color = strings.ToLower(value); p.Zone != ZoneCards || !slices.Contains(Colors, p.Color) && !hexColor.MatchString(p.Color) {
 				return p, fmt.Errorf("color is for cards, and one of %s or #rrggbb", strings.Join(Colors, ", "))
 			}
+		case "scale":
+			scale, err := strconv.ParseFloat(value, 64)
+			if err != nil || !(scale >= minScale && scale <= maxScale) {
+				return p, fmt.Errorf("scale is how large the text is, from %g to %g, not %q", minScale, maxScale, value)
+			}
+			p.Scale = scale
 		default:
 			if strings.HasPrefix(key, "data-") || strings.HasPrefix(key, "aria-") {
 				continue

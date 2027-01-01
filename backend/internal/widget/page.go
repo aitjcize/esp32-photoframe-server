@@ -137,8 +137,9 @@ type Page struct {
 type Item struct {
 	ID       string // Its place in HTML
 	Zone     string
-	Card     string // The space it takes in ZoneCards, "" for one
-	Color    string // Of its card, "" for the widget's own
+	Card     string  // The space it takes in ZoneCards, "" for one
+	Color    string  // Of its card, "" for the widget's own
+	Scale    float64 // Of its text, icons and spacing, 0 for 1
 	Widget   *Widget
 	Settings map[string]any
 	// Data is what its widget gets, when it is there already
@@ -232,7 +233,11 @@ func (s *Scene) variables(item Item) [][2]string {
 	for i := range colors {
 		colors[i][1] = s.seen(colors[i][1])
 	}
-	return append(append(s.textSizes(overlay), colors...), [][2]string{
+	scale := item.Scale
+	if scale == 0 {
+		scale = 1
+	}
+	return append(append(s.textSizes(overlay, scale), colors...), [][2]string{
 		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"photo-brightness", brightness},
 	}...)
 }
@@ -272,6 +277,9 @@ var Colors = []string{White, Black, Red, Orange, Yellow, Blue, Green}
 var pure = map[string]string{
 	"#ffffff": White, "#000000": Black, "#ff0000": Red, "#ffff00": Yellow, "#0000ff": Blue, "#00ff00": Green,
 }
+
+// How much smaller and larger a page can make a widget's text
+const minScale, maxScale = 0.5, 4.0
 
 var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
@@ -408,6 +416,9 @@ func (p *Page) Check() error {
 		if item.Color != "" && (item.Zone != ZoneCards || !slices.Contains(Colors, item.Color) && !hexColor.MatchString(item.Color)) {
 			return fmt.Errorf("only a card can have a color, one of %s or #rrggbb", strings.Join(Colors, ", "))
 		}
+		if item.Scale != 0 && (p.Layout != LayoutHTML || item.Scale < minScale || item.Scale > maxScale) {
+			return fmt.Errorf("the scale of a widget in HTML is from %g to %g", minScale, maxScale)
+		}
 		switch item.Card {
 		case "":
 		case CardWide, CardTall, CardLarge:
@@ -423,8 +434,9 @@ func (p *Page) Check() error {
 
 // textSizes are the CSS variables for text, icons and spacing, in px. They
 // grow with the panel, but less than it does: 4.8 at 800×480, 8.5 at 1200×1600.
-func (s *Scene) textSizes(overlay bool) [][2]string {
-	unit := 4.8 * math.Pow(float64(min(s.Width, s.Height))/480, 0.62)
+// scale makes them larger.
+func (s *Scene) textSizes(overlay bool, scale float64) [][2]string {
+	unit := scale * 4.8 * math.Pow(float64(min(s.Width, s.Height))/480, 0.62)
 	sizes := []struct {
 		name               string
 		over, small, large float64
@@ -455,7 +467,7 @@ func (s *Scene) textSizes(overlay bool) [][2]string {
 
 // overlaySizes are for the space around text over a photo, which is larger.
 func (s *Scene) overlaySizes() (out [][2]string) {
-	for _, size := range s.textSizes(true) {
+	for _, size := range s.textSizes(true, 1) {
 		if size[0] == "padding" || size[0] == "gap" {
 			out = append(out, [2]string{"overlay-" + size[0], size[1]})
 		}

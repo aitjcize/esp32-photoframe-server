@@ -5,7 +5,7 @@ A page is what a frame shows: photos and widgets, and where they go. The **Pages
 - **Add page > Your own HTML** starts a new one.
 - **Edit as HTML**, below the widgets of any page, turns that page into HTML to go on from. What frames have on it stays.
 
-This guide has all there is to know to write one. An AI assistant can do it too: give it this file, say what the page should look like, and paste its answer into the editor.
+This guide has all there is to know to write one. An AI agent can do it for you, and save it to your server: see [Have an AI agent make your pages](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
 
 ## An example
 
@@ -54,8 +54,13 @@ Write only what goes in the `<body>`, and `<style>`. The server draws the page i
 | `id`             | Its name on the page: small letters, digits and `-`. What frames have there is stored under it, so keep it when you change the page. Without one the server names it after its type: `date`, `date-2`.                      |
 | `form`           | `card` fills the space it gets, and is used if you leave this out. `strip` is one line, `panel` is a block for a side panel. Both are as large as what they say. `overlay` is like `strip` with white text, for on a photo. |
 | `color`          | Of a card: `white`, `black`, `red`, `orange`, `yellow`, `blue`, `green` or `#rrggbb`. Without one, a card has no background and no edge.                                                                                    |
+| `scale`          | How large its text, icons and spacing are, from `0.5` to `4`. `1.5` is half as large again. The widget still takes the space your CSS gives it.                                                                             |
 | `class`, `style` | For your CSS.                                                                                                                                                                                                               |
 | A setting        | How the widget looks, from the list below.                                                                                                                                                                                  |
+
+What is inside a widget is drawn apart from your page: your fonts, sizes, colors and variables don't reach it. For larger text use `scale`, not `zoom`, which makes it blurry. Widgets with a list show as much as fits their space, without cutting a line in half.
+
+A card with a `color` has padding inside, and one without has none. To line their text up, give the latter `padding: calc(var(--gap) * 1.1) calc(var(--gap) * 1.3)`.
 
 Which photos, calendar, place or entity of Home Assistant a widget shows is not in the HTML. That is chosen on each frame with the page, so all frames can share it.
 
@@ -75,6 +80,11 @@ Which photos, calendar, place or entity of Home Assistant a widget shows is not 
 
 `format` is a date written as 2 January 2006 would be: `2006-01-02`, `Monday, January 2`. A page has up to 12 widgets, 4 of them photos.
 
+- `core/calendar` is today only, from the calendars set up in the server. `core/ha-calendar` is the next days of one calendar in Home Assistant.
+- `max` is how many events at most, up to 10. Without it, it depends on the size of the frame.
+- `core/ha-chart` also says what the value is now, large as a card and small as a panel. For one large number and its history, it is enough by itself. In a card, the number grows with `scale` only as far as its width and height have room: make the card larger for more.
+- `title` is what the widget calls itself, the name in Home Assistant without one. Leave it out if frames may show different things there.
+
 ## Placeholders
 
 `<placeholder>` is a place that each frame fills: with any widget that has the form, or with nothing. One page can so show a calendar in the kitchen and a to-do list in the hall.
@@ -93,7 +103,7 @@ An empty placeholder is a dashed box in previews. On a frame it is not there at 
 
 - The page is exactly as large as the frame, from 400×300 to 1600×1200 or more, and doesn't scroll. Give the outermost element `height: 100vh`.
 - Landscape and portrait frames can share a page: `@media (orientation: portrait)`.
-- These variables grow with the frame. Prefer them, `vmin`, `fr` and percentages over `px`: `--body-size`, `--secondary-size`, `--heading-size`, `--value-size` (one large number), `--icon-size`, `--small-icon-size`, `--padding` (around the page), `--gap` (between things) and `--radius` (corners). `--overlay-padding` and `--overlay-gap` are the larger ones for text over a photo.
+- These variables are for your own elements, and grow with the frame. Prefer them, `vmin`, `fr` and percentages over `px`: `--body-size`, `--secondary-size`, `--heading-size`, `--value-size` (one large number), `--icon-size`, `--small-icon-size`, `--padding` (around the page), `--gap` (between things) and `--radius` (corners). `--overlay-padding` and `--overlay-gap` are the larger ones for text over a photo.
 - A card has no height of its own. Give it one, or put it in a grid or a flexbox that has one. The editor says which widgets take no space.
 - In a grid or a flexbox, use `minmax(0, 1fr)`, or `min-width: 0` and `min-height: 0`, or else a wide widget can push others off the page.
 
@@ -191,6 +201,7 @@ Each request needs a token, as `Authorization: Bearer …`. Make one under **Set
 | list the pages, and the names of the frames that show them                  | `GET /api/pages`                         |
 | add a page, or change one, which its frames show from their next picture on | `POST /api/pages`, `PUT /api/pages/{id}` |
 | get any page's HTML, from its `layout` and `items`                          | `POST /api/pages/html`                   |
+| list the frames: name, size and inks                                        | `GET /api/pages/frames`                  |
 | preview a page                                                              | `POST /api/layout-preview`               |
 
 It can do nothing else: not delete pages, and not read your photos, calendars, Home Assistant or settings. Previews made with it have examples in their place, so nothing of yours is sent to an AI company. You can revoke it in the same place.
