@@ -202,13 +202,15 @@ func session(ctx context.Context, r *rod.Browser) (*rod.Browser, func(), error) 
 
 // open is a new page in a session.
 func open(own *rod.Browser, width, height int) (*rod.Page, error) {
-	page, err := own.Page(proto.TargetCreateTarget{})
+	// In a window of its own: Chrome draws only the tab in front, and waits
+	// forever for a picture of one behind it
+	page, err := own.Page(proto.TargetCreateTarget{NewWindow: true})
 	if err == nil {
 		err = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: width, Height: height, DeviceScaleFactor: 1})
 	}
 	if err == nil {
-		// Chrome draws only the page in front, and a picture in one of the
-		// others is never decoded. This has each think it is in front.
+		// Nor is a picture decoded in a window that isn't in front. This has
+		// each think it is.
 		err = proto.EmulationSetFocusEmulationEnabled{Enabled: true}.Call(page)
 	}
 	if err != nil {

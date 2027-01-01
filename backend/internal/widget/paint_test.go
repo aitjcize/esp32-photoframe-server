@@ -18,6 +18,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -752,6 +753,34 @@ func TestPreviewRemembersWidgets(t *testing.T) {
 	before := steps()
 	_ = paint(t, p, scene(LayoutDashboard, 800, 480, card("Hall", "")))
 	assert.Equal(t, before, steps(), "not for a frame")
+}
+
+// A page is opened before those of the widgets that changed, and is drawn all
+// the same. It was behind them, where Chrome draws nothing.
+func TestPreviewOfAChangedCard(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	var wg sync.WaitGroup
+	for side := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 8 {
+				items := []Item{{Zone: ZoneCards, Widget: Find(Photo), Sample: true, Card: CardLarge}}
+				for _, id := range []string{"core/date", "core/weather", "core/calendar"} {
+					items = append(items, Item{Zone: ZoneCards, Widget: Find(id), Sample: true})
+				}
+				items = append(items, Item{Zone: ZoneCards, Widget: Find("core/ha-chart"), Sample: true,
+					Card: []string{"", CardWide, CardTall, CardLarge}[i%4], Settings: map[string]any{"title": fmt.Sprint(side, i/4)}})
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				_, _, whole, err := p.PreviewJPEG(ctx, scene(LayoutDashboard, 1200, 1600, items...))
+				cancel()
+				assert.NoError(t, err)
+				assert.True(t, whole)
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 // The first answer is forgotten before the later ones. Its page is open then
