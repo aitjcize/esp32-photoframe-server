@@ -106,7 +106,7 @@
                   </v-btn-toggle>
                   <template v-if="!pickedWidget.edge">
                     <div class="text-body-2 mb-1">Card color</div>
-                    <div class="d-flex flex-wrap ga-2 mb-4">
+                    <div class="d-flex flex-wrap ga-2">
                       <button
                         v-for="color in CARD_COLORS"
                         :key="color.value"
@@ -117,7 +117,38 @@
                         :aria-pressed="colorOf(picked) === color.value"
                         @click="change({ color: color.value })"
                       ></button>
+                      <v-menu :close-on-content-click="false">
+                        <template #activator="{ props: menu }">
+                          <button
+                            v-bind="menu"
+                            type="button"
+                            class="swatch other"
+                            :style="{ background: paintOf(picked) }"
+                            title="Another color"
+                            :aria-pressed="colorOf(picked).startsWith('#')"
+                          >
+                            <v-icon
+                              icon="mdi-eyedropper-variant"
+                              size="16"
+                              :color="onPaint(paintOf(picked))"
+                            />
+                          </button>
+                        </template>
+                        <v-color-picker
+                          :model-value="paintOf(picked)"
+                          mode="hex"
+                          :modes="['hex']"
+                          @update:model-value="paint"
+                        />
+                      </v-menu>
                     </div>
+                    <p class="text-caption text-medium-emphasis mt-2 mb-4">
+                      {{
+                        colorOf(picked).startsWith('#')
+                          ? 'The frame mixes this color from dots of its own. On a black and white or gray frame the card is white or black.'
+                          : 'The frame’s own colors, which are the clearest.'
+                      }}
+                    </p>
                   </template>
                 </template>
                 <WidgetForm
@@ -296,6 +327,7 @@ import {
   CARD_SIZES,
   PAGE_LAYOUTS,
   addable,
+  cardPaint,
   defaultSettings,
   fitToLayout,
   isOfFrame,
@@ -303,6 +335,7 @@ import {
   lookOf,
   missingSettings,
   moveItem,
+  onPaint,
   panelFor,
   widgetIcon,
   zoneTitle,
@@ -372,6 +405,12 @@ const missingIn = (item: PageItem) => {
 };
 const colorOf = (item: PageItem) =>
   item.color || widgetOf(item)?.color || 'white';
+const paintOf = (item: PageItem) => cardPaint(colorOf(item));
+// The picker tells of its color when it opens too
+const paint = (color: string) => {
+  const hex = color.slice(0, 7).toLowerCase();
+  if (picked.value && hex !== paintOf(picked.value)) change({ color: hex });
+};
 const inZone = (zone: string) =>
   draft.value!.items.filter((item) => item.zone === zone);
 
@@ -555,6 +594,10 @@ const save = async () => {
   border: 1px solid rgba(0, 0, 0, 0.35);
   border-radius: 50%;
   cursor: pointer;
+}
+.other {
+  display: grid;
+  place-items: center;
 }
 .swatch[aria-pressed='true'],
 .swatch:focus-visible {

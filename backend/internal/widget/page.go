@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -221,7 +222,7 @@ func (s *Scene) variables(item Item) [][2]string {
 	}...)
 }
 
-// The colors a card can have.
+// The colors a card can have, besides any other as #rrggbb.
 const (
 	White  = "white"
 	Black  = "black"
@@ -234,8 +235,18 @@ const (
 // Colors are the known ones.
 var Colors = []string{White, Black, Red, Yellow, Blue, Green}
 
+// pure are those by what is drawn for them
+var pure = map[string]string{
+	"#ffffff": White, "#000000": Black, "#ff0000": Red, "#ffff00": Yellow, "#0000ff": Blue, "#00ff00": Green,
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
 // color is what an item's card has.
 func (i *Item) color() string {
+	if named := pure[i.Color]; named != "" {
+		return named
+	}
 	if i.Color != "" {
 		return i.Color
 	}
@@ -249,6 +260,9 @@ func (i *Item) color() string {
 func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 	switch {
 	case item.Zone == ZoneCards:
+		if color := item.color(); hexColor.MatchString(color) {
+			return s.mixed(color)
+		}
 		return s.Inks.card(item.color())
 	case s.Layout == LayoutOverlay:
 		return "#000", "#fff", "#fff"
@@ -276,6 +290,34 @@ func (i Inks) card(color string) (paper, ink, accent string) {
 		return "#fff", "#000", blue
 	}
 	return paper, "#fff", "#fff"
+}
+
+// mixed are the same for a card of any color, which a panel makes of dots.
+func (s *Scene) mixed(color string) (paper, ink, accent string) {
+	var rgb [3]uint8
+	_, _ = fmt.Sscanf(color, "#%02x%02x%02x", &rgb[0], &rgb[1], &rgb[2])
+	light := 0.0
+	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+		light += weight * math.Pow(float64(rgb[i])/255, 2.2)
+	}
+	dark := light < 0.18 // White is easier to read on it than black
+	if s.Inks == InksGray || s.Inks == InksTwo {
+		// Text is hard to read on their few shades
+		if dark {
+			return s.Inks.card(Black)
+		}
+		return s.Inks.card(White)
+	}
+	if s.darkens() {
+		for i := range rgb {
+			rgb[i] = uint8(math.Round(float64(rgb[i]) * flatBrightness))
+		}
+	}
+	paper = fmt.Sprintf("#%02x%02x%02x", rgb[0], rgb[1], rgb[2])
+	if dark {
+		return paper, "#fff", "#fff"
+	}
+	return paper, "#000", "#000"
 }
 
 // Check tells what is wrong with the page.
@@ -309,8 +351,8 @@ func (p *Page) Check() error {
 				return fmt.Errorf("a page has one photo to put widgets on")
 			}
 		}
-		if item.Color != "" && (item.Zone != ZoneCards || !slices.Contains(Colors, item.Color)) {
-			return fmt.Errorf("only a card can have a color, one of %s", strings.Join(Colors, ", "))
+		if item.Color != "" && (item.Zone != ZoneCards || !slices.Contains(Colors, item.Color) && !hexColor.MatchString(item.Color)) {
+			return fmt.Errorf("only a card can have a color, one of %s or #rrggbb", strings.Join(Colors, ", "))
 		}
 		switch item.Card {
 		case "":

@@ -43,13 +43,24 @@ export const CARD_SIZES = [
   { title: 'Large', value: 'large' },
 ];
 export const CARD_COLORS = [
-  { title: 'White', value: 'white', paint: '#fff' },
-  { title: 'Black', value: 'black', paint: '#222' },
+  { title: 'White', value: 'white', paint: '#ffffff' },
+  { title: 'Black', value: 'black', paint: '#222222' },
   { title: 'Red', value: 'red', paint: '#b3261e' },
   { title: 'Yellow', value: 'yellow', paint: '#f2c318' },
   { title: 'Blue', value: 'blue', paint: '#2a5db0' },
   { title: 'Green', value: 'green', paint: '#3d7a4a' },
 ];
+
+// What a card's color looks like: one of those, or any as #rrggbb
+export const cardPaint = (color: string) =>
+  CARD_COLORS.find((one) => one.value === color)?.paint ?? color;
+// What can be read on it; the server goes by the same
+export const onPaint = (paint: string) => {
+  const [r, g, b] = [1, 3, 5].map(
+    (at) => (parseInt(paint.slice(at, at + 2), 16) / 255) ** 2.2
+  ) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18 ? '#ffffff' : '#000000';
+};
 
 const ICONS: Record<string, string> = {
   [PHOTO]: 'mdi-image',

@@ -150,8 +150,8 @@ It can use:
 - `widget.ready = promise` if it needs time before it is drawn
 - `fills: true` in the manifest to be laid out last, in the space that is left
 - `color: blue` in the manifest for the color its card has until the user picks one,
-  and `edge: true` for a picture that goes up to the edges of its card
-
+  which can be any color, and `edge: true` for a picture that goes up to the edges
+  of its card
 - `class="photo"` for a picture, so that it is no brighter than the paper around it
 
 It also gets our CSS variables for text sizes, spacing and colors. The sizes grow
@@ -162,8 +162,8 @@ with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and
 `calendar`, `photos` and `ha_entity`, and later `secret`. Each frame has its own
 `place`, `calendar`, `photos` and `ha_entity`; the others belong to the page. An `ha_entity` can name the kinds
 to pick from with `domain`, and take several with `multiple: true`. The web page
-builds its forms from these, and later the app will too, so a new widget needs no
-change in either.
+and the app build their forms from these, so a new widget needs no change in
+either.
 
 **IDs:** `core/…` ships with the server, `local/…` exists only on this server,
 and `author/name` comes from the registry.

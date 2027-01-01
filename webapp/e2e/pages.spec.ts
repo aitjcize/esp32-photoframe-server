@@ -92,6 +92,15 @@ test('a page is made once, and each frame has its own on it', async ({
     editor.getByText('Chosen on each frame that shows the page: list')
   ).toBeVisible();
   await editor.getByRole('button', { name: 'Tall' }).click();
+  await editor.getByTitle('Another color').click();
+  await app.locator('.v-color-picker-edit__input input').fill('#8ecae6');
+  await app.locator('.v-color-picker-edit__input input').press('Enter');
+  await look('editor-color');
+  await app.keyboard.press('Escape');
+  await expect(editor.getByTitle('Another color')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
   await editor.getByTitle('Yellow').click();
   await expect(
     editor.getByRole('button', { name: 'Edit To-do list' })

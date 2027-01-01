@@ -229,6 +229,28 @@ func TestCardColors(t *testing.T) {
 	}
 }
 
+func TestCardOfAnyColor(t *testing.T) {
+	card := func(inks Inks, color string, preview bool) []string {
+		item := Item{Zone: ZoneCards, Widget: Find(HAValue), Color: color}
+		page := Page{Layout: LayoutDashboard, Items: []Item{item}}
+		require.NoError(t, page.Check())
+		s := Scene{Page: page, Inks: inks, Preview: preview}
+		paper, ink, _ := s.itemColors(item)
+		return []string{paper, ink}
+	}
+	assert.Equal(t, []string{"#8ecae6", "#000"}, card(InksSix, "#8ecae6", true), "as picked on a screen")
+	assert.Equal(t, []string{"#6f9eb3", "#000"}, card(InksSix, "#8ecae6", false), "a panel's paper is darker")
+	assert.Equal(t, []string{"#8ecae6", "#000"}, card(InksAny, "#8ecae6", false), "the frame sees to that")
+	assert.Equal(t, []string{"#30003a", "#fff"}, card(InksSix, "#3d004a", false))
+	assert.Equal(t, []string{"#f00", "#fff"}, card(InksSix, "#ff0000", false), "one of its inks")
+	assert.Equal(t, []string{"#000", "#fff"}, card(InksGray, "#3d004a", false), "no text on dots")
+	assert.Equal(t, []string{"#fff", "#000"}, card(InksTwo, "#8ecae6", false))
+	for _, bad := range []string{"#8ECAE6", "#fff", "8ecae6", "#8ecae6;", "url(x)"} {
+		page := Page{Layout: LayoutDashboard, Items: []Item{{Zone: ZoneCards, Widget: Find(Date), Color: bad}}}
+		assert.ErrorContains(t, page.Check(), "can have a color", bad)
+	}
+}
+
 // A page with a panel fits a frame hung either way.
 func TestTurned(t *testing.T) {
 	page := Page{Layout: LayoutPanel}

@@ -338,6 +338,33 @@ describe('PageEditor', () => {
     });
   });
 
+  it('gives a card any color', async () => {
+    const page = { ...morning, items: [date, value] };
+    await mountTab({
+      'GET pages': { data: [page] },
+      'PUT pages/3': { data: page },
+    });
+    await click(labelled('Edit Morning'));
+    await click(row('Value'));
+    const other = document.querySelector<HTMLElement>(
+      '[title="Another color"]'
+    )!;
+    expect(other.getAttribute('aria-pressed')).toBe('false');
+    await click(other);
+    const picker = wrapper.findComponent({ name: 'VColorPicker' });
+    // As it tells when it opens
+    picker.vm.$emit('update:modelValue', picker.props('modelValue'));
+    await nextTick();
+    expect(other.getAttribute('aria-pressed')).toBe('false');
+    picker.vm.$emit('update:modelValue', '#8ECAE6');
+    await nextTick();
+    expect(other.getAttribute('aria-pressed')).toBe('true');
+    expect(bodyText()).toContain('mixes this color');
+    await click(findButton('Save page', editor));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body.items[1].color).toBe('#8ecae6');
+  });
+
   it('moves and removes a widget', async () => {
     const second = { ...value, id: 'c' };
     const page = { ...morning, items: [date, value, second] };

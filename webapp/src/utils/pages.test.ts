@@ -11,6 +11,8 @@ import {
   panelFor,
   panelsOf,
   widgetsFor,
+  cardPaint,
+  onPaint,
 } from './pages';
 
 const dashboard: PageLayout = {
@@ -60,6 +62,13 @@ const item = (id: string, zone: string, size = '') => ({
 });
 
 describe('pages', () => {
+  it('knows what a card looks like', () => {
+    expect(cardPaint('blue')).toBe('#2a5db0');
+    expect(cardPaint('#8ecae6')).toBe('#8ecae6');
+    expect(onPaint('#8ecae6')).toBe('#000000');
+    expect(onPaint('#3d004a')).toBe('#ffffff');
+  });
+
   it('offers the widgets made for a zone', () => {
     const ids = (l: PageLayout, zone: string) =>
       widgetsFor(widgets, l, zone).map((w) => w.id);
