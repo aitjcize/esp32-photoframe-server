@@ -4,6 +4,7 @@ name: Home Assistant calendar
 description: What is coming up in a calendar of Home Assistant
 version: 1.0.0
 sizes: [strip, panel, card]
+accent: Marker
 fills: true
 settings:
   entity: { type: ha_entity, label: Calendar, domain: calendar, required: true }

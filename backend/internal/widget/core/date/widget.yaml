@@ -5,6 +5,7 @@ description: Today's date
 version: 1.3.0
 sizes: [strip, overlay, panel, card]
 color: orange
+accent: Weekday
 settings:
   format: { type: date_format, label: Date format }
 data:

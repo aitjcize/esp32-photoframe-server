@@ -4,6 +4,7 @@ name: Chart
 description: How a number from Home Assistant changed over the last hours or days
 version: 1.0.0
 sizes: [panel, card]
+accent: Chart
 settings:
   entity: { type: ha_entity, label: Entity, domain: [sensor, number, input_number, counter], required: true }
   title: { type: text, label: Title, hint: Empty for the name in Home Assistant }

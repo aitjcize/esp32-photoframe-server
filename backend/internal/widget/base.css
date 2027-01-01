@@ -34,7 +34,7 @@ body {
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: var(--paper);
+  color: var(--on-accent);
 }
 .dot .icon {
   font-size: 1.2em;

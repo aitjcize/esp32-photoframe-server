@@ -378,6 +378,7 @@ describe('PageEditor', () => {
       '[title="Another color"]'
     )!;
     expect(other.getAttribute('aria-pressed')).toBe('false');
+    expect(bodyText()).not.toContain('Icon color');
     await click(other);
     const picker = wrapper.findComponent({ name: 'VColorPicker' });
     // As it tells when it opens
@@ -391,6 +392,45 @@ describe('PageEditor', () => {
     await click(findButton('Save page', editor));
     await flushPromises();
     expect(backend.calls('PUT pages/3')[0].body.items[1].color).toBe('#8ecae6');
+  });
+
+  it('gives a card colors for its text and what stands out', async () => {
+    const page = { ...morning, items: [date, value] };
+    await mountTab({
+      'GET pages': { data: [page] },
+      'PUT pages/3': { data: page },
+      'GET widgets': {
+        data: {
+          ...answer,
+          widgets: answer.widgets.map((w) =>
+            w.name === 'Value' ? { ...w, accent: 'Icon' } : w
+          ),
+        },
+      },
+    });
+    await click(labelled('Edit Morning'));
+    const group = (name: string) =>
+      document.querySelector(`[role="group"][aria-label="${name}"]`);
+    await click(row('Value'));
+    const swatch = (of: string, title: string) =>
+      group(of)!.querySelector<HTMLElement>(`[title="${title}"]`)!;
+    const isOn = (of: string, title: string) =>
+      swatch(of, title).getAttribute('aria-pressed') === 'true';
+    expect(isOn('Text color', 'Automatic')).toBe(true);
+    expect(swatch('Text color', 'Automatic').ariaLabel).toBe('Automatic');
+    await click(swatch('Text color', 'White'));
+    expect(isOn('Text color', 'Automatic')).toBe(false);
+    expect(bodyText()).toContain('Hard to read on this card');
+    await click(swatch('Card color', 'Black'));
+    expect(bodyText()).not.toContain('Hard to read on this card');
+    await click(swatch('Icon color', 'Orange'));
+    await click(findButton('Save page', editor));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body.items[1]).toMatchObject({
+      color: 'black',
+      text_color: 'white',
+      accent_color: 'orange',
+    });
   });
 
   it('moves and removes a widget', async () => {

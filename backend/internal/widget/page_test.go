@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -246,6 +248,81 @@ func TestCardColors(t *testing.T) {
 				assert.NotEqual(t, got[1], got[on], "%v %s", inks, color)
 			}
 		}
+	}
+}
+
+func TestTextAndAccentColors(t *testing.T) {
+	colors := func(layout string, inks Inks, color, text, accent string) []string {
+		item := Item{Zone: ZoneCards, Widget: Find(HAChart), Color: color, Text: text, Accent: accent}
+		page := Page{Layout: layout, Items: []Item{item}}
+		require.NoError(t, page.Check())
+		s := Scene{Page: page, Inks: inks, Width: 800, Height: 480}
+		var out []string
+		for _, one := range s.variables(item) {
+			if slices.Contains([]string{"ink", "accent", "red"}, one[0]) {
+				out = append(out, one[1])
+			}
+		}
+		return out // red, ink, accent
+	}
+	dash := LayoutDashboard
+	assert.Equal(t, []string{"#f00", "#0f0", "#00f"}, colors(dash, InksSix, White, Green, ""), "only its text")
+	assert.Equal(t, []string{"#b5743a", "#000", "#b5743a"}, colors(dash, InksSix, White, "", Orange), "all that stands out")
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(dash, InksSix, Orange, White, ""), "as its text, on a colored card")
+	assert.Equal(t, []string{"#ff0", "#fff", "#ff0"}, colors(dash, InksSix, Black, "", Yellow))
+	assert.Equal(t, []string{"#8ecae6", "#123456", "#8ecae6"}, colors(dash, InksAny, White, "#123456", "#8ecae6"))
+	assert.Equal(t, []string{"#f00", "#000", "#00f"}, colors(dash, InksSix, White, "#ffffff", ""), "not white on white")
+	assert.Equal(t, []string{"#f00", "#000", "#00f"}, colors(dash, InksSix, White, "", White), "nor does that change others")
+	assert.Equal(t, []string{"#00f", "#000", "#00f"}, colors(dash, InksSix, White, "", Blue))
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(LayoutHTML, InksSix, "", White, White), "the page can be dark there")
+	assert.Equal(t, []string{"#fff", "#fff", "#fff"}, colors(LayoutHTML, InksTwo, "", White, ""), "nor is what it lacks black then")
+	assert.Equal(t, []string{"#f00", "#fff", "#fff"}, colors(LayoutHTML, InksFour, "", White, ""))
+	// The icon in a dot can be seen in any
+	on := func(layout string, inks Inks, color, text, accent string) string {
+		item := Item{Zone: ZoneCards, Widget: Find(HAValue), Color: color, Text: text, Accent: accent}
+		s := Scene{Page: Page{Layout: layout}, Inks: inks, Width: 800, Height: 480}
+		for _, one := range s.variables(item) {
+			if one[0] == "on-accent" {
+				return one[1]
+			}
+		}
+		return ""
+	}
+	assert.Equal(t, "#fff", on(dash, InksSix, White, "", ""))
+	assert.Equal(t, "#b5743a", on(dash, InksSix, Orange, "", ""), "the card's")
+	assert.Equal(t, "#b5743a", on(dash, InksSix, Orange, Black, ""))
+	assert.Equal(t, "#fff", on(dash, InksSix, Black, Blue, ""), "a dot is as the text")
+	assert.Equal(t, "#000", on(dash, InksSix, Yellow, White, ""))
+	assert.Equal(t, "#000", on(dash, InksFour, White, Yellow, ""))
+	assert.Equal(t, "#000", on(dash, InksSix, White, "", Yellow))
+	assert.Equal(t, "#000", on(dash, InksSix, White, "", "#8ecae6"))
+	assert.Equal(t, "#fff", on(dash, InksSix, Black, "", Blue))
+	assert.Equal(t, "#000", on(dash, InksSix, Yellow, "", White))
+	assert.Equal(t, "#000", on(LayoutHTML, InksSix, "", "", White))
+	assert.Equal(t, "#000", on(LayoutHTML, InksTwo, "", White, ""))
+	// What a panel lacks can still be seen
+	for _, inks := range []Inks{InksFour, InksGray, InksTwo} {
+		for _, paper := range append(Colors, "#8ecae6") {
+			for _, pen := range append(Colors, "#3d004a", "#8ecae6") {
+				s := Scene{Page: Page{Layout: dash}, Inks: inks}
+				on, ink, accent := s.itemColors(Item{Zone: ZoneCards, Widget: Find(HAChart), Color: paper, Text: pen, Accent: pen})
+				assert.NotEqual(t, on, ink, "%v %s on %s", inks, pen, paper)
+				assert.NotEqual(t, on, accent, "%v %s on %s", inks, pen, paper)
+			}
+		}
+	}
+	for _, bad := range []Item{{Zone: ZoneCards, Text: "pink"}, {Zone: ZoneCards, Accent: "#fff"}, {Zone: ZoneStart, Text: Red}} {
+		bad.Widget = Find(Date)
+		page := Page{Layout: dash, Items: []Item{bad}}
+		assert.ErrorContains(t, page.Check(), "can have a color")
+	}
+}
+
+// A color to pick has to change something, and has to be there to pick.
+func TestAccentIsNamedWhereThereIsOne(t *testing.T) {
+	has := regexp.MustCompile(`var\(--(accent|red|yellow|blue|green)\)|\bdot\b`)
+	for _, w := range All() {
+		assert.Equal(t, has.MatchString(w.HTML) && !w.Edge, w.Accent != "", w.ID)
 	}
 }
 

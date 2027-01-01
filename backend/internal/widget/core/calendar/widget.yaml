@@ -4,6 +4,7 @@ name: Calendar
 description: What is left of today's events
 version: 1.1.0
 sizes: [strip, overlay, panel, card]
+accent: Marker
 fills: true
 settings:
   calendar: { type: calendar, label: Calendar }

@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"cmp"
 	"fmt"
 	"image"
 	"math"
@@ -139,6 +140,8 @@ type Item struct {
 	Zone     string
 	Card     string  // The space it takes in ZoneCards, "" for one
 	Color    string  // Of its card, "" for the widget's own
+	Text     string  // The color of its text, "" for one that can be read there
+	Accent   string  // And of what stands out, as its manifest names it
 	Scale    float64 // Of its text, icons and spacing, 0 for 1
 	Widget   *Widget
 	Settings map[string]any
@@ -230,6 +233,19 @@ func (s *Scene) variables(item Item) [][2]string {
 			colors[i][1] = ink
 		}
 	}
+	picked := item.Zone == ZoneCards && s.picked(item, item.Accent, paper) != ""
+	for i := range colors {
+		if picked {
+			colors[i][1] = accent
+		} else if item.Zone == ZoneCards && colors[i][1] == "#000" {
+			colors[i][1] = ink // One the panel lacks is as its text
+		}
+	}
+	onAccent, plain := paper, item
+	plain.Text, plain.Accent = "", ""
+	if _, _, own := s.itemColors(plain); accent != own {
+		onAccent = readableOn(accent)
+	}
 	for i := range colors {
 		colors[i][1] = s.seen(colors[i][1])
 	}
@@ -238,7 +254,7 @@ func (s *Scene) variables(item Item) [][2]string {
 		scale = 1
 	}
 	return append(append(s.textSizes(overlay, scale), colors...), [][2]string{
-		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"photo-brightness", brightness},
+		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"on-accent", s.seen(onAccent)}, {"photo-brightness", brightness},
 	}...)
 }
 
@@ -283,6 +299,8 @@ const minScale, maxScale = 0.5, 4.0
 
 var hexColor = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
+func isColor(color string) bool { return slices.Contains(Colors, color) || hexColor.MatchString(color) }
+
 // color is what an item's card has.
 func (i *Item) color() string {
 	if named := pure[i.Color]; named != "" {
@@ -315,9 +333,15 @@ func (s *Scene) itemColors(item Item) (paper, ink, accent string) {
 			color = orange
 		}
 		if hexColor.MatchString(color) {
-			return s.mixed(color)
+			paper, ink, accent = s.mixed(color)
+		} else {
+			paper, ink, accent = s.Inks.card(color)
 		}
-		return s.Inks.card(color)
+		text := cmp.Or(s.picked(item, item.Text, paper), ink)
+		if accent == ink {
+			accent = text
+		}
+		return paper, text, cmp.Or(s.picked(item, item.Accent, paper), accent)
 	case s.Layout == LayoutOverlay, item.Zone == SizeOverlay:
 		return "#000", "#fff", "#fff"
 	}
@@ -346,15 +370,74 @@ func (i Inks) card(color string) (paper, ink, accent string) {
 	return paper, "#fff", "#fff"
 }
 
-// mixed are the same for a card of any color, which a panel makes of dots.
-func (s *Scene) mixed(color string) (paper, ink, accent string) {
+// picked is the pen for a color picked for what is on a card, "" if it wouldn't
+// be seen there, as where a panel lacks it. What is behind a card without a
+// color is the page's business.
+func (s *Scene) picked(item Item, color, paper string) string {
+	pen := s.pen(color)
+	if clear := s.Layout == LayoutHTML && item.Color == ""; pen == paper && !clear {
+		return ""
+	}
+	return pen
+}
+
+// readableOn is black or white, for what is drawn on a color given as CSS.
+func readableOn(color string) string {
+	switch color {
+	case "#fff", "#ff0", "#aaa":
+		return "#000"
+	case "#000", "#f00", "#00f", "#0f0":
+		return "#fff"
+	}
+	if isDark(color) {
+		return "#fff"
+	}
+	return "#000"
+}
+
+// pen is a color to write and draw with as CSS, "" for none.
+func (s *Scene) pen(color string) string {
+	if named := pure[color]; named != "" {
+		color = named
+	}
+	switch color {
+	case "":
+		return ""
+	case White:
+		return "#fff"
+	case Black:
+		return "#000"
+	case Orange:
+		color = orange
+	}
+	for _, one := range s.Inks.colors() {
+		if one[0] == color {
+			return one[1]
+		}
+	}
+	if s.Inks == InksGray || s.Inks == InksTwo {
+		if isDark(color) {
+			return "#000"
+		}
+		return "#fff"
+	}
+	return s.shade(color)
+}
+
+// isDark reports whether white is easier to read on #rrggbb than black.
+func isDark(color string) bool {
 	var rgb [3]uint8
 	_, _ = fmt.Sscanf(color, "#%02x%02x%02x", &rgb[0], &rgb[1], &rgb[2])
 	light := 0.0
 	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
 		light += weight * math.Pow(float64(rgb[i])/255, 2.2)
 	}
-	dark := light < 0.18 // White is easier to read on it than black
+	return light < 0.18
+}
+
+// mixed are the same for a card of any color, which a panel makes of dots.
+func (s *Scene) mixed(color string) (paper, ink, accent string) {
+	dark := isDark(color)
 	if s.Inks == InksGray || s.Inks == InksTwo {
 		// Text is hard to read on their few shades
 		if dark {
@@ -413,8 +496,10 @@ func (p *Page) Check() error {
 				return fmt.Errorf("a page has one photo to put widgets on")
 			}
 		}
-		if item.Color != "" && (item.Zone != ZoneCards || !slices.Contains(Colors, item.Color) && !hexColor.MatchString(item.Color)) {
-			return fmt.Errorf("only a card can have a color, one of %s or #rrggbb", strings.Join(Colors, ", "))
+		for _, color := range []string{item.Color, item.Text, item.Accent} {
+			if color != "" && (item.Zone != ZoneCards || !isColor(color)) {
+				return fmt.Errorf("only a card can have a color, one of %s or #rrggbb", strings.Join(Colors, ", "))
+			}
 		}
 		if item.Scale != 0 && (p.Layout != LayoutHTML || item.Scale < minScale || item.Scale > maxScale) {
 			return fmt.Errorf("the scale of a widget in HTML is from %g to %g", minScale, maxScale)

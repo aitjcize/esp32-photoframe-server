@@ -44,6 +44,8 @@ type Place struct {
 	Label    string  // What an open one is called
 	Zone     string  // For the form its widget has
 	Color    string
+	Text     string // Colors too
+	Accent   string
 	Scale    float64 // Of its text, 0 for 1
 	Settings map[string]any
 }
@@ -241,10 +243,12 @@ func placeOf(token html.Token) (Place, error) {
 			if p.Label = strings.TrimSpace(value); len([]rune(p.Label)) > 60 {
 				return p, errors.New("the label is longer than 60 letters")
 			}
-		case "color":
-			if p.Color = strings.ToLower(value); p.Zone != ZoneCards || !slices.Contains(Colors, p.Color) && !hexColor.MatchString(p.Color) {
-				return p, fmt.Errorf("color is for cards, and one of %s or #rrggbb", strings.Join(Colors, ", "))
+		case "color", "text-color", "accent-color":
+			color := strings.ToLower(value)
+			if p.Zone != ZoneCards || !isColor(color) {
+				return p, fmt.Errorf("%s is for cards, and one of %s or #rrggbb", key, strings.Join(Colors, ", "))
 			}
+			*map[string]*string{"color": &p.Color, "text-color": &p.Text, "accent-color": &p.Accent}[key] = color
 		case "scale":
 			scale, err := strconv.ParseFloat(value, 64)
 			if err != nil || !(scale >= minScale && scale <= maxScale) {

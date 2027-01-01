@@ -101,22 +101,41 @@ test('a page is made once, and each frame has its own on it', async ({
   await look('templates');
   await app.getByRole('button', { name: /^Day at a glance/ }).click();
   const editor = editorOf(app);
+  await editor.locator('.item').filter({ hasText: 'Chart' }).click();
+  await expect(editor.getByRole('button', { name: 'Edit Chart' })).toBeVisible({
+    timeout: 30_000,
+  });
+  const before = await previewIn(editor).getAttribute('src');
+  await editor
+    .getByRole('group', { name: 'Chart color' })
+    .getByTitle('Green')
+    .click();
+  await editor
+    .getByRole('group', { name: 'Text color' })
+    .getByTitle('Blue')
+    .click();
+  await expect(previewIn(editor)).not.toHaveAttribute('src', before!, {
+    timeout: 30_000,
+  });
+  await look('editor-colors');
+  await editor.getByRole('button', { name: 'All widgets' }).click();
   await editor.getByLabel('Name', { exact: true }).fill('Morning');
   await addWidget(app, 'To-do list');
   await expect(
     editor.getByText('Chosen on each frame that shows the page: list')
   ).toBeVisible();
   await editor.getByRole('button', { name: 'Tall' }).click();
-  await editor.getByTitle('Another color').click();
+  const card = editor.getByRole('group', { name: 'Card color' });
+  await card.getByTitle('Another color').click();
   await app.locator('.v-color-picker-edit__input input').fill('#8ecae6');
   await app.locator('.v-color-picker-edit__input input').press('Enter');
   await look('editor-color');
   await app.keyboard.press('Escape');
-  await expect(editor.getByTitle('Another color')).toHaveAttribute(
+  await expect(card.getByTitle('Another color')).toHaveAttribute(
     'aria-pressed',
     'true'
   );
-  await editor.getByTitle('Yellow').click();
+  await card.getByTitle('Yellow').click();
   await expect(
     editor.getByRole('button', { name: 'Edit To-do list' })
   ).toBeVisible({ timeout: 30_000 });

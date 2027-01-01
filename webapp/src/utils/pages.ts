@@ -81,11 +81,25 @@ export const cardPaint = (color: string) =>
 export const isMixed = (color: string) =>
   color === 'orange' || color.startsWith('#');
 // What can be read on it; the server goes by the same
-export const onPaint = (paint: string) => {
+export const onPaint = (paint: string) =>
+  lightOf(paint) < 0.18 ? '#ffffff' : '#000000';
+const lightOf = (paint: string) => {
   const [r, g, b] = [1, 3, 5].map(
     (at) => (parseInt(paint.slice(at, at + 2), 16) / 255) ** 2.2
   ) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18 ? '#ffffff' : '#000000';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+// Whether text in one of these can hardly be read on the other
+export const isFaint = (text: string, paint: string) => {
+  const [a, b] = [lightOf(text) + 0.05, lightOf(paint) + 0.05];
+  return Math.max(a, b) / Math.min(a, b) < 2.5;
+};
+// What only a card has
+export const NO_CARD = {
+  size: '',
+  color: '',
+  text_color: '',
+  accent_color: '',
 };
 
 const ICONS: Record<string, string> = {
@@ -217,8 +231,7 @@ export const fitToLayout = <T extends PageItem>(
       ...item,
       zone,
       // The photo of another layout stays the main thing
-      size: !card ? '' : item.zone === 'photo' ? 'large' : item.size,
-      color: card ? item.color : '',
+      ...(card ? item.zone === 'photo' && { size: 'large' } : NO_CARD),
     });
   }
   const photo = widgets.find((w) => w.id === PHOTO);

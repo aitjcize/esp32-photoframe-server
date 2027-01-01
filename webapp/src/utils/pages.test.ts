@@ -7,12 +7,14 @@ import {
   cardPaint,
   defaultSettings,
   fitToLayout,
+  isFaint,
   isMixed,
   itemAbout,
   missingSettings,
   layoutChoices,
   moveItem,
   moveTo,
+  NO_CARD,
   templatesWith,
   onPaint,
   panelFor,
@@ -74,6 +76,8 @@ describe('pages', () => {
     expect(cardPaint('#8ecae6')).toBe('#8ecae6');
     expect(onPaint('#8ecae6')).toBe('#000000');
     expect(onPaint('#3d004a')).toBe('#ffffff');
+    expect(isFaint('#ffffff', '#f2c318')).toBe(true);
+    expect(isFaint('#222222', '#f2c318')).toBe(false);
     expect(['blue', 'orange', '#8ecae6'].map(isMixed)).toEqual([
       false,
       true,
@@ -184,8 +188,8 @@ describe('pages', () => {
     const main = { ...photo, zone: 'photo' };
     const cards = fitToLayout([main, item('date', 'start')], dashboard, all);
     expect(cards.items).toEqual([
-      { ...photo, zone: 'cards', size: 'large', color: undefined },
-      { ...item('date', 'start'), color: '' },
+      { ...photo, zone: 'cards', size: 'large' },
+      { ...item('date', 'start'), ...NO_CARD },
     ]);
     // Back, and a photo is added where there is none
     expect(fitToLayout(cards.items, panel, all).items[0]).toMatchObject({

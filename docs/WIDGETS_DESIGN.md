@@ -180,6 +180,9 @@ It can use:
 - `color: blue` in the manifest for the color its card has until the user picks one,
   which can be any color, and `edge: true` for a picture that goes up to the edges
   of its card
+- `accent: Chart` in the manifest to let the user pick the color of what it draws in
+  `--accent` or a color of its own. The editor calls it "Chart color". What is drawn
+  on it is in `--on-accent`, which can be seen on any
 - `class="photo"` for a picture, so that it is no brighter than the paper around it
 
 It also gets our CSS variables for text sizes, spacing and colors. The sizes grow

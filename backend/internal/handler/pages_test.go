@@ -97,7 +97,7 @@ func TestPagesAPI(t *testing.T) {
 	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery})
 	other, _ := a.device(model.Device{Name: "Study"})
 	a.noPages()
-	value := map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value", "size": "wide", "color": "red",
+	value := map[string]any{"id": "a", "zone": "cards", "widget": "core/ha-value", "size": "wide", "color": "red", "text_color": "white", "accent_color": "#8ecae6",
 		"settings": map[string]any{"entity": "sensor.a", "title": "Attic"}}
 	page := a.page(dashboard(value))
 	one := fmt.Sprintf("%s/%d", pagesPath, page.ID)
@@ -116,6 +116,7 @@ func TestPagesAPI(t *testing.T) {
 	assert.Equal(t, "Evening", list()[0].Name)
 	assert.Equal(t, map[string]any{"title": "Attic"}, list()[0].Items[0].Settings, "what it shows is up to each frame")
 	assert.Equal(t, "red", list()[0].Items[0].Color)
+	assert.Equal(t, []string{"white", "#8ecae6"}, []string{list()[0].Items[0].Text, list()[0].Items[0].Accent})
 	assert.Contains(t, a.admin(http.MethodGet, pagesPath, nil).Body.String(), `"devices":[]`)
 
 	// Clients read settings without looking whether there are any

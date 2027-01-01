@@ -327,6 +327,9 @@ export interface PageItem {
   // '' for the widget's own
   size?: string;
   color?: string;
+  // Of a card's text and what stands out there, '' for what suits its color
+  text_color?: string;
+  accent_color?: string;
   settings: Record<string, any>;
   // A placeholder in HTML: each frame has the widget it likes there, and
   // widget is '' if the page has none to start with
@@ -411,6 +414,8 @@ export interface Widget {
   sizes: string[];
   // Of its card, when it isn't white
   color?: string;
+  // What its accent_color is that of, such as Chart, if it has any
+  accent?: string;
   // It covers its card, leaving nothing to color
   edge?: boolean;
   settings: WidgetSetting[];

@@ -63,6 +63,9 @@ type Manifest struct {
 	Fills bool `yaml:"fills" json:"-"`
 	// Color is what its card has until the user picks one, white without
 	Color string `yaml:"color" json:"color,omitempty"`
+	// Accent names what it draws in --accent or a color of its own, for the
+	// user to pick another
+	Accent string `yaml:"accent" json:"accent,omitempty"`
 	// Edge: it is a picture that fills its card up to the edges
 	Edge     bool                `yaml:"edge" json:"edge,omitempty"`
 	Settings Settings            `yaml:"settings" json:"settings"`

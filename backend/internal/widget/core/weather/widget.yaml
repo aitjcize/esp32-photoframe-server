@@ -4,6 +4,7 @@ name: Weather
 description: Temperature, humidity and sky right now
 version: 1.4.0
 sizes: [strip, overlay, panel, card]
+accent: Icon
 settings:
   place: { type: place, label: Weather for, required: true }
 data:

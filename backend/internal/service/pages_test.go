@@ -679,6 +679,11 @@ func TestPreviewsAreKept(t *testing.T) {
 	mark(0)
 	page.Items[0].Color = "blue"
 	assert.NotEqual(t, "kept", string(preview(pic, false).JPEG), "another color")
+	for _, color := range []*string{&page.Items[0].Text, &page.Items[0].Accent} {
+		mark(0)
+		*color = "green"
+		assert.NotEqual(t, "kept", string(preview(pic, false).JPEG), "another color on it")
+	}
 }
 
 // Without its photo or data a preview is shown, and asked for again next time.

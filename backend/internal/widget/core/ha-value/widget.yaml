@@ -4,6 +4,7 @@ name: Value
 description: One value from Home Assistant, such as a temperature or whether a door is open
 version: 1.0.0
 sizes: [strip, overlay, panel, card]
+accent: Icon
 settings:
   entity: { type: ha_entity, label: Entity, required: true }
   title: { type: text, label: Title, hint: Empty for the name in Home Assistant }

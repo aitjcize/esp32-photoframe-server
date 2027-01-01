@@ -22,14 +22,14 @@ func TestPlacesInMarkup(t *testing.T) {
 	places, clean, err := ParseMarkup(`<!DOCTYPE html>
 <style>#date > b { color: #fff } /* <widget> */</style>
 <!-- <widget type="none"> -->
-<widget type="core/date" format="long" color="Orange" class="a b"/>
+<widget type="core/date" format="long" color="Orange" text-color="White" accent-color="#8ECAE6" class="a b"/>
 <WIDGET type="core/ha-chart" hours="48" title="A &amp; B" form="panel" data-x="1"></WIDGET>
 <widget type="core/date">old words</widget>
 <placeholder id="left" label=" Left card "></placeholder>
 <placeholder type="core/weather" form="strip"/>`)
 	require.NoError(t, err)
 	require.Len(t, places, 5)
-	assert.Equal(t, Place{ID: "date", Widget: Find(Date), Zone: ZoneCards, Color: Orange, Settings: map[string]any{"format": "long"}}, places[0])
+	assert.Equal(t, Place{ID: "date", Widget: Find(Date), Zone: ZoneCards, Color: Orange, Text: White, Accent: "#8ecae6", Settings: map[string]any{"format": "long"}}, places[0])
 	assert.Equal(t, map[string]any{"hours": 48.0, "title": "A & B"}, places[1].Settings)
 	assert.Equal(t, SizePanel, places[1].Zone)
 	assert.Equal(t, "date-2", places[2].ID)
@@ -55,6 +55,8 @@ func TestWhatIsWrongWithMarkup(t *testing.T) {
 		`<widget type="core/date" id="A B"></widget>`:                               "the id",
 		`<widget type="core/date" color="pink"></widget>`:                           "color is for cards, and one of white",
 		`<widget type="core/date" form="strip" color="red"></widget>`:               "color is for cards",
+		`<widget type="core/date" text-color="pink"></widget>`:                      "text-color is for cards, and one of white",
+		`<widget type="core/date" form="strip" accent-color="red"></widget>`:        "accent-color is for cards",
 		`<widget type="core/ha-value" entity="sensor.a"></widget>`:                  "entity is chosen on each frame",
 		`<widget type="core/date" size="2"></widget>`:                               `core/date has no setting "size"; it has format`,
 		`<widget type="core/ha-chart" hours="many"></widget>`:                       "hours is a number",
@@ -154,6 +156,16 @@ func TestHTMLWithAWidgetThatIsGone(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, out, `<i></i><b><widget id="date"`)
 	}
+}
+
+func TestMarkupHasTheColors(t *testing.T) {
+	source := MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{
+		{Zone: ZoneCards, Widget: Find(HAChart), Color: Black, Text: Yellow, Accent: "#8ecae6"}, {Zone: ZoneCards, Widget: Find(Date)}}})
+	places, _, err := ParseMarkup(source)
+	require.NoError(t, err)
+	require.Len(t, places, 2)
+	assert.Equal(t, []string{Black, Yellow, "#8ecae6"}, []string{places[0].Color, places[0].Text, places[0].Accent})
+	assert.Equal(t, []string{Orange, "", ""}, []string{places[1].Color, places[1].Text, places[1].Accent})
 }
 
 // What goes on from a layout can have placeholders in it, and widgets that have

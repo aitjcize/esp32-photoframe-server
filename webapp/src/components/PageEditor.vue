@@ -138,50 +138,34 @@
                     >
                   </v-btn-toggle>
                   <template v-if="!pickedWidget.edge">
-                    <div class="text-body-2 mb-1">Card color</div>
-                    <div class="d-flex flex-wrap ga-2">
-                      <button
-                        v-for="color in CARD_COLORS"
-                        :key="color.value"
-                        type="button"
-                        class="swatch"
-                        :style="{ background: color.paint }"
-                        :title="color.title"
-                        :aria-pressed="colorOf(picked) === color.value"
-                        @click="change({ color: color.value })"
-                      ></button>
-                      <v-menu :close-on-content-click="false">
-                        <template #activator="{ props: menu }">
-                          <button
-                            v-bind="menu"
-                            type="button"
-                            class="swatch other"
-                            :style="{ background: paintOf(picked) }"
-                            title="Another color"
-                            :aria-pressed="colorOf(picked).startsWith('#')"
-                          >
-                            <v-icon
-                              icon="mdi-eyedropper-variant"
-                              size="16"
-                              :color="onPaint(paintOf(picked))"
-                            />
-                          </button>
-                        </template>
-                        <v-color-picker
-                          :model-value="paintOf(picked)"
-                          mode="hex"
-                          :modes="['hex']"
-                          @update:model-value="paint"
-                        />
-                      </v-menu>
-                    </div>
-                    <p class="text-caption text-medium-emphasis mt-2 mb-4">
-                      {{
+                    <ColorPick
+                      label="Card color"
+                      :model-value="colorOf(picked)"
+                      :note="
                         isMixed(colorOf(picked))
                           ? 'The frame mixes this color from dots of its own. On a black and white or gray frame the card is white or black.'
                           : 'The frame’s own colors, which are the clearest.'
-                      }}
-                    </p>
+                      "
+                      @update:model-value="(color) => change({ color })"
+                    />
+                    <ColorPick
+                      label="Text color"
+                      automatic
+                      :model-value="picked.text_color ?? ''"
+                      :note="textNote(picked)"
+                      @update:model-value="
+                        (text_color) => change({ text_color })
+                      "
+                    />
+                    <ColorPick
+                      v-if="pickedWidget.accent"
+                      :label="`${pickedWidget.accent} color`"
+                      automatic
+                      :model-value="picked.accent_color ?? ''"
+                      @update:model-value="
+                        (accent_color) => change({ accent_color })
+                      "
+                    />
                   </template>
                 </template>
                 <WidgetForm
@@ -479,7 +463,6 @@ import { usePagesStore } from '../stores/pages';
 import { getLayoutPreviewSvg } from '../utils/deviceSettings';
 import { getApiError } from '../utils/errors';
 import {
-  CARD_COLORS,
   CARD_SIZES,
   CONNECT_HOME,
   HTML_LAYOUT,
@@ -488,6 +471,7 @@ import {
   cardPaint,
   defaultSettings,
   fitToLayout,
+  isFaint,
   isMixed,
   isOfFrame,
   itemAbout,
@@ -497,7 +481,7 @@ import {
   moveItem,
   moveTo,
   needsHome,
-  onPaint,
+  NO_CARD,
   panelFor,
   tagAt,
   tagFor,
@@ -505,6 +489,7 @@ import {
   zoneTitle,
   type Panel,
 } from '../utils/pages';
+import ColorPick from './ColorPick.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import HomeAssistantDialog from './HomeAssistantDialog.vue';
 import LayoutPreview from './LayoutPreview.vue';
@@ -579,11 +564,15 @@ const missingIn = (item: PageItem) => {
 };
 const colorOf = (item: PageItem) =>
   item.color || widgetOf(item)?.color || 'white';
-const paintOf = (item: PageItem) => cardPaint(colorOf(item));
-// The picker tells of its color when it opens too
-const paint = (color: string) => {
-  const hex = color.slice(0, 7).toLowerCase();
-  if (picked.value && hex !== paintOf(picked.value)) change({ color: hex });
+const textNote = (item: PageItem) => {
+  const text = item.text_color;
+  if (!text) return undefined;
+  if (isFaint(cardPaint(text), cardPaint(colorOf(item)))) {
+    return 'Hard to read on this card.';
+  }
+  return isMixed(text)
+    ? 'The frame mixes this color from dots of its own, which can make small text hard to read.'
+    : undefined;
 };
 const inZone = (zone: string) =>
   draft.value!.items.filter((item) => item.zone === zone);
@@ -713,7 +702,7 @@ const change = (to: Partial<Item>) =>
     )
   );
 const place = (zone: string) =>
-  change(zone === 'cards' ? { zone } : { zone, size: '', color: '' });
+  change(zone === 'cards' ? { zone } : { zone, ...NO_CARD });
 const choices = computed(() =>
   draft.value ? addable(props.widgets, layout.value, draft.value.items) : []
 );
@@ -947,22 +936,6 @@ const save = async () => {
 }
 .sizes > .v-btn {
   flex: 1;
-}
-.swatch {
-  width: 32px;
-  height: 32px;
-  border: 1px solid rgba(0, 0, 0, 0.35);
-  border-radius: 50%;
-  cursor: pointer;
-}
-.other {
-  display: grid;
-  place-items: center;
-}
-.swatch[aria-pressed='true'],
-.swatch:focus-visible {
-  outline: 3px solid rgb(var(--v-theme-primary));
-  outline-offset: 2px;
 }
 .layouts {
   display: grid;

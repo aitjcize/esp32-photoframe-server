@@ -26,6 +26,12 @@ func MarkupOf(page Page) string {
 		if one.Zone == ZoneCards && !one.Widget.Edge {
 			out += fmt.Sprintf(` color=%q`, one.color())
 		}
+		if one.Text != "" {
+			out += fmt.Sprintf(` text-color=%q`, one.Text)
+		}
+		if one.Accent != "" {
+			out += fmt.Sprintf(` accent-color=%q`, one.Accent)
+		}
 		for _, setting := range one.Widget.Settings {
 			if value, set := one.Settings[setting.Key]; set && !setting.OfFrame() && value != nil && value != "" {
 				out += fmt.Sprintf(` %s="%s"`, setting.Key, html.EscapeString(fmt.Sprint(value)))
