@@ -131,7 +131,7 @@ describe('pages', () => {
     const events = (title: string) =>
       templatesWith([widget('calendar')]).find((t) => t.title === title)!
         .items![0]!.settings;
-    expect(events('Full photo')).toEqual({ max: 3 });
+    expect(events('Photo with info overlay')).toEqual({ max: 3 });
     expect(events('Day at a glance')).toEqual({ max: 3 });
     expect(events('Photo with info panel')).toEqual({});
   });

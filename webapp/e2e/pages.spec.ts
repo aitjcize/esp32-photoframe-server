@@ -80,9 +80,11 @@ test('a page is made once, and each frame has its own on it', async ({
   await expect(app.locator('.page-tile').first()).toContainText(
     'Day at a glance'
   );
-  await expect(previewIn(pageTile(app, 'Full photo'))).toBeVisible({
-    timeout: 30_000,
-  });
+  await expect(previewIn(pageTile(app, 'Photo with info overlay'))).toBeVisible(
+    {
+      timeout: 30_000,
+    }
+  );
   await expect(previewIn(pageTile(app, 'Photo with info panel'))).toBeVisible({
     timeout: 30_000,
   });
@@ -329,7 +331,7 @@ test('a frame without schedules moves its overlay to a page', async ({
   await add.click();
   await expect(d.getByText('still puts')).toHaveCount(0);
   await expect(
-    d.locator('.v-select').filter({ hasText: 'Full photo' })
+    d.locator('.v-select').filter({ hasText: 'Photo with info overlay' })
   ).toBeVisible();
   const calendar = d.locator('.widget').filter({ hasText: 'Calendar' });
   await expect(calendar).toHaveClass(/off/);

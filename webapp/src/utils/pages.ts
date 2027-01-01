@@ -25,7 +25,7 @@ export const PAGE_LAYOUTS: Record<string, string> = {
   // frame and below it on a portrait one
   side_panel: 'Photo and panel',
   photo_info: 'Photo and panel',
-  photo_overlay: 'Full photo',
+  photo_overlay: 'Photo and overlay',
 };
 
 // A page of its owner's own HTML
@@ -398,7 +398,7 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     ],
   },
   {
-    title: 'Full photo',
+    title: 'Photo with info overlay',
     about: 'The date, the weather and what is on today in its corners',
     layout: 'photo_overlay',
     items: [

@@ -848,7 +848,7 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
   await addFrame(app, f.host);
   const d = dialog(app);
   const weather = d.locator('.widget').filter({ hasText: 'Weather' });
-  await showPage(app, 'Full photo');
+  await showPage(app, 'Photo with info overlay');
   // It is opened, as it needs a place
   await weather.getByLabel('Weather on this frame').click();
   await d.getByLabel('Weather for').fill('taip');
@@ -870,7 +870,7 @@ test('a page is previewed as the server lays it out', async ({
   await addFrame(app, f.host);
   const d = dialog(app);
   const preview = d.locator('img.picture');
-  await showPage(app, 'Full photo');
+  await showPage(app, 'Photo with info overlay');
   await expect(preview).toBeVisible();
   const first = await preview.getAttribute('src');
   await choose(

@@ -335,6 +335,23 @@ func TestFullPhotoShowsThreeEvents(t *testing.T) {
 	assert.Equal(t, mine, page())
 }
 
+// The given page over a photo is named like the one with a panel. Others keep
+// their names.
+func TestInfoOverlayIsNamedLikeThePanel(t *testing.T) {
+	db, m := migratedTo(t, 65)
+	require.NoError(t, db.Exec(`INSERT INTO pages(id,name,layout) VALUES(7,'Mine','photo_overlay'),(8,'Full photo','dashboard')`).Error)
+	names := func() (names []string) {
+		require.NoError(t, db.Raw(`SELECT name FROM pages WHERE layout <> 'side_panel' ORDER BY id`).Scan(&names).Error)
+		return names
+	}
+	before := names()
+	assert.Contains(t, before, "Full photo")
+	require.NoError(t, m.Migrate(66))
+	assert.Equal(t, append([]string{"Photo with info overlay"}, before[1:]...), names())
+	require.NoError(t, m.Migrate(65))
+	assert.Equal(t, before, names())
+}
+
 // Day at a glance leaves more room for its photo, unless it was changed.
 func TestDayAtAGlanceIsShort(t *testing.T) {
 	db, m := migratedTo(t, 64)

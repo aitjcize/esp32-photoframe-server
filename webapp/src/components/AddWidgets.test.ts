@@ -6,7 +6,7 @@ import AddWidgets from './AddWidgets.vue';
 
 const page = {
   id: 4,
-  name: 'Full photo',
+  name: 'Photo with info overlay',
   layout: 'photo_overlay',
   items: [{ id: 'd', zone: 'start', widget: 'core/date', settings: {} }],
 };

@@ -60,8 +60,8 @@ It works like a watch face.
   upright.
 
 Three pages are there from the start. Two are the ways photos were shown
-before: **Full photo**, with the date and the rest over it, and **Photo with info
-panel**. **Day at a glance** has a large photo with the day on short cards. They are
+before: **Photo with info overlay**, with the date and the rest over it, and **Photo
+with info panel**. **Day at a glance** has a large photo with the day on short cards. They are
 made like any other page, and can be changed or deleted. A new page can start as
 any of the three.
 
@@ -69,8 +69,8 @@ Layouts:
 
 | Layout                | Zones                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Full photo            | The photo, and a corner at the bottom left and right                                                            |
-| Photo with info panel | The photo, the heading of the panel, and what is below that                                                     |
+| Photo and overlay     | The photo, and a corner at the bottom left and right                                                            |
+| Photo and panel       | The photo, the heading of the panel, and what is below that                                                     |
 | Cards                 | A heading with a left and a right end, and cards in columns. A card takes one space, or half of one, two or four |
 | Your own HTML         | Whatever it says                                                                                                |
 

@@ -89,7 +89,7 @@ Pages can show today's events of a Google Calendar, over a photo, beside it or o
 
 1. Enter the **Client ID** and **Client secret** under **Settings** → **General** → **Google** (the same ones Google Photos uses).
 2. Open **Settings** → **Calendar**, click **Add Google account**, name it and click **Sign in with Google**. Repeat for every account whose calendar a frame should show.
-3. In the frame's settings, under **Auto rotate**, choose **Page** as the source and a page with a calendar, such as **Full photo**. Then click **Calendar** in the list below it and pick the calendar.
+3. In the frame's settings, under **Auto rotate**, choose **Page** as the source and a page with a calendar, such as **Photo with info overlay**. Then click **Calendar** in the list below it and pick the calendar.
 
 ## Immich
 

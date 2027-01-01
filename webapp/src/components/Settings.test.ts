@@ -2173,7 +2173,7 @@ describe('Settings frame schedules', () => {
   it('adds the date to the photos of a schedule with a page', async () => {
     const full = {
       id: 4,
-      name: 'Full photo',
+      name: 'Photo with info overlay',
       layout: 'photo_overlay',
       items: [
         { id: 'p', zone: 'photo', widget: 'core/photo', settings: {} },
@@ -2208,7 +2208,9 @@ describe('Settings frame schedules', () => {
     await click(document.querySelector('button[title="Edit schedule 1"]')!);
     const add = () => findButton('Add date, weather or events', '.v-dialog');
     await click(add());
-    expect(backend.calls('POST pages')[0].body.name).toBe('Full photo');
+    expect(backend.calls('POST pages')[0].body.name).toBe(
+      'Photo with info overlay'
+    );
     expect(add).toThrow();
     // Only chosen so far
     expect(backend.calls('PUT devices/1/schedules/0a1b2c3d')).toEqual([]);

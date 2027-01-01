@@ -214,7 +214,7 @@ describe('widgets on photos shown without any', () => {
   });
   const page: Page = {
     id: 4,
-    name: 'Full photo',
+    name: 'Photo with info overlay',
     layout: 'photo_overlay',
     items: [
       spot('p', 'photo', PHOTO),
@@ -267,7 +267,10 @@ describe('widgets on photos shown without any', () => {
     expect(onPhotoIn([cards, bare, other])?.id).toBe(5);
     expect(onPhotoIn([cards, bare])).toBeUndefined();
     const added = newOnPhoto(known);
-    expect(added).toMatchObject({ name: 'Full photo', layout: page.layout });
+    expect(added).toMatchObject({
+      name: 'Photo with info overlay',
+      layout: page.layout,
+    });
     expect(added.items?.map((i) => i.widget)).toEqual([PHOTO, ...core]);
   });
 });

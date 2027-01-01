@@ -329,7 +329,7 @@ describe('PagesTab', () => {
 describe('PageEditor', () => {
   it('starts a page from a template, and wants a name for it', async () => {
     await mountTab({ 'POST pages': { data: morning } });
-    await start('Full photo');
+    await start('Photo with info overlay');
     await click(findButton('Save page', editor));
     expect(bodyText()).toContain('Give the page a name');
     expect(backend.calls('POST pages')).toHaveLength(0);
@@ -489,7 +489,7 @@ describe('PageEditor', () => {
           l.textContent!.includes(name)
         )!
       );
-    await layout('Full photo');
+    await layout('Photo and overlay');
     expect(bodyText()).toContain('This layout has no place for Value');
     expect(bodyText()).toContain('Bottom left');
     expect(row('Photo')).toBeTruthy();
