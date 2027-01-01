@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { h } from 'vue';
+import { usePagesStore } from '../stores/pages';
 import RotationSchedule from './RotationSchedule.vue';
 import {
   bodyText,
@@ -32,6 +33,7 @@ function mountSchedule(props: Record<string, any>, slots: any = {}) {
   return wrapper;
 }
 
+const SERVER = 'http://photos.lan:9607';
 const schedule = (
   id: string,
   cron: string[],
@@ -273,6 +275,32 @@ describe('RotationSchedule', () => {
       });
       expect(added.id).not.toBe('0a1b2c3d');
       expect(added.binding.key).toBe('gallery');
+    });
+
+    it('has a second column only for a page that is there', async () => {
+      const page = { id: 3, name: 'Morning', layout: 'dashboard', items: [] };
+      const one = schedule('0a1b2c3d', ['0 */12 *'], 'url', `${SERVER}/image`);
+      one.binding = { ...emptyBinding(), key: 'page' };
+      mountSchedule(
+        {
+          modelValue: [one],
+          supportsSources: true,
+          serverImageUrl: `${SERVER}/image`,
+          serverBaseUrl: SERVER,
+        },
+        { binding: () => h('div') }
+      );
+      usePagesStore().pages = [page];
+      await edit(1);
+      const side = () => document.querySelector('.v-dialog .side');
+      expect(side()).toBeNull();
+      state().draft.binding.page_id = 3;
+      await flushPromises();
+      expect(side()).toBeTruthy();
+      // Deleted meanwhile
+      usePagesStore().pages = [];
+      await flushPromises();
+      expect(side()).toBeNull();
     });
 
     it('offers the photo source only to schedules that fetch from this server', async () => {

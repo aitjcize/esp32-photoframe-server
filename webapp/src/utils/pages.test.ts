@@ -188,11 +188,11 @@ describe('pages', () => {
     expect(panels.map((p) => p.title)).toEqual([
       'Hall',
       'Study',
-      'Any lying frame',
-      'Any upright frame',
+      'Any landscape frame',
+      'Any portrait frame',
     ]);
     expect(panelFor(panels, [{ id: 3 }]).title).toBe('Study');
     expect(panelFor(panels, [{ id: 2 }]).title).toBe('Hall');
-    expect(panelFor(panelsOf([])).title).toBe('Any lying frame');
+    expect(panelFor(panelsOf([])).title).toBe('Any landscape frame');
   });
 });

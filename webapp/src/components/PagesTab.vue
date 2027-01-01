@@ -13,8 +13,8 @@
     </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       A page is what a frame looks like: photos and widgets, and where they go.
-      Choose one as the source of a frame under <b>Auto rotate</b>. Each frame
-      has its own photos, calendar and so on there.
+      All frames can use them. What is in the widgets, such as the photos and
+      the calendar, is chosen on each frame under <b>Auto rotate</b>.
     </p>
 
     <v-alert v-if="store.failed" type="error" variant="tonal" class="mb-4">
@@ -58,7 +58,21 @@
               {{ page.name }}
             </div>
             <div class="text-body-2 text-medium-emphasis">
-              {{ shownOn(page) }}
+              <template v-if="page.devices?.length">
+                On
+                <template v-for="(d, i) in page.devices" :key="d.id"
+                  ><template v-if="i">, </template
+                  ><button
+                    type="button"
+                    class="frame"
+                    :title="`What ${d.name} shows, and when`"
+                    @click="emit('openFrame', d.id)"
+                  >
+                    {{ d.name }}
+                  </button></template
+                >
+              </template>
+              <template v-else>Not on a frame yet</template>
             </div>
             <div v-if="unfinishedOn(page)" class="text-body-2 text-error">
               Not all set up on {{ unfinishedOn(page) }}
@@ -108,6 +122,17 @@
                   prepend-icon="mdi-image-frame"
                   :disabled="!!showing"
                   @click="show(page, device)"
+                />
+              </template>
+              <template v-if="notOn(page).length">
+                <v-divider class="my-1" />
+                <v-list-subheader>Set up on</v-list-subheader>
+                <v-list-item
+                  v-for="device in notOn(page)"
+                  :key="device.id"
+                  :title="device.name"
+                  prepend-icon="mdi-calendar-clock"
+                  @click="emit('openFrame', device.id)"
                 />
               </template>
             </v-list>
@@ -207,6 +232,8 @@ const props = defineProps<{
   // Asks for the password a frame wants; false when it wasn't entered
   askPassword: (deviceId: number) => Promise<boolean>;
 }>();
+// What the frame shows is chosen in its own window
+const emit = defineEmits<{ openFrame: [number] }>();
 const store = usePagesStore();
 const { showMessage } = useSnackbar();
 const { smAndDown } = useDisplay();
@@ -221,11 +248,8 @@ watch(
 );
 
 const panels = computed(() => panelsOf(props.devices));
-const shownOn = ({ devices = [] }: Page) =>
-  devices.length
-    ? `On ${devices.map((d) => d.name).join(', ')}`
-    : 'Not on a frame yet';
-
+const notOn = ({ devices = [] }: Page) =>
+  props.devices.filter((d) => !devices.some((on) => on.id === d.id));
 const unfinishedOn = ({ devices = [] }: Page) =>
   devices
     .filter((d) => d.unfinished)
@@ -326,6 +350,19 @@ const show = async (page: Page, device: Device): Promise<void> => {
 }
 .template:hover .look {
   background: #dfe3df;
+}
+.frame {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.frame:hover,
+.frame:focus-visible {
+  color: rgb(var(--v-theme-primary));
 }
 .about {
   flex: 1;

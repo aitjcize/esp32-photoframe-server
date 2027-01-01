@@ -87,7 +87,7 @@ async function setKey(key: string) {
 </script>
 
 <template>
-  <div>
+  <div class="binding">
     <v-select
       :model-value="binding.key"
       :items="sourceItems"
@@ -97,7 +97,6 @@ async function setKey(key: string) {
       variant="outlined"
       density="compact"
       hide-details
-      class="mb-2"
       :menu-props="{ maxHeight: 420 }"
       @update:model-value="setKey"
     >
@@ -116,9 +115,8 @@ async function setKey(key: string) {
       v-model:setups="binding.setups"
       :panel="panel"
       :data="{ ...pageData, photos: before ?? pageData?.photos }"
-      class="mt-3"
     />
-    <template v-if="orderedSources.includes(source)">
+    <div v-if="orderedSources.includes(source)">
       <div class="text-caption text-grey mb-1">
         {{ onPage ? 'Albums:' : 'Albums for this schedule:' }}
       </div>
@@ -148,14 +146,13 @@ async function setKey(key: string) {
         density="compact"
         hide-details
       />
-    </template>
+    </div>
     <WebAddressFields
       v-if="source === 'url_proxy'"
-      class="mt-3 mb-2"
       :model-value="binding.addresses ?? frameAddresses"
       @update:model-value="(own) => (binding.addresses = own)"
     />
-    <template v-if="source === 'ai_generation'">
+    <div v-if="source === 'ai_generation'">
       <v-alert
         v-if="!aiServices.length"
         type="warning"
@@ -168,7 +165,6 @@ async function setKey(key: string) {
       </v-alert>
       <template v-if="aiProviders.length">
         <AiFields
-          class="mt-3"
           :model-value="ai"
           :providers="aiProviders"
           :prompt-error="
@@ -194,6 +190,21 @@ async function setKey(key: string) {
           </template>
         </div>
       </template>
-    </template>
+    </div>
   </div>
 </template>
+
+<style scoped>
+/* Its source goes beside the one of the schedule, the rest below both */
+.binding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.where > .binding {
+  display: contents;
+}
+.where > .binding > :not(:first-child) {
+  grid-column: 1 / -1;
+}
+</style>

@@ -11,43 +11,13 @@ import type {
   Widget,
   WidgetSetting,
 } from '../api';
-import {
-  MAX_PAGE_PHOTOS,
-  PHOTO,
-  defaultSettings,
-  missingSettings,
-  photosOn,
-  widgetsFor,
-} from './pages';
+import { defaultSettings, missingSettings, widgetsFor } from './pages';
 
 // The widget of a place left empty
 export const NO_WIDGET = 'none';
 
 const layoutOf = (page: Page, layouts: PageLayout[]) =>
   layouts.find((l) => l.id === page.layout);
-
-// The widgets that can be in a place instead of the page's own, which is first
-export const widgetsForSpot = (
-  page: Page,
-  item: PageItem,
-  spots: Spots,
-  widgets: Widget[],
-  layouts: PageLayout[]
-): Widget[] => {
-  const own = widgets.filter((w) => w.id === item.widget);
-  const layout = layoutOf(page, layouts);
-  if (!layout || item.zone === 'photo') return own;
-  const others = page.items.filter((one) => one.id !== item.id);
-  const full =
-    photosOn(onPage({ ...page, items: others }, spots, widgets, layouts)) >=
-    MAX_PAGE_PHOTOS;
-  return [
-    ...own,
-    ...widgetsFor(widgets, layout, item.zone).filter(
-      (w) => w.id !== item.widget && !(full && w.id === PHOTO)
-    ),
-  ];
-};
 
 // An item as the frame has it, undefined where it left the place empty. Like
 // the server, it has the page's own where the other widget doesn't suit.

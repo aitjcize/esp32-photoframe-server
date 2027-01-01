@@ -200,12 +200,25 @@ describe('PagesTab', () => {
     expect(bodyText()).not.toContain('Show now on');
     await click(labelled('More for Evening'));
     await more('Morning');
-    expect(inMenu().map((i) => i.textContent!.trim())).not.toContain('Study');
-    await pick('Hall');
+    expect(bodyText()).toContain('Show now on');
+    await click(
+      inMenu().find((i) => i.textContent!.includes('Hall')) as HTMLElement
+    );
     expect(backend.calls('POST devices/1/push')[0].body).toEqual({
       page_id: 3,
     });
     expect(snackbar.message).toBe('Hall shows the page.');
+  });
+
+  it('leads to where a frame has what it shows', async () => {
+    await mountTab();
+    await click(findButton('Hall'));
+    expect(wrapper.emitted('openFrame')).toEqual([[1]]);
+    // Also for a frame that doesn't have it yet
+    await more('Morning');
+    expect(bodyText()).toContain('Set up on');
+    await pick('Study');
+    expect(wrapper.emitted('openFrame')![1]).toEqual([study.id]);
   });
 
   it('asks for the password the frame wants, then shows the page', async () => {

@@ -124,27 +124,37 @@ test('a page is made once, and each frame has its own on it', async ({
   await choose(app, schedule.getByLabel('Source on this server'), 'Page');
   await choose(app, schedule.getByLabel('Page', { exact: true }), 'Morning');
   const row = (name: string) =>
-    schedule.locator('.v-list-item').filter({ hasText: name });
-  await expect(row('Weather')).toContainText('Not shown');
+    schedule.locator('.widget').filter({ hasText: name });
+  const open = (name: string) => row(name).locator('.name').click();
+  await expect(row('Weather')).toHaveClass(/off/);
   await expect(row('To-do list')).toContainText('to be chosen');
   const done = schedule.getByRole('button', { name: 'Done' });
   await expect(done).toBeDisabled();
-  await row('To-do list').click();
+  await open('To-do list');
   await schedule.getByLabel('List', { exact: true }).fill('Shopping');
   await menuItem(app, 'Shopping').click();
-  await schedule.getByRole('button', { name: 'All widgets' }).click();
-  // Another widget in the place of the value
-  await row('Value').click();
-  await choose(app, schedule.getByLabel('Shows'), 'Chart');
+  await open('Value');
   await schedule.getByLabel('Entity', { exact: true }).fill('Living room');
   await menuItem(app, 'Living room').click();
   await expect(previewIn(schedule)).toHaveAttribute('alt', /Milk/, {
     timeout: 30_000,
   });
   await look('setup-widget');
-  await schedule.getByRole('button', { name: 'All widgets' }).click();
-  await expect(row('Chart')).toContainText('sensor.');
+  await open('Value');
+  await expect(row('Value')).toContainText('sensor.');
+  // The picture is beside the settings, all of which are in view
+  const picture = (await previewIn(schedule).boundingBox())!;
+  const list = (await row('Value').boundingBox())!;
+  expect(picture.x).toBeGreaterThan(list.x + list.width);
   await look('setup');
+  await app.setViewportSize({ width: 390, height: 844 });
+  await expect(previewIn(schedule)).toBeVisible();
+  const narrow = (await previewIn(schedule).boundingBox())!;
+  expect(narrow.y + narrow.height).toBeLessThan(
+    (await row('Photo').boundingBox())!.y
+  );
+  await look('setup-phone');
+  await app.setViewportSize({ width: 1280, height: 900 });
   await done.click();
   await expect(dialog(app).getByText('every day · Morning')).toBeVisible();
   await dialog(app).getByRole('button', { name: 'Save', exact: true }).click();
@@ -168,13 +178,19 @@ test('a page is made once, and each frame has its own on it', async ({
   expect(spotOf('core/ha-todo').settings).toEqual({
     entity: 'todo.shopping',
   });
-  expect(spotOf('core/ha-value').widget).toBe('core/ha-chart');
+  expect(spotOf('core/ha-value').settings.entity).toBe('sensor.living_room');
   expect(page.items.map((i: any) => i.widget)).toContain('core/ha-value');
   expect(JSON.stringify(page.items)).not.toContain('todo.shopping');
 
   // The page says who shows it, and can be shown there at once
   await app.getByRole('tab', { name: 'Pages' }).click();
   await expect(pageTile(app, 'Morning')).toContainText('On Kitchen');
+  await pageTile(app, 'Morning')
+    .getByRole('button', { name: 'Kitchen' })
+    .click();
+  await expect(dialog(app).getByText('every day · Morning')).toBeVisible();
+  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await app.getByRole('tab', { name: 'Pages' }).click();
   await app.getByRole('button', { name: 'More for Morning' }).click();
   await menuItem(app, 'Kitchen').click();
   await expect(snackbar(app)).toHaveText('Kitchen shows the page.', {
@@ -234,8 +250,8 @@ test('a frame without schedules moves its overlay to a page', async ({
     d.getByLabel('Page', { exact: true }),
     'Photo with info panel'
   );
-  const calendar = d.locator('.v-list-item').filter({ hasText: 'Calendar' });
-  await expect(calendar).toContainText('Not shown');
+  const calendar = d.locator('.widget').filter({ hasText: 'Calendar' });
+  await expect(calendar).toHaveClass(/off/);
   await expect(previewIn(d)).toBeVisible({
     timeout: 30_000,
   });

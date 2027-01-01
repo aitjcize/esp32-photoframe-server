@@ -2,8 +2,11 @@
 // The frame's rotation schedules as a list; each is edited in a dialog with
 // its times, where its pictures come from and, from this server, its own
 // photo source.
-import { ref, computed, watch } from 'vue';
+import { ref, computed, provide, watch } from 'vue';
+import { useDisplay } from 'vuetify';
 import ScheduleCardEditor from './ScheduleCardEditor.vue';
+import { usePagesStore } from '../stores/pages';
+import { PREVIEW_SIDE } from '../utils/previewSide';
 import {
   compileCard,
   cronToInterval,
@@ -211,6 +214,18 @@ const draftTotal = computed(
 const draftFromServer = computed(
   () => !!draft.value && fromServer(draft.value)
 );
+// A page has its picture beside everything else, where it stays in view
+const { mdAndUp } = useDisplay();
+const pages = usePagesStore();
+const twoColumns = computed(
+  () =>
+    mdAndUp.value &&
+    draftFromServer.value &&
+    draft.value!.binding.key === 'page' &&
+    !!pages.byId(draft.value!.binding.page_id)
+);
+const side = ref<HTMLElement | null>(null);
+provide(PREVIEW_SIDE, side);
 const draftBindingReady = computed(
   () => !draftFromServer.value || props.bindingReady(draft.value!.binding)
 );
@@ -433,7 +448,7 @@ function removeSchedule(index: number) {
 
     <v-dialog
       v-model="dialog"
-      max-width="640"
+      :max-width="twoColumns ? 1120 : 640"
       scrollable
       :fullscreen="$vuetify.display.xs"
     >
@@ -441,130 +456,136 @@ function removeSchedule(index: number) {
         <v-card-title>
           {{ editIndex >= 0 ? `Schedule ${editIndex + 1}` : 'New schedule' }}
         </v-card-title>
-        <v-card-text>
-          <ScheduleCardEditor
-            :card="draft.card"
-            :supports-cron="supportsCron"
-          />
+        <v-card-text :class="{ two: twoColumns }">
+          <div>
+            <ScheduleCardEditor
+              :card="draft.card"
+              :supports-cron="supportsCron"
+            />
 
-          <template v-if="supportsSources">
-            <v-divider class="my-4" />
-            <v-select
-              v-model="draftSource"
-              :items="sourceItems"
-              item-title="title"
-              item-value="value"
-              label="Source"
-              variant="outlined"
-              density="compact"
-              hide-details
-              class="mb-3"
-            />
-            <v-select
-              v-if="draft.source === 'storage'"
-              v-model="draft.order"
-              :items="orderItems"
-              item-title="title"
-              item-value="value"
-              label="Order"
-              variant="outlined"
-              density="compact"
-              hide-details
-              class="mb-3"
-            />
-            <template v-if="draft.source === 'url'">
-              <v-text-field
-                v-if="!draftFromServer"
-                v-model="draft.url"
-                label="Image URL"
-                variant="outlined"
-                density="compact"
-                placeholder="https://example.com/image"
-                :error-messages="
-                  draftUrlValid ? [] : ['An http:// or https:// URL']
-                "
-                :hide-details="draftUrlValid"
-                class="mb-3"
-              />
-              <slot
-                v-if="draftFromServer"
-                name="binding"
-                :binding="draft.binding"
-                :schedule-id="draft.id"
-              />
-              <template v-else>
-                <v-text-field
-                  v-model="draft.access_token"
-                  label="Access token"
+            <template v-if="supportsSources">
+              <v-divider class="my-4" />
+              <div class="where">
+                <v-select
+                  v-model="draftSource"
+                  :items="sourceItems"
+                  item-title="title"
+                  item-value="value"
+                  label="Source"
                   variant="outlined"
                   density="compact"
-                  hint="Sent as Authorization: Bearer to this URL only"
-                  persistent-hint
-                  autocomplete="off"
-                  class="mb-3"
+                  hide-details
                 />
-                <v-row dense>
-                  <v-col cols="12" sm="6">
-                    <v-text-field
-                      v-model="draft.http_header_key"
-                      label="Custom header name"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      autocomplete="off"
-                    />
-                  </v-col>
-                  <v-col cols="12" sm="6">
-                    <v-text-field
-                      v-model="draft.http_header_value"
-                      label="Custom header value"
-                      variant="outlined"
-                      density="compact"
-                      hide-details
-                      autocomplete="off"
-                    />
-                  </v-col>
-                </v-row>
-              </template>
-              <v-checkbox
-                v-model="draft.save_downloaded_images"
-                label="Save downloaded images to Downloads album"
-                color="primary"
+                <slot
+                  v-if="draftFromServer"
+                  name="binding"
+                  :binding="draft.binding"
+                  :schedule-id="draft.id"
+                />
+              </div>
+              <v-select
+                v-if="draft.source === 'storage'"
+                v-model="draft.order"
+                :items="orderItems"
+                item-title="title"
+                item-value="value"
+                label="Order"
+                variant="outlined"
                 density="compact"
                 hide-details
+                class="mb-3"
               />
-              <v-checkbox
-                :model-value="draftManageForced || draft.manage_config"
-                :disabled="draftManageForced"
-                label="Let this server manage the frame's settings"
-                color="primary"
-                density="compact"
-                :hint="
-                  (draftManageForced
-                    ? 'Needed for this server to send the frame its settings'
-                    : 'Its responses may change this frame\'s settings, as the PhotoFrame server does. Only for a server you trust.') +
-                  (draftServerOthers.length
-                    ? '. Applies to every schedule using this server.'
-                    : '')
-                "
-                persistent-hint
-                @update:model-value="
-                  (v: boolean | null) => (draft!.manage_config = !!v)
-                "
-              />
+              <template v-if="draft.source === 'url'">
+                <v-text-field
+                  v-if="!draftFromServer"
+                  v-model="draft.url"
+                  label="Image URL"
+                  variant="outlined"
+                  density="compact"
+                  placeholder="https://example.com/image"
+                  :error-messages="
+                    draftUrlValid ? [] : ['An http:// or https:// URL']
+                  "
+                  :hide-details="draftUrlValid"
+                  class="mb-3"
+                />
+                <template v-if="!draftFromServer">
+                  <v-text-field
+                    v-model="draft.access_token"
+                    label="Access token"
+                    variant="outlined"
+                    density="compact"
+                    hint="Sent as Authorization: Bearer to this URL only"
+                    persistent-hint
+                    autocomplete="off"
+                    class="mb-3"
+                  />
+                  <v-row dense>
+                    <v-col cols="12" sm="6">
+                      <v-text-field
+                        v-model="draft.http_header_key"
+                        label="Custom header name"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                        autocomplete="off"
+                      />
+                    </v-col>
+                    <v-col cols="12" sm="6">
+                      <v-text-field
+                        v-model="draft.http_header_value"
+                        label="Custom header value"
+                        variant="outlined"
+                        density="compact"
+                        hide-details
+                        autocomplete="off"
+                      />
+                    </v-col>
+                  </v-row>
+                </template>
+                <v-checkbox
+                  v-model="draft.save_downloaded_images"
+                  label="Save downloaded images to Downloads album"
+                  color="primary"
+                  density="compact"
+                  hide-details
+                />
+                <v-checkbox
+                  :model-value="draftManageForced || draft.manage_config"
+                  :disabled="draftManageForced"
+                  label="Let this server manage the frame's settings"
+                  color="primary"
+                  density="compact"
+                  :hint="
+                    (draftManageForced
+                      ? 'Needed for this server to send the frame its settings'
+                      : 'Its responses may change this frame\'s settings, as the PhotoFrame server does. Only for a server you trust.') +
+                    (draftServerOthers.length
+                      ? '. Applies to every schedule using this server.'
+                      : '')
+                  "
+                  persistent-hint
+                  @update:model-value="
+                    (v: boolean | null) => (draft!.manage_config = !!v)
+                  "
+                />
+              </template>
             </template>
-          </template>
 
-          <v-alert
-            v-if="draftTotal > MAX_SCHEDULE_RULES"
-            type="warning"
-            variant="tonal"
-            density="compact"
-            class="mt-3"
-          >
-            The schedules would use {{ draftTotal }} rules, but the frame
-            supports at most 7.
-          </v-alert>
+            <v-alert
+              v-if="draftTotal > MAX_SCHEDULE_RULES"
+              type="warning"
+              variant="tonal"
+              density="compact"
+              class="mt-3"
+            >
+              The schedules would use {{ draftTotal }} rules, but the frame
+              supports at most 7.
+            </v-alert>
+          </div>
+          <div v-if="twoColumns" class="side">
+            <div ref="side" class="stays"></div>
+          </div>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -589,6 +610,36 @@ function removeSchedule(index: number) {
 </template>
 
 <style scoped>
+.where {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+@media (min-width: 600px) {
+  .where:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  padding: 0 !important;
+}
+.two > :first-child {
+  padding: 8px 24px 16px 16px;
+}
+.side {
+  padding: 24px;
+  background: #e6e9e6;
+}
+.stays {
+  position: sticky;
+  top: 24px;
+}
+.stays :deep(.look) {
+  --tall: min(620px, 94vh - 220px);
+}
 /* A long upcoming-rotation label wraps instead of being cut off */
 .upcoming-chip {
   height: auto !important;

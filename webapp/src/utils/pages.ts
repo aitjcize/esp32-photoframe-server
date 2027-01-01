@@ -210,11 +210,12 @@ export const moveItem = <T extends PageItem>(
 };
 
 // The panels a page can be looked at on: those of the frames, or else a common
-// one, lying and upright.
+// one, landscape and portrait.
 export type Panel = { key: string; title: string; settings: LayoutSettings };
 const common = (orientation: string): Panel => ({
   key: orientation,
-  title: orientation === 'portrait' ? 'Any upright frame' : 'Any lying frame',
+  title:
+    orientation === 'portrait' ? 'Any portrait frame' : 'Any landscape frame',
   settings: { width: 800, height: 480, orientation, display_type: 'spectra6' },
 });
 export const panelsOf = (devices: Device[]): Panel[] => [

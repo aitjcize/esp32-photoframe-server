@@ -325,6 +325,7 @@
           :confirm="confirmPrompt"
           :inform="informPrompt"
           :ask-password="askFramePassword"
+          @open-frame="openRotation"
         />
       </v-window-item>
 
@@ -1469,7 +1470,7 @@
                     v-model="editingDevice.enable_collage"
                     label="Collage"
                     color="primary"
-                    hint="Two photos side by side when they hang the other way than the frame"
+                    :hint="`Puts two ${layoutSettings.orientation === 'portrait' ? 'landscape' : 'portrait'} photos together so that they fill the frame. Also for the main photo of a page, but not for photos on cards.`"
                     persistent-hint
                     class="mt-2 mb-4"
                   ></v-checkbox>
@@ -3553,6 +3554,19 @@ const saveNote = computed(() => {
 const reloadEditedDevice = async () => {
   const device = availableDevices.value.find((d) => d.id === editingDevice.id);
   if (device) await editDevice(device);
+};
+
+// From a page to where a frame has what it shows
+const openRotation = async (id: number) => {
+  const find = () => availableDevices.value.find((d) => d.id === id);
+  // Added elsewhere since
+  if (!find()) await loadDevices();
+  const device = find();
+  activeMainTab.value = 'frames';
+  if (!device) return;
+  const opened = editDevice(device);
+  deviceDialogTab.value = 'autoRotate';
+  await opened;
 };
 
 const wakingDevice = ref<number | null>(null);

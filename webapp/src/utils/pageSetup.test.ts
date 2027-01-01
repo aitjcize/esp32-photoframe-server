@@ -16,7 +16,6 @@ import {
   setupsOf,
   spotWith,
   unfinishedOn,
-  widgetsForSpot,
 } from './pageSetup';
 import { PHOTO } from './pages';
 
@@ -121,25 +120,6 @@ describe('a page as a frame has it', () => {
       ['p', PHOTO, {}],
       ['d', 'date', { format: '2006' }],
     ]);
-  });
-
-  it('offers what can be in a place, up to four photos', () => {
-    const ids = (on: Page, at: number, spots: Spots = {}) =>
-      widgetsForSpot(on, on.items[at], spots, widgets, layouts).map(
-        (w) => w.id
-      );
-    expect(ids(page, 0)).toEqual([PHOTO]);
-    expect(ids(page, 3)).toEqual(['calendar', 'date', 'weather', 'value']);
-    const cards = {
-      ...page,
-      layout: 'dashboard',
-      items: ['a', 'b', 'c', 'd', 'e'].map((id) =>
-        item(id, 'cards', id === 'e' ? 'date' : PHOTO)
-      ),
-    };
-    expect(ids(cards, 4)).not.toContain(PHOTO);
-    expect(ids(cards, 4, { a: { widget: 'date' } })).toContain(PHOTO);
-    expect(ids(cards, 0)[0]).toBe(PHOTO);
   });
 
   it('stores only what differs from the page', () => {

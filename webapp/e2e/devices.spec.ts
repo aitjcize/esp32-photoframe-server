@@ -847,10 +847,10 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
   const f = await frame({ name: 'Hall', config: fromStorage });
   await addFrame(app, f.host);
   const d = dialog(app);
-  const weather = d.locator('.v-list-item').filter({ hasText: 'Weather' });
+  const weather = d.locator('.widget').filter({ hasText: 'Weather' });
   await showPage(app, 'Full photo');
-  await weather.click();
-  await choose(app, d.getByLabel('Shows'), 'Weather');
+  // It is opened, as it needs a place
+  await weather.getByLabel('Weather on this frame').click();
   await d.getByLabel('Weather for').fill('taip');
   await app.getByRole('option', { name: 'Taipei, Taipei City' }).click();
   await expect(d.getByLabel('Weather for')).toHaveValue(/Taipei City, Taiwan/);
@@ -858,7 +858,7 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
   await expect(d).toBeHidden();
   await frameTile(app, 'Hall').click();
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
-  await weather.click();
+  await weather.locator('.name').click();
   await expect(d.getByText('25.05, 121.53')).toBeVisible();
 });
 

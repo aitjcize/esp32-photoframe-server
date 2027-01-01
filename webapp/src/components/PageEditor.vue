@@ -12,6 +12,7 @@
         <div class="columns">
           <div class="stage">
             <v-select
+              v-if="panels.length > 1"
               v-model="panelKey"
               :items="panels"
               item-title="title"
@@ -214,7 +215,24 @@
                 "
                 class="mb-2"
               />
-              <div class="layouts mb-5" role="group" aria-label="Layout">
+              <p
+                v-if="draft.devices?.length"
+                class="text-body-2 text-medium-emphasis mb-4"
+              >
+                Changes show on every frame with this page:
+                {{ draft.devices.map((d) => d.name).join(', ') }}.
+              </p>
+              <div
+                id="page-layout"
+                class="text-body-2 text-medium-emphasis mb-1"
+              >
+                Layout
+              </div>
+              <div
+                class="layouts mb-5"
+                role="group"
+                aria-labelledby="page-layout"
+              >
                 <button
                   v-for="one in layouts"
                   :key="one.id"
@@ -553,10 +571,12 @@ const save = async () => {
 @media (min-width: 960px) {
   .columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-columns: 380px minmax(0, 1fr);
     height: 100%;
   }
+  /* On the right, as where a frame is set up */
   .stage {
+    grid-area: 1 / 2;
     --tall: min(720px, 94vh - 220px);
     position: static;
     padding: 16px 32px;

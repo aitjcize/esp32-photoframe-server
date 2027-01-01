@@ -637,6 +637,28 @@ describe('Settings device dialog', () => {
     });
   });
 
+  it('says what a collage is for, by how the frame hangs', async () => {
+    await mountSettings();
+    await click(editButton(0));
+    await click(tab('Auto rotate')!);
+    expect(bodyText()).toContain('Puts two portrait photos together');
+    expect(bodyText()).toContain('the main photo of a page, but not');
+    const vm = (wrapper.vm as any).$.setupState;
+    vm.deviceConfig.display_orientation = 'portrait';
+    await flushPromises();
+    expect(bodyText()).toContain('Puts two landscape photos together');
+  });
+
+  it('leads from a page to what a frame shows', async () => {
+    await mountSettings();
+    const vm = (wrapper.vm as any).$.setupState;
+    await vm.openRotation(1);
+    await flushPromises();
+    expect(vm.activeMainTab).toBe('frames');
+    expect(vm.showEditDeviceDialog).toBe(true);
+    expect(vm.deviceDialogTab).toBe('autoRotate');
+  });
+
   it('asks for the rotation order of a synced photo source and saves it', async () => {
     await mountSettings({
       'GET devices': {

@@ -1,7 +1,7 @@
 <template>
   <div class="page-setup">
     <v-select
-      :model-value="pageId"
+      :model-value="page?.id"
       :items="store.pages"
       item-title="name"
       item-value="id"
@@ -15,86 +15,131 @@
       @update:model-value="choose"
     />
     <div v-if="page" class="columns">
-      <div class="look">
-        <LayoutPreview
-          :settings="panel"
-          :page="shown"
-          @problem="(text) => (problem = text)"
+      <!-- Beside all of a schedule's settings where its window has the room -->
+      <Teleport :to="side" :disabled="!side">
+        <div class="look">
+          <LayoutPreview
+            :settings="panel"
+            :page="shown"
+            @problem="(text) => (problem = text)"
+          >
+            <template #default="{ boxes }">
+              <button
+                v-for="{ item, style } in boxes.filter((b) =>
+                  canPick(b.item.id)
+                )"
+                :key="item.id"
+                type="button"
+                class="spot"
+                :class="{ picked: item.id === pickedId }"
+                :style="style"
+                :aria-label="`Set up ${nameOf(item.widget)}`"
+                @click="pick(item.id)"
+              ></button>
+            </template>
+          </LayoutPreview>
+          <div v-if="problem" class="text-caption text-error text-center mt-3">
+            {{ problem }}
+          </div>
+          <div
+            v-else-if="unfinished.length"
+            class="text-caption text-medium-emphasis text-center mt-3"
+          >
+            With examples where something is still to be chosen
+          </div>
+        </div>
+      </Teleport>
+
+      <div class="widgets">
+        <div class="d-flex align-center ga-2 mb-1">
+          <div class="text-body-2 text-medium-emphasis">
+            Widgets on this frame
+          </div>
+          <v-spacer />
+          <v-btn
+            variant="text"
+            size="small"
+            color="primary"
+            prepend-icon="mdi-pencil"
+            title="Add, swap or move widgets, for every frame with this page"
+            @click="editor!.edit(page)"
+            >Edit page</v-btn
+          >
+        </div>
+        <div
+          v-for="{ item, now, as, todo, opens } in list"
+          :key="item.id"
+          :ref="(row) => (rows[item.id ?? ''] = row as HTMLElement | null)"
+          class="widget"
+          :class="{ off: !now }"
         >
-          <template #default="{ boxes }">
+          <div class="row">
             <button
-              v-for="{ item, style } in boxes"
-              :key="item.id"
               type="button"
-              class="spot"
-              :class="{ picked: item.id === pickedId }"
-              :style="style"
-              :aria-label="`Set up ${nameOf(item.widget)}`"
-              @click="pickedId = item.id ?? ''"
-            ></button>
-          </template>
-        </LayoutPreview>
-        <div class="text-caption text-center mt-2">
-          <span v-if="problem" class="text-error">{{ problem }}</span>
-          <span v-else class="text-medium-emphasis">{{
-            unfinished.length
-              ? 'With examples where something is still to be chosen'
-              : 'What is chosen here is for this frame only'
-          }}</span>
+              class="name"
+              :disabled="!!now && !opens"
+              :aria-expanded="opens ? item.id === pickedId : undefined"
+              :aria-label="now ? undefined : `Show ${nameOf(as.widget)}`"
+              @click="press(item, !!now)"
+            >
+              <v-icon :icon="widgetIcon(as.widget)" size="20" />
+              <span class="texts">
+                <span class="text-body-1">{{ nameOf(as.widget) }}</span>
+                <span
+                  v-if="todo || (now && aboutOf(now))"
+                  class="about text-body-2"
+                  :class="todo ? 'text-error' : 'text-medium-emphasis'"
+                  >{{ todo || aboutOf(now!) }}</span
+                >
+              </span>
+              <v-icon
+                v-if="opens"
+                :icon="
+                  item.id === pickedId ? 'mdi-chevron-up' : 'mdi-chevron-down'
+                "
+                size="20"
+              />
+            </button>
+            <v-switch
+              v-if="item.zone !== 'photo'"
+              :model-value="!!now"
+              :aria-label="`${nameOf(as.widget)} on this frame`"
+              color="primary"
+              density="compact"
+              hide-details
+              class="flex-grow-0"
+              @update:model-value="(on) => turn(item, !!on)"
+            />
+          </div>
+          <WidgetForm
+            v-if="now && opens && item.id === pickedId"
+            :key="now.widget"
+            :model-value="now.settings"
+            :widget="widgetOf(now.widget)!"
+            :missing="missingIn(now)"
+            class="settings"
+            @update:model-value="
+              (settings) => put(item, spotWith(item, now!.widget, settings))
+            "
+          />
         </div>
       </div>
-
-      <div v-if="picked">
-        <v-btn
-          variant="text"
-          size="small"
-          class="px-1 mb-3"
-          prepend-icon="mdi-arrow-left"
-          @click="pickedId = ''"
-          >All widgets</v-btn
-        >
-        <v-select
-          v-if="picked.zone !== 'photo'"
-          :model-value="current?.widget ?? NO_WIDGET"
-          :items="choices"
-          label="Shows"
-          variant="outlined"
-          density="compact"
-          hide-details
-          class="mb-4"
-          @update:model-value="swap"
-        />
-        <WidgetForm
-          v-if="current && widgetOf(current.widget)"
-          :key="`${pickedId} ${current.widget}`"
-          :model-value="current.settings"
-          :widget="widgetOf(current.widget)!"
-          :missing="missingIn(current)"
-          @update:model-value="set"
-        />
-      </div>
-      <v-list v-else density="compact" class="py-0 bg-transparent">
-        <v-list-item
-          v-for="{ item, now, todo } in list"
-          :key="item.id"
-          class="px-2"
-          rounded
-          :prepend-icon="now ? widgetIcon(now.widget) : 'mdi-minus'"
-          append-icon="mdi-chevron-right"
-          :title="nameOf((now ?? item).widget)"
-          :subtitle="now ? todo || aboutOf(now) : 'Not shown'"
-          :base-color="todo ? 'error' : undefined"
-          @click="pickedId = item.id ?? ''"
-        />
-      </v-list>
     </div>
+    <PageEditor
+      ref="editor"
+      :widgets="store.widgets"
+      :layouts="store.layouts"
+      :panels="[{ key: 'frame', title: 'This frame', settings: panel }]"
+      @saved="reload"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 // The page a frame or a schedule shows, and what it has on it.
-import { computed, ref, watch } from 'vue';
+import { computed, inject, nextTick, ref, watch } from 'vue';
 import type { LayoutSettings, PageItem, Spots } from '../api';
+import { useSnackbar } from '../composables/useSnackbar';
 import { usePagesStore } from '../stores/pages';
 import {
   NO_WIDGET,
@@ -104,11 +149,12 @@ import {
   settingsFor,
   spotWith,
   unfinishedOn,
-  widgetsForSpot,
   type FrameData,
 } from '../utils/pageSetup';
 import { itemAbout, missingSettings, widgetIcon } from '../utils/pages';
+import { PREVIEW_SIDE } from '../utils/previewSide';
 import LayoutPreview from './LayoutPreview.vue';
+import PageEditor from './PageEditor.vue';
 import WidgetForm from './WidgetForm.vue';
 
 const props = defineProps<{
@@ -124,13 +170,27 @@ const emit = defineEmits<{
   'update:setups': [Record<number, Spots>];
 }>();
 const store = usePagesStore();
+const { showMessage } = useSnackbar();
+const side = inject(PREVIEW_SIDE, ref(null));
+const editor = ref<InstanceType<typeof PageEditor>>();
 
 const page = computed(() => store.byId(props.pageId));
 const spots = computed(() => props.setups[props.pageId ?? 0] ?? {});
 const change = (id: number, to: Spots) =>
   emit('update:setups', { ...props.setups, [id]: to });
 
+// The widget whose settings are open
 const pickedId = ref('');
+const rows: Record<string, HTMLElement | null> = {};
+// The picture can still be of what was there before
+const canPick = (id?: string) =>
+  list.value.some((one) => one.item.id === id && one.opens);
+const pick = async (id = '') => {
+  if (!canPick(id)) return;
+  pickedId.value = id;
+  await nextTick();
+  rows[id]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+};
 const problem = ref('');
 const choose = (id: number) => {
   pickedId.value = '';
@@ -171,6 +231,8 @@ const unfinished = computed(() =>
     ? unfinishedOn(page.value, spots.value, store.widgets, store.layouts)
     : []
 );
+// The settings of those turned off since this was opened, to have them back
+const wasOn = ref<Spots>({});
 const list = computed(() =>
   (page.value?.items ?? []).map((item) => {
     const now = asSetUp(item);
@@ -178,40 +240,53 @@ const list = computed(() =>
     const first = widgetOf(now?.widget ?? '')?.settings.find((s) =>
       missing.includes(s.key)
     );
-    return { item, now, todo: first ? `${first.label}: to be chosen` : '' };
+    return {
+      item,
+      now,
+      as: now ?? item,
+      opens: !!now && !!widgetOf(now.widget)?.settings.length,
+      todo: first ? `${first.label}: to be chosen` : '',
+    };
   })
 );
 
-const picked = computed(() =>
-  page.value?.items.find((item) => item.id && item.id === pickedId.value)
-);
-const current = computed(() => picked.value && asSetUp(picked.value));
-const choices = computed(() => [
-  ...widgetsForSpot(
-    page.value!,
-    picked.value!,
-    spots.value,
-    store.widgets,
-    store.layouts
-  ).map((w) => ({ title: w.name, value: w.id })),
-  { title: 'Nothing', value: NO_WIDGET },
-]);
-const put = (spot: Spots[string]) =>
-  change(props.pageId!, { ...spots.value, [pickedId.value]: spot });
-const swap = (id: string) => {
-  if (id === NO_WIDGET) return put({ widget: NO_WIDGET });
-  const own = picked.value!;
-  const start = settingsFor(widgetOf(id)!, props.data);
-  put(
-    spotWith(own, id, id === own.widget ? { ...start, ...own.settings } : start)
-  );
+const put = (item: PageItem, spot: Spots[string]) =>
+  change(props.pageId!, { ...spots.value, [item.id ?? '']: spot });
+const turn = (item: PageItem, on: boolean) => {
+  const id = item.id ?? '';
+  if (!on) {
+    if (pickedId.value === id) pickedId.value = '';
+    // Another widget was put there through the API: this leads back to its own
+    const spot = spots.value[id] ?? {};
+    if (!spot.widget || spot.widget === item.widget) wasOn.value[id] = spot;
+    return put(item, { widget: NO_WIDGET });
+  }
+  const widget = widgetOf(item.widget);
+  const start = widget ? settingsFor(widget, props.data) : {};
+  const spot =
+    wasOn.value[id] ??
+    spotWith(item, item.widget, { ...start, ...item.settings });
+  put(item, spot);
+  const now = { ...item, settings: { ...item.settings, ...spot.settings } };
+  // It can't be shown before that is chosen
+  if (missingIn(now).length) pickedId.value = id;
 };
-const set = (settings: Record<string, any>) =>
-  put(spotWith(picked.value!, current.value!.widget, settings));
+// A row opens its settings, after turning on what is off
+const press = (item: PageItem, on: boolean) => {
+  if (!on) turn(item, true);
+  if (on && pickedId.value === item.id) pickedId.value = '';
+  else void nextTick(() => pick(item.id));
+};
+const reload = async () => {
+  await store.fetch();
+  if (store.failed) showMessage('Could not load the page again', true);
+};
 
 // The page can have changed since, with places that are new to the frame
-watch(page, (now, before) => {
-  if (now?.id !== before?.id) pickedId.value = '';
+watch(page, (now, was) => {
+  if (now?.id === was?.id) return;
+  pickedId.value = '';
+  wasOn.value = {};
 });
 </script>
 
@@ -222,17 +297,78 @@ watch(page, (now, before) => {
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 16px;
   margin-top: 16px;
 }
-@container (min-width: 620px) {
-  .columns {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
-    gap: 24px;
-  }
-}
 .look {
   --tall: 260px;
+}
+@container (min-width: 620px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .columns > .look {
+    --tall: 360px;
+    position: sticky;
+    top: 16px;
+    grid-area: 1 / 2;
+  }
+}
+.widget {
+  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  /* The knob of a switch reaches over its edge */
+  padding-right: 8px;
+}
+.name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.name:disabled {
+  cursor: default;
+}
+.name:not(:disabled):hover {
+  background: rgba(var(--v-theme-on-surface), 0.04);
+}
+.name:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+}
+.texts {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  min-width: 0;
+}
+.about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.off .name {
+  opacity: 0.6;
+}
+.settings {
+  padding: 8px 4px 20px 40px;
 }
 .spot {
   position: absolute;

@@ -45,8 +45,9 @@ It works like a watch face.
   and photos for the rest of the day.
 - **Each frame sets a page up for itself.** The page has what everyone sees: which
   widgets, where, and how they look. What they show is chosen on each frame: its
-  photos, place, calendar and Home Assistant entities. A frame can also put
-  another widget in a place, or none, without changing the page for others.
+  photos, place, calendar and Home Assistant entities. A frame can also turn a
+  widget off without changing the page for others. For another widget in its
+  place, the page is edited, or a copy of it.
 - **A photo is a widget too**, with a source and albums of its own. A page can
   have up to four, or none.
 - A layout names its zones and gives their shape for landscape and portrait. The
@@ -381,8 +382,18 @@ first. Elsewhere, a folder placed there also works.
 - how to submit, with two rules: ask the user before opening a pull request, and
   never put their real data in the sample
 
-The dashboard offers the skill that belongs to the running server version, and
-"Copy instructions" for assistants that can't use skills.
+People use it in an agent of their own, such as Claude Code or Codex. Its files
+are in `skills/build-widget/` on GitHub, and a guide in the README has, for each
+agent:
+
+- how to add the skill, and how to update it
+- what to ask for, with an example from the first request to the widget on a
+  frame
+- what the agent needs: Docker for the two commands, and a widget token only to
+  install on the user's server
+
+The dashboard links to the guide, offers the skill that belongs to the running
+server version, and has "Copy instructions" for assistants that can't use skills.
 
 **On the user's own server,** an agent can use a widget token. It can preview and
 install `local/` widgets and nothing else. Previews use sample data. Real entity
@@ -398,7 +409,7 @@ Each step can be released by itself.
 |---|---|---|
 | 1 | One drawing function, the four `core/` widgets, network block, limits, `widget check` and `preview` | Pictures match today's for every layout, panel size and orientation |
 | 2 | Pages and their editor, a setup for each frame and schedule, cards, Home Assistant widgets | An E1002 shows a dashboard in the morning and photos later |
-| 3 | Separate browser user, local widgets, zip, the skill, widget token | Fresh agents build three different widgets from the skill alone |
+| 3 | Separate browser user, local widgets, zip, the skill and its guide, widget token | Fresh agents, in Claude Code and in Codex, are set up with the guide and build three different widgets from the skill alone |
 | 4 | Registry repo, its CI, the list in the dashboard, `web` data | A widget goes from pull request to a frame |
 | 5 | App: choose pages and set them up, previews from the server | The Dart copy of the layouts is gone |
 
