@@ -35,6 +35,11 @@ APPLIED_CONFIG="/addons/.${ADDON_NAME}.applied" # beside the folder, which is mi
 HOST_SSH_PORT="${HOST_SSH_PORT:-22222}"
 HOST_DOCKER_SSH=(ssh -p "${HOST_SSH_PORT}" -o StrictHostKeyChecking=accept-new "${HA_HOST}")
 
+# A server that can't draw starts like any other. Nothing else here would tell.
+echo "=== Checking that pages can be drawn ==="
+(cd "${LOCAL_DIR}/backend" && go test -count=1 ./internal/widget ./internal/handler \
+  -run '^(TestPaintLaysOutThePage|TestDashboard|TestPageOfHTML|TestLayoutPreview)$')
+
 echo "=== Syncing add-on config to ${HA_HOST}:${REMOTE_DIR} ==="
 ssh "${HA_HOST}" "mkdir -p ${REMOTE_DIR}"
 sync_addon_tree "${LOCAL_DIR}" "${HA_HOST}:${REMOTE_DIR}"
