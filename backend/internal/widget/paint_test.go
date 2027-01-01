@@ -239,6 +239,20 @@ func TestCoreWidgetsWithoutData(t *testing.T) {
 	}
 }
 
+func TestWeatherInFahrenheit(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	for zone, want := range map[string][2]string{ZoneCards: {"22°", "71°"}, ZoneStart: {"21.5°C", "70.7°F"}} {
+		for i, unit := range []string{"Celsius", "Fahrenheit"} {
+			s := scene(LayoutDashboard, 800, 480, Item{Zone: zone, Widget: Find(Weather), Settings: map[string]any{"unit": unit}})
+			s.Sources["weather"] = always(map[string]any{"temperature": 21.5, "humidity": 48, "description": "Cloudy", "icon": "cloud"})
+			item := paint(t, p, s).Items[0]
+			require.NoError(t, item.Err)
+			assert.Contains(t, item.Text, want[i])
+		}
+	}
+}
+
 // Cards from the smallest to the tallest show whole events, as many as fit.
 func TestCardsFitWhatTheyShow(t *testing.T) {
 	t.Parallel()

@@ -71,7 +71,7 @@ Which photos, calendar, place or entity of Home Assistant a widget shows is not 
 | `core/photo`       | A photo, another one each time        | card                        | `taken`, `format` | `photos`             |
 | `core/date`        | Today's date                          | card, strip, panel, overlay | `format`          |                      |
 | `core/photo-date`  | When the page's first photo was taken | strip, panel, overlay       | `format`          |                      |
-| `core/weather`     | The weather now                       | card, strip, panel, overlay |                   | `place`              |
+| `core/weather`     | The weather now                       | card, strip, panel, overlay | `unit`            | `place`              |
 | `core/calendar`    | What is left of today's events        | card, strip, panel, overlay | `max`             | `calendar`           |
 | `core/ha-value`    | One value of Home Assistant           | card, strip, panel, overlay | `title`           | `entity`             |
 | `core/ha-values`   | Several values                        | card, strip, panel          | `title`           | `entities`           |
@@ -84,6 +84,7 @@ Which photos, calendar, place or entity of Home Assistant a widget shows is not 
 
 - The `core/ha-` widgets need a server that is [connected to Home Assistant](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md).
 - `core/calendar` is today only, from the calendars set up in the server. `core/ha-calendar` is the next days of one calendar in Home Assistant.
+- `unit` is `Celsius` or `Fahrenheit`, and Celsius without it.
 - `max` is how many events at most, up to 10, and 5 without it. With `0` it depends on the size of the frame.
 - `core/ha-chart` also says what the value is now, large as a card and small as a panel. For one large number and its history, it is enough by itself. In a card, the number grows with `scale` only as far as its width and height have room: make the card larger for more.
 - `title` is what the widget calls itself, the name in Home Assistant without one. Leave it out if frames may show different things there.

@@ -93,7 +93,9 @@
     };
     const { name, portrait } = widget.size;
     const icon = make('span', 'icon', now.icon);
-    const temperature = `${now.temperature.toFixed(1)}°C`;
+    const fahrenheit = widget.settings.unit === 'Fahrenheit';
+    const degrees = fahrenheit ? now.temperature * 1.8 + 32 : now.temperature;
+    const temperature = `${degrees.toFixed(1)}°${fahrenheit ? 'F' : 'C'}`;
     const place = document.currentScript;
     place.after(
       name === 'card'
@@ -104,7 +106,7 @@
             make(
               'div',
               'bottom',
-              make('div', 'big', `${Math.round(now.temperature)}°`),
+              make('div', 'big', `${Math.round(degrees)}°`),
               make(
                 'div',
                 'beside-it',

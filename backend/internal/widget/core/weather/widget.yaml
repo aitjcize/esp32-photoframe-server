@@ -3,11 +3,12 @@ id: core/weather
 name: Weather
 description: Temperature, humidity and sky right now
 icon: weather
-version: 1.4.0
+version: 1.5.0
 sizes: [strip, overlay, panel, card]
 accent: Icon
 right: true
 settings:
   place: { type: place, label: Weather for, required: true }
+  unit: { type: choice, label: Temperature in, options: [Celsius, Fahrenheit], default: Celsius }
 data:
   now: { from: weather, place: $place }
