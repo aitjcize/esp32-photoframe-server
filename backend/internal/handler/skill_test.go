@@ -212,7 +212,94 @@ func TestSkillsAreListed(t *testing.T) {
 		assert.True(t, strings.HasPrefix(string(skill), "---\nname: "+p.Name+"\ndescription: "))
 		assert.Contains(t, string(guide), p.Name+"@"+list.Name)
 		for _, link := range regexp.MustCompile(`\]\(([\w/.-]+)\)`).FindAllStringSubmatch(string(skill), -1) {
-			assert.FileExists(t, filepath.Join(root, p.Source, link[1]))
+			_, err := os.Stat(filepath.Join(root, p.Source, link[1]))
+			assert.NoError(t, err)
 		}
+	}
+}
+
+// The same for the one that makes widgets.
+func TestSkillForWidgets(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("no python3")
+	}
+	a := newTestApp(t)
+	script, err := filepath.Abs("../skills/photoframe-widgets/scripts/widgets.py")
+	require.NoError(t, err)
+	server := httptest.NewServer(a.e)
+	defer server.Close()
+	work, config := t.TempDir(), t.TempDir()
+	run := func(stdin string, args ...string) (string, error) {
+		cmd := exec.Command(python, append([]string{script}, args...)...)
+		cmd.Dir, cmd.Stdin = work, strings.NewReader(stdin)
+		cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+config, "PHOTOFRAME_URL=", "PHOTOFRAME_TOKEN=", "no_proxy=*")
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	ok := func(args ...string) string {
+		t.Helper()
+		out, err := run("", args...)
+		require.NoError(t, err, out)
+		return out
+	}
+	refused := func(want string, args ...string) {
+		t.Helper()
+		out, err := run("", args...)
+		require.Error(t, err, out)
+		assert.Contains(t, out, want)
+		assert.NotContains(t, out, "Traceback")
+	}
+
+	refused("login", "list")
+	pagesOnly, err := run(server.URL+"\n"+a.agent("pages")+"\n", "login")
+	require.Error(t, err)
+	assert.Contains(t, pagesOnly, "only for building pages")
+	key := a.agent("widgets")
+	out, err := run(server.URL+"/\n"+key+"\n", "login")
+	require.NoError(t, err, out)
+	assert.NotContains(t, out, key)
+	info, err := os.Stat(filepath.Join(config, "photoframe-widgets.json"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	assert.Contains(t, ok("list"), "None")
+	ok("get", "core/ha-chart", "chart")
+	assert.FileExists(t, filepath.Join(work, "chart", "widget.html"))
+	refused("is there already", "get", "core/date", "chart")
+	refused("The server says:", "get", "core/none")
+	refused("Name it as", "get", "../date")
+	refused("is there already", "get", "core/date", filepath.Join("chart", "widget.yaml"))
+	refused("no widget.yaml", "check", work)
+	refused("The server says:", "install", "chart") // Still called core/
+
+	manifest := filepath.Join(work, "chart", "widget.yaml")
+	write := func(old, now string) {
+		raw, err := os.ReadFile(manifest)
+		require.NoError(t, err)
+		require.Contains(t, string(raw), old)
+		require.NoError(t, os.WriteFile(manifest, []byte(strings.Replace(string(raw), old, now, 1)), 0o644))
+	}
+	write("core/ha-chart", "local/chart")
+	write("version: 1.0.0", "version: one")
+	refused("! files: widget.yaml: version", "check", "chart")
+	write("version: one", "version: 1.0.1")
+	require.NoError(t, os.WriteFile(filepath.Join(work, "other.json"), []byte(`{"now": "noon", "data": {"series": {}}}`), 0o644))
+	refused("sample.json: now is a time", "check", "chart", "--sample", "other.json")
+	refused("There is no none.json", "check", "chart", "--sample", "none.json")
+	assert.Contains(t, ok("install", "chart"), "Installed Chart 1.0.1 (local/chart)")
+	refused("The server says:", "install", "chart")
+	ok("install", "chart", "--replace")
+	assert.Contains(t, ok("list"), "local/chart 1.0.1: Chart, on no page")
+
+	needsChrome(t)
+	assert.Contains(t, ok("check", "chart"), "Nothing wrong")
+	if _, err := exec.LookPath("epaper-image-convert"); err != nil {
+		t.Skip("epaper-image-convert is not on PATH")
+	}
+	pictures := regexp.MustCompile(`(?m)^.*\.png$`).FindAllString(ok("preview", "chart"), -1)
+	require.Len(t, pictures, 6) // A card and a panel
+	for _, one := range pictures {
+		assert.FileExists(t, filepath.Join(work, one))
 	}
 }

@@ -1,0 +1,90 @@
+<style>
+  .line {
+    font-size: var(--body-size);
+  }
+  .card .whole {
+    gap: 0.3em;
+  }
+  .card .big {
+    flex: none;
+    font-size: min(calc(var(--value-size) * 1.6), 38cqh, 26cqw);
+  }
+  .plot {
+    flex: 1;
+    min-height: calc(var(--body-size) * 2);
+    position: relative;
+  }
+  .plot svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+  }
+  .plot path {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 5px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .range {
+    flex: none;
+    font-size: var(--secondary-size);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const { now, past } = widget.data;
+  const title = widget.settings.title || now.name || '\u00a0';
+  const name = now.stale ? `${title} (${now.stale})` : title;
+  const value = now.error ? '–' : now.text;
+  const unit = now.error ? '' : now.unit;
+  if (widget.size.name === 'strip') {
+    if (!now.error) {
+      document.currentScript.after(make('div', 'line', `${name} `, make('b', '', `${value}${unit}`)));
+    }
+  } else {
+    const big = make('div', 'big', value);
+    if (unit) big.append(make('small', '', unit));
+    const whole = make('div', 'whole', make('h2', '', name), big);
+    const points = past.points || [];
+    const numbers = points.map(([, at]) => at).filter((n) => n !== null);
+    if (numbers.length > 1) {
+      let low = Math.min(...numbers);
+      let high = Math.max(...numbers);
+      const range = `24 h: ${low.toFixed(1)} to ${high.toFixed(1)}${unit}`;
+      if (low === high) [low, high] = [low - 1, high + 1];
+      let path = '';
+      let pen = 'M';
+      for (const [at, number] of points) {
+        // A gap where the sensor was away
+        if (number === null) {
+          pen = 'M';
+          continue;
+        }
+        const x = ((at - past.from) / (past.to - past.from)) * 96 + 2;
+        const y = 96 - ((number - low) / (high - low)) * 92;
+        path += `${pen}${x.toFixed(1)} ${y.toFixed(1)}`;
+        pen = 'L';
+      }
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      const curve = document.createElementNS(svg.namespaceURI, 'path');
+      curve.setAttribute('d', path);
+      svg.append(curve);
+      whole.append(make('div', 'plot', svg), make('div', 'range', range));
+      // A short card has no room for all: the range goes first, then the curve
+      for (const part of whole.querySelectorAll('.big, .plot, .range')) part.dataset.drop = '';
+    }
+    document.currentScript.after(whole);
+  }
+</script>

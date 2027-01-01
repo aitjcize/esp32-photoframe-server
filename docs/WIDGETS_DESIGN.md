@@ -1,8 +1,8 @@
 # Widgets: design
 
-Status, 2027-01-01: steps 1 and 2 are built and not released. Of step 3, the separate
-browser user and the widgets people add are there, without the skill and its token. The
-rest is a plan.
+Status, 2027-01-02: steps 1 to 3 are built and not released. Two Claude agents and a Codex
+one each built a widget from the skill alone, and what they missed is in it now.
+The rest is a plan.
 
 ## Goal
 
@@ -460,7 +460,7 @@ below are proposed.
 
 ## Agents
 
-**Two commands** in the existing Docker image, also used by the registry's CI:
+**Two commands** in the Docker image, later also for the registry's CI:
 
 - `widget check <folder>` reports mistakes in the files, text that doesn't fit,
   and attempts to use the network. `--json` makes it easy for an agent to read.
@@ -473,38 +473,35 @@ designs a page in HTML, looks at previews and saves it with the token for pages.
 [AI_AGENTS.md](AI_AGENTS.md) is its guide. `.claude-plugin/marketplace.json`
 offers it to both Claude Code and Codex.
 
-**One for widgets,** `build-widget`, follows when people's own widgets can be
-installed:
+**One for widgets,** `skills/photoframe-widgets/`, is there too:
 
-- the format, with three complete examples
-- rules for e-paper: few colors, no thin or gray small text, minimum text sizes,
-  and nothing that needs to be up to the minute
-- the loop: write, check, preview, look, improve
-- how to submit, with two rules: ask the user before opening a pull request, and
+- the format, in `WIDGET_FORMAT.md`. A test checks that it names every source, type of
+  setting, icon and CSS variable there is
+- three complete examples: a countdown, a list and a curve
+- rules for e-paper, and the loop: write, preview, look, improve
+- how to share one, with two rules: ask the user before anything becomes public, and
   never put their real data in the sample
 
-People use it in an agent of their own, such as Claude Code or Codex. Its files
-are in `skills/build-widget/` on GitHub, and a guide in the README has, for each
-agent:
+Its script `widgets.py` has the user's server do what the two commands do, so that
+nobody needs Docker. It sends a zip to `/api/widgets/try` and gets back the
+mistakes, and pictures as the panels show them. One widget is tried at a time, as it is
+a lot of work for a small server. Without a server, the two commands in Docker still
+do it.
 
-- how to add the skill, and how to update it
-- what to ask for, with an example from the first request to the widget on a
-  frame
-- what the agent needs: Docker for the two commands, and a widget token only to
-  install on the user's server
+[AI_AGENTS.md](AI_AGENTS.md) is the guide for both skills, for Claude Code, Codex and
+assistants without skills. The dashboard links to it.
 
-The dashboard links to the guide, offers the skill that belongs to the running
-server version, and has "Copy instructions" for assistants that can't use skills.
+**On the user's own server,** an agent has a token (`api_keys.scope`) that reaches a
+fixed list of routes:
 
-**On the user's own server,** an agent can use a widget token. It can preview and
-install `local/` widgets and nothing else. Previews use sample data. Real entity
-names and values are sent only if the user turned that on for the token, because
-they may end up with an AI company. There is such a token for pages
-(`api_keys.scope`, see [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api)): it reaches a
-fixed list of routes, and its previews always use sample data. A second kind
-also puts pages on frames: it may know the names of entities, calendars and
-albums, but no values, and only changes which page a schedule shows and what is
-on it.
+| Token     | What it can do                                                                                                                                                                                                                                                               |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pages`   | Build pages. Previews always use sample data, see [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api)                                                                                                                                                     |
+| `frames`  | Also put pages on frames. It may know the names of entities, calendars and albums, but no values, and only changes which page a schedule shows and what is on it                                                                                                            |
+| `widgets` | Try widgets with their sample data, and add or replace those called `local/`, from a zip only. It can read those and `core/`, and sees the names of the pages that have them. It can't remove one, and can't have the server fetch something from GitHub |
+
+What an agent adds is listed as made by an agent and not reviewed, and is drawn with the
+same limits as anyone else's.
 
 ## Order of work
 

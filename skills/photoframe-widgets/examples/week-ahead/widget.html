@@ -1,0 +1,55 @@
+<style>
+  .day {
+    margin-top: 0.35em;
+    font-size: var(--secondary-size);
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .event {
+    display: flex;
+    gap: 0.5em;
+    font-size: var(--body-size);
+    line-height: 1.35;
+  }
+  .time {
+    flex: none;
+    font-weight: 600;
+  }
+  .title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
+<div id="list"></div>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  const { name, events, stale, error } = widget.data.coming;
+  const list = document.getElementById('list');
+  const card = widget.size.name === 'card';
+  // On a photo's panel, nothing is better than an empty heading
+  if (card || events?.length) {
+    const title = widget.settings.title || name || '\u00a0';
+    list.append(make('h2', '', stale ? `${title} (${stale})` : title));
+  }
+  let day = '';
+  for (const event of events || []) {
+    const row = make('div', '');
+    // Left out from the last on where there is no room: a day goes with its
+    // first event
+    row.dataset.drop = '';
+    if (event.day !== day) row.append(make('div', 'day', event.day));
+    day = event.day;
+    row.append(make('div', 'event', make('span', 'time', event.time), make('span', 'title', event.title)));
+    list.append(row);
+  }
+  if (card && !events?.length) {
+    list.append(make('div', 'event', error ? '–' : 'Nothing planned'));
+  }
+</script>

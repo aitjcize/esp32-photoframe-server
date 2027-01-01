@@ -86,7 +86,7 @@ The [ESP Frame app](https://github.com/aitjcize/esp32-photoframe-app) does most 
 
 ## Design pages with an AI agent
 
-Describe the page you would like, and Claude Code or Codex designs it, looks at how it comes out on e-paper and saves it to your server. It can put it on a frame, too: tell it which sensor or calendar goes where. You decide what it may do, and it never sees your photos, events or sensor values. [Set it up in three steps](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
+Describe the page you would like, and Claude Code or Codex designs it, looks at how it comes out on e-paper and saves it to your server. It can put it on a frame, too: tell it which sensor or calendar goes where. You decide what it may do, and it never sees your photos, events or sensor values. It can also build widgets of your own, for what the server has none yet. [Set it up in three steps](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
 
 ## Photo sources
 

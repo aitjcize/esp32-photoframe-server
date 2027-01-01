@@ -1,0 +1,14 @@
+api: 1
+id: local/room-climate
+name: Room climate
+description: A temperature now, and how it changed over the last day
+icon: gauge
+version: 1.0.0
+sizes: [strip, card]
+accent: Curve
+settings:
+  sensor: { type: ha_entity, domain: sensor, label: Sensor, required: true }
+  title: { type: text, label: Title, hint: Empty for the name in Home Assistant }
+data:
+  now: { from: home_assistant.state, entity: $sensor }
+  past: { from: home_assistant.history, entity: $sensor, hours: 24 }

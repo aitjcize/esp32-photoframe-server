@@ -1,0 +1,15 @@
+api: 1
+id: local/week-ahead
+name: Week ahead
+description: What the next days bring, from a calendar in Home Assistant
+icon: calendar
+version: 1.0.0
+sizes: [panel, card]
+accent: Days
+fills: true
+settings:
+  calendar: { type: ha_entity, domain: calendar, label: Calendar, required: true }
+  title: { type: text, label: Title, hint: Empty for the calendar's name }
+  days: { type: number, label: Days to show, min: 1, max: 14, default: 7 }
+data:
+  coming: { from: home_assistant.calendar, entity: $calendar, days: $days }

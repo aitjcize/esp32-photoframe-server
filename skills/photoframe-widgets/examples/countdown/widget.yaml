@@ -1,0 +1,11 @@
+api: 1
+id: local/countdown
+name: Countdown
+description: How many days are left until a day you look forward to
+icon: star
+version: 1.0.0
+sizes: [strip, overlay, panel, card]
+color: blue
+settings:
+  what: { type: text, label: What is coming, default: Summer holidays }
+  date: { type: text, label: Date, hint: "Year, month and day: 2027-07-01", required: true }

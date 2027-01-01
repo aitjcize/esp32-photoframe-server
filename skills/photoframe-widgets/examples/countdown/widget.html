@@ -1,0 +1,48 @@
+<style>
+  .line {
+    font-size: var(--body-size);
+  }
+  .line b {
+    font-weight: 700;
+  }
+  .card .whole {
+    justify-content: space-between;
+  }
+  .what {
+    font-size: min(var(--body-size), 16cqh);
+    font-weight: 600;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card .big {
+    /* As large as the card allows, for its number of letters */
+    font-size: min(calc(var(--value-size) * 2.4), 56cqh, calc(150cqw / var(--letters)));
+  }
+</style>
+<script>
+  const make = (tag, name, ...children) => {
+    const element = document.createElement(tag);
+    element.className = name;
+    element.append(...children);
+    return element;
+  };
+  // Whole days between two dates. Today's is the frame's, not the clock's
+  const day = (text) => Date.parse(`${text.slice(0, 10)}T00:00:00Z`) / 864e5;
+  const { what, date } = widget.settings;
+  const left = day(date || '') - day(widget.time.now);
+  const known = Number.isInteger(left);
+  const number = !known ? '–' : left > 0 ? String(left) : left === 0 ? 'Today' : 'Over';
+  const unit = !known || left <= 0 ? '' : left === 1 ? 'day' : 'days';
+  if (widget.size.name === 'card') {
+    const big = make('div', 'big', number);
+    if (unit) big.append(make('small', '', ` ${unit}`));
+    big.style.setProperty('--letters', Math.max(3, number.length + unit.length / 2));
+    document.currentScript.after(make('div', 'whole', make('div', 'what', what || '\u00a0'), big));
+  } else if (known && left >= 0) {
+    document.currentScript.after(
+      make('div', 'line', make('b', '', unit ? `${number} ${unit}` : number), what ? ` · ${what}` : '')
+    );
+  }
+</script>

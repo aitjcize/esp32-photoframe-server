@@ -1,6 +1,8 @@
-# Have an AI agent make your pages
+# Have an AI agent make your pages and widgets
 
 Tell Claude Code, Codex or another AI agent what you would like to see on your frame, and it designs the page, looks at how it comes out on e-paper, and saves it to your server. If you like, it also puts the page on a frame with the right sensors, calendar and photos. It learns how from a skill, which is a folder of instructions: [`skills/photoframe-pages`](../skills/photoframe-pages/SKILL.md).
+
+A second skill, [`skills/photoframe-widgets`](../skills/photoframe-widgets/SKILL.md), is for what no widget on your server shows yet: the agent builds a widget of your own. See [Have it build a widget](#have-it-build-a-widget).
 
 You need an agent that runs on a computer which can reach your server, and Python 3.8 or newer on it.
 
@@ -60,6 +62,47 @@ Some more ideas:
 
 > Make a page for the kitchen with our shopping list, large enough to read from the table, and a place where each frame can show something else.
 
+## Have it build a widget
+
+A widget is one thing on a page, such as a countdown or a chart. Your agent writes it, looks at how it comes out on panels with six colors, four colors and grays, and adds it to your server. It is set up like the skill for pages, with a token of its own.
+
+1. Add the skill.
+
+   **Claude Code**, in a session:
+
+   ```
+   /plugin marketplace add aitjcize/esp32-photoframe-server
+   /plugin install photoframe-widgets@esp32-photoframe
+   /reload-plugins
+   ```
+
+   **Codex**, in a terminal. Then start a new session:
+
+   ```bash
+   codex plugin marketplace add aitjcize/esp32-photoframe-server
+   codex plugin add photoframe-widgets@esp32-photoframe
+   ```
+
+   **Another agent that knows skills:** copy the folder [`skills/photoframe-widgets`](../skills/photoframe-widgets).
+
+   **An assistant without skills:** give it the file [WIDGET_FORMAT.md](../skills/photoframe-widgets/WIDGET_FORMAT.md), say what the widget should show, and ask for its three files. Put them in a zip, and add that in **Pages > Widgets > Choose a zip**, which shows pictures of it first.
+
+2. On the server, open **Settings > Security > Access tokens** and generate one that is used by **AI agent, for widgets**.
+3. Ask your agent to list the widgets on your server. It tells you a command that ends in `widgets.py login`. Run that in a terminal and enter the address of your server and the token.
+4. Ask for a widget:
+
+   > Build a widget that counts the days until our summer holidays, with the number as large as possible.
+
+   > I have a sensor in Home Assistant for the price of electricity in each hour. Make a widget that shows the price now and the cheapest hours today.
+
+   > Copy the to-do widget and make one with larger text, for three items at most.
+
+5. Put it on a page: open one in **Pages**, add the widget, and choose what it shows on each frame. An agent with the skill for pages can do that, too.
+
+A widget can't reach the internet, and gets only the data that is listed with it. Something from a website has to come through Home Assistant, as a sensor there.
+
+Your own widgets are in **Pages > Widgets**, where you can also remove one, or download it to share it. Anyone can install a widget from a public repository on GitHub there.
+
 ## What the agent can see and do
 
 What it sees goes to the company behind your agent.
@@ -74,11 +117,13 @@ What it sees goes to the company behind your agent.
 | Your photos, what is in your calendars, the values of your sensors, the place for the weather. Previews have made-up examples         | No        | No                   |
 | Delete pages, choose AI pictures or web addresses, change any other setting                                                           | No        | No                   |
 
+With a token for widgets, an agent can list your own widgets and the names of the pages that have them, read those and the ones that come with the server, try one with made-up data, and add or replace your own. A widget it replaces changes on every frame that shows it. It sees nothing else, and can't remove one.
+
 To take its access back, revoke the token where you made it.
 
 ## Updates
 
-The skill gets better along with the server. To update it:
+The skills get better along with the server. To update them:
 
-- **Claude Code:** `/plugin marketplace update esp32-photoframe`, then `/plugin update photoframe-pages@esp32-photoframe`. Or turn on automatic updates in `/plugin` under **Marketplaces**.
-- **Codex:** `codex plugin marketplace upgrade esp32-photoframe`, then `codex plugin add photoframe-pages@esp32-photoframe` again.
+- **Claude Code:** `/plugin marketplace update esp32-photoframe`, then `/plugin update photoframe-pages@esp32-photoframe` and `/plugin update photoframe-widgets@esp32-photoframe`. Or turn on automatic updates in `/plugin` under **Marketplaces**.
+- **Codex:** `codex plugin marketplace upgrade esp32-photoframe`, then `codex plugin add photoframe-pages@esp32-photoframe` again, and the same for `photoframe-widgets`.

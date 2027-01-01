@@ -7,6 +7,11 @@
       "name": "photoframe-pages",
       "source": "./skills/photoframe-pages",
       "description": "Design pages for an e-paper photo frame, see how they look and save them to your ESP32 PhotoFrame Server"
+    },
+    {
+      "name": "photoframe-widgets",
+      "source": "./skills/photoframe-widgets",
+      "description": "Build widgets for an e-paper photo frame, check and preview them, and add them to your ESP32 PhotoFrame Server"
     }
   ]
 }
