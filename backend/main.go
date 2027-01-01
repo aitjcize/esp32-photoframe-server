@@ -92,7 +92,7 @@ func main() {
 		staticDir = "./static"
 	}
 
-	e := newApp(database, dataDir, staticDir)
+	e, closePages := newApp(database, dbPath, dataDir, staticDir)
 	if demoConfig != nil {
 		demo.Pictures(database, service.NewFramePictures(dataDir))
 		demoConfig.Protect(e, database)
@@ -119,15 +119,16 @@ func main() {
 	if err != nil {
 		log.Fatal("Failed to get the database handle:", err)
 	}
-	if err := runServer(ctx, e, ":"+listenPort, 8*time.Second, sqlDB.Close); err != nil {
+	if err := runServer(ctx, e, ":"+listenPort, 8*time.Second, sqlDB.Close, closePages); err != nil {
 		log.Fatal(err)
 	}
 	log.Println("Server stopped cleanly")
 }
 
 // newApp builds the services on an initialized, migrated database and returns
-// the server's router. Split from main so tests can drive the real routes.
-func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
+// the server's router, and what to call once it has stopped. Split from main so
+// tests can drive the real routes.
+func newApp(database *gorm.DB, dbPath, dataDir, staticDir string) (*echo.Echo, func() error) {
 	// Initialize Services
 	service.SetThumbnailDir(filepath.Join(dataDir, "thumbnails"))
 	settingsService := service.NewSettingsService(database)
@@ -154,7 +155,8 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	connections := service.NewConnectionManager(database, settingsService, calendarConfigProvider, pickerService)
 	connections.Start()
 	// Draws what a frame shows next to its photo, with headless Chrome
-	pages := service.NewPagePainter(widget.NewPainter(), weatherClient, connections, settingsService.HomeAssistantClient)
+	painter := widget.NewPainter(dataDir, dbPath)
+	pages := service.NewPagePainter(painter, weatherClient, connections, settingsService.HomeAssistantClient)
 	// Initialize AI Generation Service
 	aiGenerationService := service.NewAIGenerationService(settingsService)
 	// Initialize Generative (procedural) Service — fractal / DLA / …
@@ -302,7 +304,8 @@ func newApp(database *gorm.DB, dataDir, staticDir string) *echo.Echo {
 	// 4. SPA Fallback: Any other route not matched (api is already handled) goes to index.html
 	e.GET("/*", serveIndex)
 
-	return e
+	// Chrome's files would stay behind
+	return e, func() error { painter.Close(); return nil }
 }
 
 func cleanupTempThumbnails(dataDir string) {

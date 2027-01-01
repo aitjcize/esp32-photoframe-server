@@ -178,6 +178,30 @@ func draw(p *widget.Painter, w *widget.Widget, v view, noData bool) (image.Image
 	return res.Image, res.Items, nil
 }
 
+// painter draws a widget of whoever runs this. Next to a server's data it keeps
+// to the server's rules.
+func painter() *widget.Painter {
+	private := serversFiles(os.Getenv, os.Stat)
+	p := widget.NewPainter(private...)
+	p.Unguarded = len(private) == 0
+	return p
+}
+
+// serversFiles are the data of a server that is here, in the places main has.
+func serversFiles(env func(string) string, stat func(string) (os.FileInfo, error)) []string {
+	var found []string
+	for _, one := range [][2]string{{"DB_PATH", "esp32-photoframe/photoframe.db"}, {"DATA_DIR", "esp32-photoframe/data"}} {
+		name := env(one[0])
+		if name == "" {
+			name = one[1]
+		}
+		if _, err := stat(name); !os.IsNotExist(err) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
 // check draws a widget everywhere it can be, with and without its data.
 // loading is what was wrong with its files.
 func check(w *widget.Widget, loading error) []Problem {
@@ -188,7 +212,7 @@ func check(w *widget.Widget, loading error) []Problem {
 		}
 		return problems
 	}
-	p := widget.NewPainter()
+	p := painter()
 	defer p.Close()
 	all := views(w)
 	found := make([][]string, len(all)+1)
@@ -242,7 +266,7 @@ func preview(w *widget.Widget, to string, out io.Writer) error {
 	if err := os.MkdirAll(to, 0o755); err != nil {
 		return err
 	}
-	p := widget.NewPainter()
+	p := painter()
 	defer p.Close()
 	processor := service.NewProcessorService()
 	all := views(w)

@@ -56,7 +56,7 @@ func serve(e *echo.Echo, method, path, token string) *httptest.ResponseRecorder 
 
 func TestNewAppServesTheSPAAndItsAssets(t *testing.T) {
 	t.Setenv("JWT_SECRET", "env-secret")
-	e := newApp(migrated(t), t.TempDir(), staticDir(t))
+	e, _ := newApp(migrated(t), "photoframe.db", t.TempDir(), staticDir(t))
 
 	cases := []struct {
 		name       string
@@ -87,7 +87,7 @@ func TestNewAppServesTheSPAAndItsAssets(t *testing.T) {
 func TestNewAppMountsTheAPIBehindAuth(t *testing.T) {
 	t.Setenv("JWT_SECRET", "env-secret")
 	database := migrated(t)
-	e := newApp(database, t.TempDir(), staticDir(t))
+	e, _ := newApp(database, "photoframe.db", t.TempDir(), staticDir(t))
 
 	rec := serve(e, http.MethodGet, "/api/status", "")
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -120,7 +120,7 @@ func TestNewAppRemovesLeftoverServedThumbnails(t *testing.T) {
 	require.NoError(t, os.WriteFile(stale, []byte("x"), 0o644))
 	require.NoError(t, os.WriteFile(keep, []byte("x"), 0o644))
 
-	newApp(migrated(t), dataDir, staticDir(t))
+	newApp(migrated(t), "photoframe.db", dataDir, staticDir(t))
 	_, err := os.Stat(stale)
 	assert.True(t, os.IsNotExist(err))
 	_, err = os.Stat(keep)
@@ -219,7 +219,7 @@ func TestBackfillDeviceTokensMatchesByUniqueName(t *testing.T) {
 func TestNewAppRegistersEveryImageSource(t *testing.T) {
 	t.Setenv("JWT_SECRET", "env-secret")
 	database := migrated(t)
-	e := newApp(database, t.TempDir(), staticDir(t))
+	e, _ := newApp(database, "photoframe.db", t.TempDir(), staticDir(t))
 	auth := service.NewAuthService(database, "env-secret")
 	require.NoError(t, auth.Register("admin", "pw"))
 	var user model.User
@@ -246,7 +246,7 @@ func TestNewAppRegistersEveryImageSource(t *testing.T) {
 // A route renamed in the API would otherwise be refused by the demo unnoticed.
 func TestTheDemoAllowsRoutesThatExist(t *testing.T) {
 	t.Setenv("JWT_SECRET", "env-secret")
-	e := newApp(migrated(t), t.TempDir(), staticDir(t))
+	e, _ := newApp(migrated(t), "photoframe.db", t.TempDir(), staticDir(t))
 	routes := map[string]bool{}
 	for _, r := range e.Routes() {
 		routes[r.Method+" "+r.Path] = true

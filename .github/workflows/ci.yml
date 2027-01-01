@@ -74,6 +74,9 @@ jobs:
     - name: Test the demo server
       run: make test-demo
 
+    - name: Headless Chrome kept apart, in containers
+      run: make test-browser
+
     - name: Coverage report
       shell: bash
       run: |

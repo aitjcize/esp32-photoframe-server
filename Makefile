@@ -1,4 +1,4 @@
-.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live test-deploy-dev test-demo check-tla
+.PHONY: format format-check install-hooks build run dev test coverage test-lxc test-lxc-live test-deploy-dev test-demo test-browser check-tla
 
 format:
 	@echo "Formatting Go code..."
@@ -43,6 +43,12 @@ test-lxc:
 
 test-lxc-live:
 	sh scripts/proxmox-lxc/test-live.sh
+
+# Headless Chrome kept apart from the server's data, in containers with the
+# rights it can have (needs Docker).
+test-browser:
+	shellcheck -s sh scripts/browser/test.sh
+	sh scripts/browser/test.sh
 
 # What deploy-dev.sh copies to the HA host (local folders only).
 test-deploy-dev:

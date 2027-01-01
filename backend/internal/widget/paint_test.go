@@ -27,7 +27,6 @@ import (
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/launcher"
-	"github.com/go-rod/rod/lib/launcher/flags"
 	"github.com/go-rod/rod/lib/proto"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,6 +39,7 @@ func painter(t *testing.T) *Painter {
 		t.Skip("no Chrome/Chromium for the painter")
 	}
 	p := NewPainter()
+	p.Unguarded = true
 	t.Cleanup(p.Close)
 	return p
 }
@@ -491,21 +491,20 @@ func TestBrowserLeavesNothingBehind(t *testing.T) {
 	p := painter(t)
 	s := scene(LayoutOverlay, 80, 48)
 	paint(t, p, s)
-	first := p.browser.chrome.launcher
-	files := first.Get(flags.UserDataDir)
-	require.DirExists(t, files)
-	require.NoError(t, syscall.Kill(first.PID(), syscall.SIGKILL))
-	assert.Eventually(t, func() bool { return syscall.Kill(first.PID(), 0) != nil }, 5*time.Second, 50*time.Millisecond)
+	first := p.browser.chrome
+	require.DirExists(t, first.files)
+	require.NoError(t, syscall.Kill(first.pid, syscall.SIGKILL))
+	assert.Eventually(t, func() bool { return syscall.Kill(first.pid, 0) != nil }, 5*time.Second, 50*time.Millisecond)
 	paint(t, p, s)
-	second := p.browser.chrome.launcher
-	assert.NotEqual(t, first.PID(), second.PID())
+	second := p.browser.chrome
+	assert.NotEqual(t, first.pid, second.pid)
 	p.Close()
 	assert.Eventually(t, func() bool {
-		_, one := os.Stat(files)
-		_, two := os.Stat(second.Get(flags.UserDataDir))
+		_, one := os.Stat(first.files)
+		_, two := os.Stat(second.files)
 		return os.IsNotExist(one) && os.IsNotExist(two)
 	}, 10*time.Second, 50*time.Millisecond, "its files")
-	assert.Eventually(t, func() bool { return syscall.Kill(second.PID(), 0) != nil }, 5*time.Second, 50*time.Millisecond, "its process")
+	assert.Eventually(t, func() bool { return syscall.Kill(second.pid, 0) != nil }, 5*time.Second, 50*time.Millisecond, "its process")
 }
 
 func TestBrowserIsReplacedWhenItIsGone(t *testing.T) {
@@ -528,10 +527,10 @@ func TestBrowserIsReplacedWhenItIsGone(t *testing.T) {
 func TestEveryPageIsInFront(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	r, done, err := p.browser.use()
+	chrome, done, err := p.browser.use()
 	require.NoError(t, err)
 	defer done()
-	own, closeAll, err := session(context.Background(), r)
+	own, closeAll, err := session(context.Background(), chrome.rod)
 	require.NoError(t, err)
 	defer closeAll()
 	var pages []*rod.Page

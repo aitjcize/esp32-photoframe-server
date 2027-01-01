@@ -64,12 +64,18 @@ type Painter struct {
 	memo    memo   // Of previews
 	// limit is how long a step of a widget may take
 	limit func(w *Widget) time.Duration
+	// Unguarded has other people's widgets drawn in any browser, for who works
+	// on one on a computer without a server's data
+	Unguarded bool
 }
 
 // NewPainter loads the icon font: MATERIAL_SYMBOLS_FONT if set (make dev),
 // else the Docker image's.
-func NewPainter() *Painter {
-	p := &Painter{browser: newBrowser(), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")))}
+//
+// Other people's widgets are drawn only where the browser can't get at the
+// private files and folders, those of the server's data.
+func NewPainter(private ...string) *Painter {
+	p := &Painter{browser: newBrowser(private), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")))}
 	if p.font == "" {
 		log.Printf("Warning: could not read Material Symbols font from any known path (weather icons will degrade to text)")
 	}
@@ -498,11 +504,12 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 	case <-ctx.Done():
 		return nil, nil, nil, ctx.Err()
 	}
-	r, leave, err := p.browser.use()
+	chrome, leave, err := p.browser.use()
 	if err != nil {
 		<-p.browser.scenes
 		return nil, nil, nil, fmt.Errorf("renderer not available: %w", err)
 	}
+	r := chrome.rod
 	// The page and our own widgets share a session: each takes a while to open
 	ours, closeOurs, err := session(ctx, r)
 	if err != nil {
@@ -531,6 +538,9 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 	othersCtx, cancelOthers := context.WithTimeout(ctx, readyLimit)
 	defer cancelOthers()
 	each(drawings, func(i int, d *drawing) error {
+		if chrome.open != nil && !d.widget.ours() && !p.Unguarded {
+			return fmt.Errorf("not drawn, since this server can't keep other people's widgets from its data: %w", chrome.open)
+		}
 		html, err := p.widgetPage(s, s.Items[i], data[i])
 		if err != nil {
 			return err

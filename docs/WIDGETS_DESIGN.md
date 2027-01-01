@@ -293,7 +293,7 @@ registry, a GitHub link, a zip or an agent.
 | Sends data out                          | No network, blocked twice: by the page's own rules (CSP) and by giving the browser a proxy that doesn't exist. Names aren't looked up, and WebRTC, which ignores both, may only use the proxy |
 | Reads the photo or another widget       | Each is on its own page, and the photo isn't on any of them                                                                                                                                   |
 | Never finishes, or uses too much memory | Time limit, a limit on open pages, and the page is closed                                                                                                                                     |
-| Breaks out of the browser               | The browser runs as a separate user that can't read `/data`, and without the server's environment variables                                                                                   |
+| Breaks out of the browser               | The browser runs as a separate user that can't read `/data`, and without the server's environment variables. In the add-on its own sandbox is in the way too                                  |
 | Runs code in the user's browser         | Previews are pictures made by the server. Widget code never runs in the dashboard                                                                                                             |
 | Asks for more in an update              | The update waits until the user has accepted the new data access                                                                                                                              |
 
@@ -302,11 +302,31 @@ reached the network in six ways: fetch, image, CSS, prefetch, WebSocket and
 navigation. With either of the two network blocks, none of them got out. WebRTC
 got past both and needed a setting of its own. The tests try all of these.
 
-The separate browser user matters because Chrome runs with `--no-sandbox` today,
-and in the Docker image it runs as root. The add-on's Home Assistant token is
-also in the server's environment, which Chrome no longer inherits. The separate
-user is untested and has to work in Docker, the add-on and the Proxmox container
-before anyone else's widget may run.
+**How the browser is kept apart** (`widget/browser.go`, `widget/apart.go`). The
+server tries the safest way first:
+
+| Where                                                     | Separate user | Chrome's sandbox | Others' widgets |
+| --------------------------------------------------------- | ------------- | ---------------- | --------------- |
+| Home Assistant add-on                                     | Yes           | Yes              | Drawn           |
+| Docker with its defaults                                  | Yes           | No               | Drawn           |
+| A container that isn't root, or that may not change users | No            | No               | Refused         |
+| A server started by hand, as on a Mac                     | No            | No               | Refused         |
+
+- The user is only a number (64321), so nothing has to be installed. It is kept out
+  of the server's folders with an access control list, which changes nobody else's
+  rights. The server then tries to get in as that user. If that works, or can't be
+  told, others' widgets are left out with the reason, and ours are drawn as before.
+- Links are followed, so a database or photos on another disk are protected there.
+- It can't gain rights, such as with `su`.
+- What is left if something does break out, past Chrome's sandbox where there is one:
+  it could use the network, and read what every user of the container can, but not
+  the server's data or tokens.
+- The server talks to it over a pipe instead of a port, which other programs could
+  use. Chrome also ends with the server that way.
+- `widget check` and `preview` draw a widget anyway if there is no server's data.
+
+`make test-browser` tries the first three in containers. The Proxmox container is
+still to be tried.
 
 ## Existing frames
 

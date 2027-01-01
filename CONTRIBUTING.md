@@ -19,6 +19,7 @@ make run     # runs it
 make test                          # backend
 cd webapp && npm test              # dashboard, unit tests
 cd webapp && npm run test:e2e      # the dashboard on the real server
+make test-browser                  # Chrome kept apart from the server's data (needs Docker)
 make test-demo                     # the demo for the app stores' reviewers (demo/README.md)
 make format-check                  # also a commit hook after `make install-hooks`
 ```
