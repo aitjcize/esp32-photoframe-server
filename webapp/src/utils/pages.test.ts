@@ -6,16 +6,13 @@ import {
   addable,
   cardPaint,
   defaultSettings,
-  fitToLayout,
   isFaint,
   isMixed,
   itemAbout,
   missingSettings,
-  layoutChoices,
   lookOf,
   moveItem,
   moveTo,
-  NO_CARD,
   templatesWith,
   onPaint,
   panelFor,
@@ -31,18 +28,6 @@ const dashboard: PageLayout = {
   photo: false,
   zones: ['start', 'end', 'cards'],
   sizes: { start: 'strip', end: 'strip', cards: 'card' },
-};
-const overlay: PageLayout = {
-  id: 'photo_overlay',
-  photo: true,
-  zones: ['photo', 'start', 'end'],
-  sizes: { photo: 'photo', start: 'overlay', end: 'overlay' },
-};
-const panel: PageLayout = {
-  id: 'side_panel',
-  photo: true,
-  zones: ['photo', 'start', 'body'],
-  sizes: { photo: 'photo', start: 'panel', body: 'panel' },
 };
 const widget = (id: string, sizes: string[]): Widget => ({
   id,
@@ -94,19 +79,6 @@ describe('pages', () => {
     expect(ids(dashboard, 'cards')).toEqual(['date', 'chart']);
   });
 
-  it('moves the widgets to where they fit on another layout', () => {
-    const items = [item('date', 'start'), item('chart', 'cards', 'wide')];
-    expect(fitToLayout(items, panel, widgets)).toMatchObject({
-      items: [item('date', 'start'), item('chart', 'body')],
-      lost: [],
-    });
-    expect(fitToLayout(items, overlay, widgets)).toMatchObject({
-      items: [item('date', 'start')],
-      lost: [items[1]],
-    });
-    expect(fitToLayout(items, dashboard, widgets).items).toMatchObject(items);
-  });
-
   it('moves a widget past those of other zones', () => {
     const items = [item('a', 'cards'), item('b', 'start'), item('c', 'cards')];
     const ids = (list: { widget: string }[]) => list.map((i) => i.widget);
@@ -155,22 +127,6 @@ describe('pages', () => {
     expect(ids(0, 9)).toBe('abcx');
   });
 
-  it('offers the panel beside or below the photo as one layout', () => {
-    const all = ['dashboard', 'side_panel', 'photo_info', 'html'].map((id) => ({
-      id,
-      zones: [],
-      sizes: {},
-      photo: false,
-    }));
-    const ids = (now: string) => layoutChoices(all, now).map((l) => l.id);
-    expect(ids('dashboard')).toEqual(['dashboard', 'photo_info']);
-    expect(ids('photo_info')).toEqual(['dashboard', 'photo_info']);
-    expect(ids('side_panel')).toEqual(['dashboard', 'side_panel']);
-    expect(layoutChoices([all[1]!], '').map((l) => l.id)).toEqual([
-      'side_panel',
-    ]);
-  });
-
   it('starts a widget on its defaults and tells what it still needs', () => {
     const chart: Widget = {
       ...widgets[1],
@@ -217,26 +173,6 @@ describe('pages', () => {
     expect(of('moon')).toBe('mdi-puzzle');
     expect(of()).toBe('mdi-puzzle');
     expect(widgetIcon()).toBe('mdi-puzzle');
-  });
-
-  it('keeps the photo of a layout, as the large card of a dashboard', () => {
-    const main = { ...photo, zone: 'photo' };
-    const cards = fitToLayout([main, item('date', 'start')], dashboard, all);
-    expect(cards.items).toEqual([
-      { ...photo, zone: 'cards', size: 'large' },
-      { ...item('date', 'start'), ...NO_CARD },
-    ]);
-    // Back, and a photo is added where there is none
-    expect(fitToLayout(cards.items, panel, all).items[0]).toMatchObject({
-      zone: 'photo',
-      size: '',
-    });
-    expect(fitToLayout([], panel, all).items).toEqual([
-      { zone: 'photo', widget: PHOTO, settings: {} },
-    ]);
-    // There is one place for it
-    const two = [photo, photo].map((one) => ({ ...one, zone: 'cards' }));
-    expect(fitToLayout(two, panel, all).lost).toHaveLength(1);
   });
 
   it('offers widgets up to the limits of a page', () => {

@@ -568,3 +568,30 @@ func TestPreviewForAnAgent(t *testing.T) {
 	rec := ask(a.token, pagesPath, map[string]any{"name": "x", "layout": "html", "html": `<widget type="core/ha-value" entity="sensor.a"></widget>`})
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
+
+// Clients learn what there is to set for a page as a whole.
+func TestPageHasAForm(t *testing.T) {
+	a := newTestApp(t)
+	type form struct {
+		ID       uint
+		Form     []struct{ Key, Type string }
+		Settings map[string]any
+	}
+	rec := a.admin(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html",
+		"html": `<setting id="large" type="switch" label="Large"></setting><p>Hi</p>`})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, "large", decodeJSON[form](t, rec).Form[0].Key)
+	rec = a.admin(http.MethodPost, pagesPath, map[string]any{"name": "Over", "layout": "photo_overlay", "settings": map[string]any{"backdrop": "Strong"},
+		"items": []any{map[string]any{"zone": "photo", "widget": "core/photo"}}})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	over := decodeJSON[form](t, rec).ID
+	for _, page := range decodeJSON[[]form](t, a.admin(http.MethodGet, pagesPath, nil)) {
+		if page.ID == over {
+			assert.Equal(t, "choice", page.Form[0].Type)
+			assert.Equal(t, map[string]any{"backdrop": "Strong"}, page.Settings)
+		}
+	}
+	rec = a.admin(http.MethodPost, pagesPath+"/html", map[string]any{"layout": "photo_overlay", "settings": map[string]any{"backdrop": "Strong"},
+		"items": []any{map[string]any{"zone": "photo", "widget": "core/photo"}}})
+	assert.Contains(t, decodeJSON[map[string]string](t, rec)["html"], `default="Strong"`)
+}

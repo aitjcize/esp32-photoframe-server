@@ -51,6 +51,13 @@ func needsSetup(item model.PageItem) bool {
 func SetUp(page *model.Page, spots map[string]model.Spot) (shown *model.Page, whole bool) {
 	out := *page
 	out.Items, whole = []model.PageItem{}, true
+	if own := spots[model.WholePage].Settings; len(own) > 0 {
+		out.Settings = maps.Clone(page.Settings)
+		if out.Settings == nil {
+			out.Settings = map[string]any{}
+		}
+		maps.Copy(out.Settings, own)
+	}
 	for _, item := range page.Items {
 		item, on := onSpot(page.Layout, item, spots[item.ID])
 		switch {
@@ -68,6 +75,11 @@ func SetUp(page *model.Page, spots map[string]model.Spot) (shown *model.Page, wh
 // what differs from the page, or what is wrong with it.
 func checkedSpots(db *gorm.DB, page *model.Page, spots map[string]model.Spot) (map[string]model.Spot, error) {
 	out := map[string]model.Spot{}
+	if own, err := checkedSettings(page.Layout, page.HTML, spots[model.WholePage].Settings); err != nil {
+		return nil, err
+	} else if own != nil {
+		out[model.WholePage] = model.Spot{Settings: own}
+	}
 	drawn := &model.Page{Layout: page.Layout, HTML: page.HTML}
 	for _, item := range page.Items {
 		spot := spots[item.ID]
@@ -132,9 +144,41 @@ func forgetSpots(tx *gorm.DB, pageID uint, items []model.PageItem) error {
 		if len(setup.Spots) == had {
 			continue
 		}
-		if err := tx.Model(&model.PageSetup{}).
-			Where("device_id = ? AND schedule_id = ? AND page_id = ?", setup.DeviceID, setup.ScheduleID, pageID).
-			Select("spots").Updates(&setup).Error; err != nil {
+		if err := saveSpots(tx, &setup); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func saveSpots(tx *gorm.DB, setup *model.PageSetup) error {
+	return tx.Model(&model.PageSetup{}).
+		Where("device_id = ? AND schedule_id = ? AND page_id = ?", setup.DeviceID, setup.ScheduleID, setup.PageID).
+		Select("spots").Updates(setup).Error
+}
+
+// forgetChoices drops what frames chose for the page's own settings that those
+// no longer have, such as an option that is gone, or all of a setting.
+func forgetChoices(tx *gorm.DB, id uint, page *model.Page) error {
+	form := widget.PageSettings(page.Layout, page.HTML)
+	var setups []model.PageSetup
+	if err := tx.Where("page_id = ?", id).Find(&setups).Error; err != nil {
+		return err
+	}
+	for _, setup := range setups {
+		chosen := setup.Spots[model.WholePage].Settings
+		had := len(chosen)
+		maps.DeleteFunc(chosen, func(key string, value any) bool {
+			i := slices.IndexFunc(form, func(s widget.Setting) bool { return s.Key == key })
+			return i < 0 || form[i].Check(value) != nil
+		})
+		if len(chosen) == had {
+			continue
+		}
+		if len(chosen) == 0 {
+			delete(setup.Spots, model.WholePage)
+		}
+		if err := saveSpots(tx, &setup); err != nil {
 			return err
 		}
 	}

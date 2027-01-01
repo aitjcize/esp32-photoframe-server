@@ -417,14 +417,16 @@ type DeviceScheduleBinding struct {
 
 // Page is a layout with widgets that any frame can show.
 type Page struct {
-	ID        uint       `gorm:"primaryKey" json:"id"`
-	Name      string     `json:"name"`
-	Layout    string     `json:"layout"`
-	Items     []PageItem `gorm:"serializer:json" json:"items"`
-	HTML      string     `json:"html,omitempty"` // Of the layout "html", which names its items
-	Position  int        `json:"-"`              // In the list, before its age
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	ID     uint       `gorm:"primaryKey" json:"id"`
+	Name   string     `json:"name"`
+	Layout string     `json:"layout"`
+	Items  []PageItem `gorm:"serializer:json" json:"items"`
+	HTML   string     `json:"html,omitempty"` // Of the layout "html", which names its items
+	// Settings are for the page's own settings. HTML has them in it.
+	Settings  map[string]any `gorm:"serializer:json" json:"settings,omitempty"`
+	Position  int            `json:"-"` // In the list, before its age
+	CreatedAt time.Time      `json:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at"`
 }
 
 // PageItem is a widget in a zone of the page's layout.
@@ -444,6 +446,9 @@ type PageItem struct {
 	Open  bool   `json:"open,omitempty"`
 	Label string `json:"label,omitempty"`
 }
+
+// WholePage is the spot for the page's own settings. No item can have it as ID.
+const WholePage = "*"
 
 // NoWidget in a spot leaves it empty.
 const NoWidget = "none"

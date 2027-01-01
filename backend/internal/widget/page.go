@@ -100,13 +100,15 @@ type Layout struct {
 	Photo bool              `json:"photo"`
 	Zones []string          `json:"zones"`
 	Sizes map[string]string `json:"sizes"` // by zone
+	// Settings are what there is to set for a page of it
+	Settings Settings `json:"settings,omitempty"`
 }
 
 // Layouts are all layouts, in the order to offer them.
 func Layouts() []Layout {
 	var out []Layout
 	for _, id := range []string{LayoutDashboard, LayoutPanel, LayoutStrip, LayoutOverlay, LayoutHTML} {
-		one := Layout{ID: id, Photo: HasPhoto(id), Zones: layoutZones[id], Sizes: map[string]string{}}
+		one := Layout{ID: id, Photo: HasPhoto(id), Zones: layoutZones[id], Sizes: map[string]string{}, Settings: layoutSettings[id]}
 		for _, zone := range one.Zones {
 			one.Sizes[zone] = SizeOf(id, zone)
 		}
@@ -132,6 +134,8 @@ type Page struct {
 	// widget yet, with their names: a preview shows them.
 	HTML   string
 	Vacant map[string]string
+	// Settings are what is chosen for the page's own settings
+	Settings map[string]any
 }
 
 // Item is a widget on a page.

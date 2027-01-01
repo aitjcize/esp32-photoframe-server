@@ -115,6 +115,8 @@ def frames_of(page):
 def list_pages(_):
     for page in call("GET", "pages"):
         print(f"{page['id']}: {page['name']} ({page['layout']}), on {frames_of(page)}")
+        for line in own_settings(page):
+            print(f"  {line}")
 
 
 def list_frames(_):
@@ -134,11 +136,26 @@ def shown(s, names):
         return "not from this server, so it can't show a page"
     if s.get("page_id"):
         has = "".join(
-            f"\n    {spot}: {' '.join(filter(None, [one.get('widget'), compact(one.get('settings') or {})]))}"
+            f"\n    {'the page itself' if spot == PAGE else spot}: {' '.join(filter(None, [one.get('widget'), compact(one.get('settings') or {})]))}"
             for spot, one in sorted((s.get("spots") or {}).items())
         )
         return f"page {s['page_id']}, {names.get(s['page_id'], 'which is gone')}{has}"
     return f"photos {compact(s['photos'])}" if s.get("photos") else "nothing yet"
+
+
+# Where the server has a page's own settings, among those of its widgets
+PAGE = "*"
+
+
+def own_value(text):
+    return {"true": True, "false": False}.get(text, text)
+
+
+def own_settings(page):
+    for s in page.get("form") or []:
+        now = (page.get("settings") or {}).get(s["key"], s.get("default"))
+        options = ", ".join(s.get("options") or ["true", "false"])
+        yield f"{s['key']}: {s['label']} (one of {options}; {compact(now).strip(chr(34))} unless a frame has another)"
 
 
 def compact(value):
@@ -194,7 +211,7 @@ def page_of(number):
 def html(args):
     page = page_of(args.page)
     if page["layout"] != "html":
-        page = call("POST", "pages/html", {"layout": page["layout"], "items": page["items"]})
+        page = call("POST", "pages/html", {k: page.get(k) for k in ("layout", "items", "settings")})
     print(page["html"].rstrip("\n"))
 
 
@@ -214,7 +231,14 @@ def size(text):
 
 
 def preview(args):
-    page = {"layout": "html", "html": read(args.file)}
+    page = {"layout": "html", "html": read(args.file), "settings": {}}
+    for given in args.set or []:
+        key, equals, value = given.partition("=")
+        if not equals or "." in key:
+            raise Failed(f"Write --set {given} as SETTING=VALUE, for a <setting> of the page. Widgets have examples here.")
+        if not re.search(rf"""<setting\s(?:[^>]*\s)?id\s*=\s*["']?{re.escape(key)}["'\s>]""", page["html"], re.I):
+            raise Failed(f"The page has no <setting> with the id {key}.")
+        page["settings"][key] = own_value(value)
     folder = args.out or os.path.join(os.path.dirname(os.path.abspath(args.file)), "preview")
     os.makedirs(folder, exist_ok=True)
     views = [frame_named(name, args.inks) for name in args.frame or []]
@@ -225,7 +249,7 @@ def preview(args):
         drawn = call(
             "POST", "layout-preview", {"width": width, "height": height, "display_type": inks, "page": page}
         )
-        name = os.path.splitext(os.path.basename(args.file))[0]
+        name = "-".join([os.path.splitext(os.path.basename(args.file))[0], *re.findall(r"[\w.]+", " ".join(args.set or []))])
         picture = os.path.join(folder, f"{name}-{width}x{height}-{inks}.jpg")
         with open(picture, "wb") as f:
             f.write(base64.b64decode(drawn["image"]))
@@ -310,9 +334,10 @@ def show(args):
     for given in args.set or []:
         where, equals, value = given.partition("=")
         spot, dot, key = where.rpartition(".")
-        if not equals or not dot:
-            raise Failed(f"Write --set {given} as ID.SETTING=VALUE.")
-        spots.setdefault(spot, {}).setdefault("settings", {})[key] = value_of(value)
+        if not equals:
+            raise Failed(f"Write --set {given} as ID.SETTING=VALUE, or SETTING=VALUE for one of the page itself.")
+        value = value_of(value) if dot else own_value(value)
+        spots.setdefault(spot if dot else PAGE, {}).setdefault("settings", {})[key] = value
     frame = frame_called(args.frame)
     here = [s["id"] for s in frame.get("schedules") or [] if s["here"]]
     schedule = args.schedule
@@ -347,6 +372,7 @@ def main():
     p.add_argument("--frame", action="append", help="as this frame shows it, by its name; can be repeated")
     p.add_argument("--size", type=size, action="append", help="such as 800x480; can be repeated")
     p.add_argument("--inks", choices=INKS, help="of the frame: six colors, four colors, 16 or 4 grays, black and white")
+    p.add_argument("--set", action="append", metavar="SETTING=VALUE", help="a choice for one of the page's own settings; can be repeated")
     p.add_argument("--out", help="folder for the pictures; preview, next to the file, without it")
     p.set_defaults(run=preview)
     p = commands.add_parser("save", help="add a page, or change one")
@@ -366,7 +392,7 @@ def main():
     p.add_argument("page", type=int, help="its number, from list")
     p.add_argument("--frame", required=True, help="the frame's name")
     p.add_argument("--schedule", help="its ID, from frames; not needed if there is one")
-    p.add_argument("--set", action="append", metavar="ID.SETTING=VALUE", help="what a widget shows; can be repeated")
+    p.add_argument("--set", action="append", metavar="ID.SETTING=VALUE", help="what a widget shows, or SETTING=VALUE for one of the page itself; can be repeated")
     p.add_argument("--widget", action="append", metavar="ID=WIDGET", help="what a placeholder is, or none; can be repeated")
     p.set_defaults(run=show)
     args = parser.parse_args()

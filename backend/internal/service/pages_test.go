@@ -50,7 +50,7 @@ func fromJSON(t *testing.T, item model.PageItem) model.PageItem {
 func TestSavePageChecksIt(t *testing.T) {
 	db := setupGoogleDB(t)
 	save := func(name, layout string, items ...model.PageItem) error {
-		_, err := SavePage(db, 0, name, layout, "", items)
+		_, err := SavePage(db, 0, name, layout, "", nil, items)
 		return err
 	}
 	wide := value("sensor.a")
@@ -91,9 +91,9 @@ func TestSavePageChecksIt(t *testing.T) {
 
 	// A preview while it is being made
 	none := model.PageItem{Zone: widget.ZoneCards, Widget: widget.HAValues, Settings: map[string]any{"entities": []any{}}}
-	_, err = CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{value(""), none})
+	_, err = CheckedPage(db, widget.LayoutDashboard, "", nil, []model.PageItem{value(""), none})
 	assert.NoError(t, err)
-	_, err = CheckedPage(db, widget.LayoutPanel, "", nil)
+	_, err = CheckedPage(db, widget.LayoutPanel, "", nil, nil)
 	assert.NoError(t, err)
 }
 
@@ -102,7 +102,7 @@ func namedPage(t *testing.T, db *gorm.DB, layout string, items ...model.PageItem
 	for i := range items {
 		items[i].ID = string(rune('a' + i))
 	}
-	page, err := SavePage(db, 0, "Day", layout, "", items)
+	page, err := SavePage(db, 0, "Day", layout, "", nil, items)
 	require.NoError(t, err)
 	return page
 }
@@ -273,7 +273,7 @@ func TestPageAsSource(t *testing.T) {
 	unfinished, err := Unfinished(db, page, *study)
 	require.NoError(t, err)
 	assert.False(t, unfinished)
-	more, err := SavePage(db, page.ID, "Day", page.Layout, "", append(page.Items, value("")))
+	more, err := SavePage(db, page.ID, "Day", page.Layout, "", nil, append(page.Items, value("")))
 	require.NoError(t, err)
 	unfinished, err = Unfinished(db, more, *study)
 	require.NoError(t, err)
@@ -390,7 +390,7 @@ func TestDeletedPhotosAreForgottenOnPages(t *testing.T) {
 	assert.Len(t, users, 1)
 
 	// Off the page, but still in the setup
-	_, err = SavePage(db, page.ID, page.Name, page.Layout, "", page.Items[:1])
+	_, err = SavePage(db, page.ID, page.Name, page.Layout, "", nil, page.Items[:1])
 	require.NoError(t, err)
 	users, err = FramesUsingConnection(db, work)
 	require.NoError(t, err)
@@ -400,7 +400,7 @@ func TestDeletedPhotosAreForgottenOnPages(t *testing.T) {
 	users, err = FramesUsingConnection(db, home)
 	require.NoError(t, err)
 	assert.Len(t, users, 1)
-	other, err := SavePage(db, page.ID, page.Name, page.Layout, "", []model.PageItem{{ID: "a", Zone: "cards", Widget: widget.Date}})
+	other, err := SavePage(db, page.ID, page.Name, page.Layout, "", nil, []model.PageItem{{ID: "a", Zone: "cards", Widget: widget.Date}})
 	require.NoError(t, err)
 	assert.NotEqual(t, "a", other.Items[0].ID, "what frames have there isn't for it")
 	users, err = FramesUsingConnection(db, home)
@@ -454,7 +454,7 @@ func pagePhotos(t *testing.T, sizes ...[2]int) (*PagePainter, *gorm.DB, []uint) 
 // whole is a page as a frame has it.
 func whole(t *testing.T, db *gorm.DB, layout string, items ...model.PageItem) *model.Page {
 	t.Helper()
-	page, err := CheckedPage(db, layout, "", items)
+	page, err := CheckedPage(db, layout, "", nil, items)
 	require.NoError(t, err)
 	page.ID = 7
 	return page
@@ -586,7 +586,7 @@ func TestCollageOnAPage(t *testing.T) {
 	lying, db, _ := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60})
 	in := func(width int) *model.Page {
 		page, err := CheckedPage(db, widget.LayoutHTML, fmt.Sprintf(
-			`<widget type="core/photo" id="photo" style="display: block; width: %dpx; height: 480px"></widget>`, width), nil)
+			`<widget type="core/photo" id="photo" style="display: block; width: %dpx; height: 480px"></widget>`, width), nil, nil)
 		require.NoError(t, err)
 		page.ID = 7
 		page.Items[0].Settings = map[string]any{"photos": gallery(true)}
@@ -613,7 +613,7 @@ func TestCollageOnAPage(t *testing.T) {
 func TestPreviewPhotos(t *testing.T) {
 	p, db, _ := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60}, [2]int{80, 60})
 	preview := func(choice map[string]any) string {
-		page, err := CheckedPage(db, widget.LayoutPanel, "", []model.PageItem{photoItem("photo", choice)})
+		page, err := CheckedPage(db, widget.LayoutPanel, "", nil, []model.PageItem{photoItem("photo", choice)})
 		require.NoError(t, err)
 		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, true)
 		require.NoError(t, err)
@@ -654,7 +654,7 @@ func TestPhotosKeepTheirDates(t *testing.T) {
 // The one to be sent is in its place, and nothing else is asked for it.
 func TestPreviewWithAChosenPhoto(t *testing.T) {
 	p, db, ids := pagePhotos(t, [2]int{80, 60})
-	page, err := CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{
+	page, err := CheckedPage(db, widget.LayoutDashboard, "", nil, []model.PageItem{
 		{ID: "a", Zone: "cards", Widget: widget.Photo}, {ID: "b", Zone: "cards", Widget: widget.Photo},
 	})
 	require.NoError(t, err)
@@ -726,7 +726,7 @@ func TestPhotoFile(t *testing.T) {
 func TestPreviewOfAPageNotSetUp(t *testing.T) {
 	p, db, _ := pagePhotos(t)
 	preview := func(item model.PageItem) string {
-		page, err := CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{item})
+		page, err := CheckedPage(db, widget.LayoutDashboard, "", nil, []model.PageItem{item})
 		require.NoError(t, err)
 		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, false)
 		require.NoError(t, err)
@@ -743,7 +743,7 @@ func TestPreviewOfAPageNotSetUp(t *testing.T) {
 
 func TestPreviewsAreKept(t *testing.T) {
 	p, db, _ := pagePhotos(t)
-	page, err := CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{{Zone: "cards", Widget: widget.Calendar}})
+	page, err := CheckedPage(db, widget.LayoutDashboard, "", nil, []model.PageItem{{Zone: "cards", Widget: widget.Calendar}})
 	require.NoError(t, err)
 	pic := PagePicture{Width: 800, Height: 480}
 	preview := func(pic PagePicture, fresh bool) PagePreview {
@@ -785,7 +785,7 @@ func TestPreviewsAreKept(t *testing.T) {
 func TestPreviewsWithSomethingMissingAreOld(t *testing.T) {
 	p, db, _ := pagePhotos(t)
 	preview := func(item model.PageItem, fresh bool) PagePreview {
-		page, err := CheckedPage(db, widget.LayoutDashboard, "", []model.PageItem{item})
+		page, err := CheckedPage(db, widget.LayoutDashboard, "", nil, []model.PageItem{item})
 		require.NoError(t, err)
 		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, fresh)
 		require.NoError(t, err)
@@ -1012,11 +1012,11 @@ const ownHTML = `<widget id="when" type="core/date" format="2006-01-02"></widget
 
 func TestPageOfHTML(t *testing.T) {
 	db := setupGoogleDB(t)
-	_, err := SavePage(db, 0, "Mine", widget.LayoutHTML, "<p>\n<widget></widget>", nil)
+	_, err := SavePage(db, 0, "Mine", widget.LayoutHTML, "<p>\n<widget></widget>", nil, nil)
 	require.ErrorIs(t, err, ErrInvalidPage)
 	assert.ErrorContains(t, err, "line 2")
 	// What is on it is in its HTML only
-	page, err := SavePage(db, 0, "Mine", widget.LayoutHTML, ownHTML, []model.PageItem{value("sensor.x")})
+	page, err := SavePage(db, 0, "Mine", widget.LayoutHTML, ownHTML, nil, []model.PageItem{value("sensor.x")})
 	require.NoError(t, err)
 	page, err = FindPage(db, page.ID)
 	require.NoError(t, err)
@@ -1065,7 +1065,7 @@ func TestPageOfHTML(t *testing.T) {
 	// Another widget where frames had settings for the one that was there; what
 	// they put there themselves stays
 	page, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, strings.NewReplacer(
-		`core/date" format="2006-01-02"`, `core/ha-todo"`, "core/ha-value", "core/ha-chart").Replace(ownHTML), nil)
+		`core/date" format="2006-01-02"`, `core/ha-todo"`, "core/ha-value", "core/ha-chart").Replace(ownHTML), nil, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "when", page.Items[0].ID, "as it is in the HTML")
 	setups, err := PageSetupsFor(db, []uint{hall.ID, study.ID})
@@ -1079,11 +1079,11 @@ func TestPageOfHTML(t *testing.T) {
 // Turned off on a frame was the widget, not the place.
 func TestForgetWhatWasTurnedOff(t *testing.T) {
 	db := setupGoogleDB(t)
-	page, err := SavePage(db, 0, "Mine", widget.LayoutHTML, `<widget id="a" type="core/date"></widget><placeholder id="b" type="core/date"></placeholder>`, nil)
+	page, err := SavePage(db, 0, "Mine", widget.LayoutHTML, `<widget id="a" type="core/date"></widget><placeholder id="b" type="core/date"></placeholder>`, nil, nil)
 	require.NoError(t, err)
 	off := model.Spot{Widget: model.NoWidget}
 	require.NoError(t, db.Create(&model.PageSetup{DeviceID: 1, PageID: page.ID, Spots: map[string]model.Spot{"a": off, "b": off}}).Error)
-	_, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, `<widget id="a" type="core/weather"></widget><placeholder id="b" type="core/weather"></placeholder>`, nil)
+	_, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, `<widget id="a" type="core/weather"></widget><placeholder id="b" type="core/weather"></placeholder>`, nil, nil)
 	require.NoError(t, err)
 	setups, err := PageSetupsFor(db, []uint{1})
 	require.NoError(t, err)
@@ -1094,16 +1094,16 @@ func TestForgetWhatWasTurnedOff(t *testing.T) {
 func TestPageGoesOnAsHTML(t *testing.T) {
 	db := setupGoogleDB(t)
 	// IDs made here can start with a digit
-	page, err := SavePage(db, 0, "Day", widget.LayoutDashboard, "", []model.PageItem{value(""), {ID: "7bc", Zone: "cards", Widget: widget.Date}})
+	page, err := SavePage(db, 0, "Day", widget.LayoutDashboard, "", nil, []model.PageItem{value(""), {ID: "7bc", Zone: "cards", Widget: widget.Date}})
 	require.NoError(t, err)
 	frame := &model.Device{Name: "Hall"}
 	require.NoError(t, db.Create(frame).Error)
 	spots := map[string]model.Spot{page.Items[0].ID: {Settings: map[string]any{"entity": "sensor.a"}}}
 	_, err = SetDevicePage(db, frame.ID, model.SourcePage, PageChoice{ID: &page.ID, Spots: &spots})
 	require.NoError(t, err)
-	html, err := PageMarkup(db, page.Layout, page.Items)
+	html, err := PageMarkup(db, page.Layout, nil, page.Items)
 	require.NoError(t, err)
-	_, err = SavePage(db, page.ID, page.Name, widget.LayoutHTML, html, nil)
+	_, err = SavePage(db, page.ID, page.Name, widget.LayoutHTML, html, nil, nil)
 	require.NoError(t, err)
 	require.NoError(t, db.First(frame, frame.ID).Error)
 	shown, err := PageToShow(db, frame)
@@ -1112,7 +1112,7 @@ func TestPageGoesOnAsHTML(t *testing.T) {
 	assert.Equal(t, "sensor.a", shown.Items[0].Settings["entity"])
 
 	// And back to cards: its HTML goes
-	back, err := SavePage(db, page.ID, page.Name, widget.LayoutDashboard, html, shown.Items)
+	back, err := SavePage(db, page.ID, page.Name, widget.LayoutDashboard, html, nil, shown.Items)
 	require.NoError(t, err)
 	assert.Empty(t, back.HTML)
 	again, err := FindPage(db, page.ID)
@@ -1123,10 +1123,10 @@ func TestPageGoesOnAsHTML(t *testing.T) {
 // A preview has what a frame would: in the places it is given.
 func TestPreviewItemsOfHTML(t *testing.T) {
 	db := setupGoogleDB(t)
-	page, err := CheckedPage(db, widget.LayoutHTML, ownHTML, nil)
+	page, err := CheckedPage(db, widget.LayoutHTML, ownHTML, nil, nil)
 	require.NoError(t, err)
 	assert.Len(t, page.Items, 3)
-	page, err = CheckedPage(db, widget.LayoutHTML, ownHTML, []model.PageItem{
+	page, err = CheckedPage(db, widget.LayoutHTML, ownHTML, nil, []model.PageItem{
 		{ID: "left", Zone: "x", Widget: widget.Date, Color: "blue"}, {ID: "gone", Widget: widget.Date}, {ID: "right"}})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 2)
@@ -1134,4 +1134,70 @@ func TestPreviewItemsOfHTML(t *testing.T) {
 	assert.Empty(t, page.Items[0].Color, "its looks are the page's")
 	assert.Equal(t, "red", page.Items[1].Color)
 	assert.Equal(t, map[string]string{"right": "right"}, WidgetPage(page).Vacant)
+}
+
+// A page's own settings are checked, and a frame can have others.
+func TestPagesOwnSettings(t *testing.T) {
+	db := setupGoogleDB(t)
+	on := func(value any) map[string]any { return map[string]any{"backdrop": value} }
+	photo := model.PageItem{ID: "photo", Zone: widget.ZonePhoto, Widget: widget.Photo}
+	_, err := SavePage(db, 0, "Mine", widget.LayoutOverlay, "", on("Dim"), []model.PageItem{photo})
+	assert.ErrorContains(t, err, "Backdrop behind the text: none of None, Light")
+	page, err := SavePage(db, 0, "Mine", widget.LayoutOverlay, "", map[string]any{"backdrop": "Light", "other": 1}, []model.PageItem{photo})
+	require.NoError(t, err)
+	page, err = FindPage(db, page.ID)
+	require.NoError(t, err)
+	assert.Equal(t, on("Light"), page.Settings)
+
+	page.Items[0].Settings = map[string]any{"photos": map[string]any{"source": "gallery"}}
+	spot := func(value any) map[string]model.Spot {
+		return map[string]model.Spot{model.WholePage: {Settings: on(value)}}
+	}
+	_, err = checkedSpots(db, page, spot("Dim"))
+	assert.ErrorIs(t, err, ErrInvalidPage)
+	spots, err := checkedSpots(db, page, map[string]model.Spot{model.WholePage: {Settings: map[string]any{"backdrop": nil, "other": 1}}})
+	require.NoError(t, err)
+	assert.Empty(t, spots, "as the page has it")
+	spots, err = checkedSpots(db, page, spot("None"))
+	require.NoError(t, err)
+	assert.Equal(t, spot("None"), spots)
+	shown, _ := SetUp(page, spots)
+	assert.Equal(t, on("None"), shown.Settings)
+	assert.Equal(t, on("Light"), page.Settings, "the page stays")
+	shown, _ = SetUp(page, nil)
+	assert.Equal(t, on("Light"), shown.Settings)
+
+	// Going on as HTML keeps what was chosen, and what frames have
+	html, err := PageMarkup(db, page.Layout, page.Settings, page.Items)
+	require.NoError(t, err)
+	page, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, html, on("Strong"), nil)
+	require.NoError(t, err)
+	assert.Empty(t, page.Settings, "they are in the HTML")
+	assert.Equal(t, "Light", widget.PageSettings(page.Layout, page.HTML)[0].Default)
+	shown, _ = SetUp(page, spots)
+	drawn := WidgetPage(shown)
+	assert.Equal(t, on("None"), drawn.Settings)
+}
+
+// An option that is gone doesn't keep a frame from being set up again.
+func TestForgetWhatCanNoLongerBeChosen(t *testing.T) {
+	db := setupGoogleDB(t)
+	source := `<setting id="tone" type="choice" label="Tone" options="Warm, %s"></setting><setting id="large" type="switch" label="Large"></setting>`
+	page, err := SavePage(db, 0, "Mine", widget.LayoutHTML, fmt.Sprintf(source, "Cool"), nil, nil)
+	require.NoError(t, err)
+	chosen := func(settings map[string]any) map[string]model.Spot {
+		return map[string]model.Spot{model.WholePage: {Settings: settings}}
+	}
+	for id, settings := range map[uint]map[string]any{1: {"tone": "Cool", "large": true}, 2: {"tone": "Cool"}, 3: {"tone": "Warm"}} {
+		require.NoError(t, db.Create(&model.PageSetup{DeviceID: id, PageID: page.ID, Spots: chosen(settings)}).Error)
+	}
+	page, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, fmt.Sprintf(source, "Neutral"), nil, nil)
+	require.NoError(t, err)
+	setups, err := PageSetupsFor(db, []uint{1, 2, 3})
+	require.NoError(t, err)
+	assert.Equal(t, chosen(map[string]any{"large": true}), setups[1][0].Spots)
+	assert.Empty(t, setups[2][0].Spots)
+	assert.Equal(t, chosen(map[string]any{"tone": "Warm"}), setups[3][0].Spots)
+	_, err = checkedSpots(db, page, setups[1][0].Spots)
+	assert.NoError(t, err)
 }

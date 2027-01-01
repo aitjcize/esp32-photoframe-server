@@ -64,9 +64,20 @@ func respondPageError(c echo.Context, err error) error {
 	return respondError(c, http.StatusInternalServerError, err.Error())
 }
 
+// formPage is a page with the settings there are for it as a whole, apart from
+// those of its widgets.
+type formPage struct {
+	model.Page
+	Form widget.Settings `json:"form,omitempty"`
+}
+
+func withForm(page model.Page) formPage {
+	return formPage{page, widget.PageSettings(page.Layout, page.HTML)}
+}
+
 // shownPage is a page with the frames that show it.
 type shownPage struct {
-	model.Page
+	formPage
 	Devices []pageFrame `json:"devices"`
 }
 
@@ -99,14 +110,14 @@ func (h *PagesHandler) List(c echo.Context) error {
 		for _, d := range shows[page.ID] {
 			frames = append(frames, pageFrame{namedDevices([]model.Device{d.Device})[0], d.Unfinished})
 		}
-		out = append(out, shownPage{page, frames})
+		out = append(out, shownPage{withForm(page), frames})
 	}
 	return c.JSON(http.StatusOK, out)
 }
 
 // Save adds a page, or changes the one named in the path.
 // POST /api/pages, PUT /api/pages/:id
-// body: {name, layout, items: [{zone, widget, size, color, settings}]}, or
+// body: {name, layout, settings, items: [{zone, widget, size, color, settings}]}, or
 // {name, layout: "html", html}: see
 // skills/photoframe-pages/PAGE_HTML.md
 func (h *PagesHandler) Save(c echo.Context) error {
@@ -122,28 +133,31 @@ func (h *PagesHandler) Save(c echo.Context) error {
 		Layout string           `json:"layout"`
 		Items  []model.PageItem `json:"items"`
 		HTML   string           `json:"html"`
+		// For the page's own settings
+		Settings map[string]any `json:"settings"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	saved, err := service.SavePage(h.db, uint(page), req.Name, req.Layout, req.HTML, req.Items)
+	saved, err := service.SavePage(h.db, uint(page), req.Name, req.Layout, req.HTML, req.Settings, req.Items)
 	if err != nil {
 		return respondPageError(c, err)
 	}
-	return c.JSON(http.StatusOK, saved)
+	return c.JSON(http.StatusOK, withForm(*saved))
 }
 
 // Markup is a page of another layout as HTML, to change it freely from there.
-// POST /api/pages/html  body: {layout, items} -> {html}
+// POST /api/pages/html  body: {layout, settings, items} -> {html}
 func (h *PagesHandler) Markup(c echo.Context) error {
 	var req struct {
-		Layout string           `json:"layout"`
-		Items  []model.PageItem `json:"items"`
+		Layout   string           `json:"layout"`
+		Settings map[string]any   `json:"settings"`
+		Items    []model.PageItem `json:"items"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	html, err := service.PageMarkup(h.db, req.Layout, req.Items)
+	html, err := service.PageMarkup(h.db, req.Layout, req.Settings, req.Items)
 	if err != nil {
 		return respondPageError(c, err)
 	}

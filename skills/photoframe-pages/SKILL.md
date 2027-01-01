@@ -20,6 +20,7 @@ Read [PAGE_HTML.md](PAGE_HTML.md) before you write one. It has all the widgets, 
 | `pages.py preview page.html --frame Hall`             | Draws it as large as that frame and says where the picture and each widget is                       |
 | `pages.py preview page.html`                          | Draws it on four common frames: 7-inch both ways, 13-inch portrait and a small one with four colors |
 | `pages.py preview page.html --size 800x480 --inks bw` | Draws it for a frame that the server doesn't have yet                                               |
+| `pages.py preview page.html --set backdrop=None`      | Draws it with another choice for a `<setting>` of the page                                          |
 | `pages.py save page.html --name "Kitchen"`            | Adds it as a new page                                                                               |
 | `pages.py save page.html --page 3`                    | Changes page 3. `--name` also renames it                                                            |
 
@@ -51,6 +52,7 @@ The token is a secret: don't ask for it in the chat, and don't read or print the
 2. To change a page, or make another one like it, start from `pages.py html 3 > page.html`. When you change one, keep the `id` of each widget and placeholder: what frames have there is stored under it. Keep what is on the page unless the user wants it gone, and say so when it gets crowded.
 3. Write the page to a file in the working folder.
 4. Run `pages.py preview` and **look at every picture**. Previews have an example photo, date, values and events in place of the user's own, whatever the settings say: a chart looks the same for 24 and for 48 hours. They are smooth, where a frame mixes other colors than its inks from dots that you can see up close.
+   If the page has a `<setting>`, also look at it with each choice, with `--set`.
 5. Improve it and look again, until nothing is cut off, overlapping, too small or lost in empty space. Mention what you couldn't solve.
 6. Show the user a picture, or say where it is, and ask before you save. Changing a page changes it on every frame in its list, so name those frames when you ask.
 7. After saving, put it on the frame as below. Two widgets for the same sensor are chosen one by one.
@@ -81,6 +83,7 @@ Only when the user asked for it. "Show this on the living room frame" is that; "
    - `--schedule` is only needed if more than one gets its pictures from this server.
    - Give a list of entities as `'rooms.entities=["sensor.a", "sensor.b"]'`, and photos of certain albums as `'photo.photos={"source": "immich", "connection_id": 1, "album_ids": [5]}'`.
    - Photos and the place for the weather that you don't give are those the frame shows now. Anything else you don't give stays as it was on this page.
+   - For a setting of the page itself, leave out the ID: `--set backdrop=Strong`, `--set large-date=true`. `pages.py list` has those of each page. Ask about one only if it matters for what the user wants; the page has a default.
    - A placeholder is filled with `--widget side=core/ha-value`, or left out with `--widget side=none`. Its settings then go in `--set` too.
 
 5. It says what the frame has now, or what is still missing. The frame shows it from its next picture on, which can be hours away. A frame that _doesn't change its picture by itself_ shows it when someone presses its button. Tell the user when that is.

@@ -51,7 +51,7 @@ async function mountForm(
   wrapper = mountWithVuetify(WidgetForm, {
     pinia,
     props: {
-      widget: { settings: [one] } as any,
+      settings: [one] as any,
       modelValue: value === undefined ? {} : { it: value },
       missing: more.missing,
       'onUpdate:modelValue': (modelValue: any) =>
@@ -83,6 +83,10 @@ describe('WidgetForm', () => {
     wrapper.unmount();
     await mountForm({ type: 'choice', options: ['a', 'b'], default: 'b' });
     expect(list().props('modelValue')).toBe('b');
+    expect(list().props('clearable')).toBe(false); // It would be 'b' again
+    wrapper.unmount();
+    await mountForm({ type: 'choice', options: ['a', 'b'] });
+    expect(list().props('clearable')).toBe(true);
   });
 
   it('takes a text, and a number within its limits', async () => {
@@ -110,9 +114,9 @@ describe('WidgetForm', () => {
   it('asks for what goes with a switch only when that is on', async () => {
     await mountForm({ type: 'switch' });
     const format = { key: 'as', type: 'date_format', label: 'As', with: 'it' };
-    const { widget } = wrapper.props() as any;
+    const { settings } = wrapper.props() as any;
     await wrapper.setProps({
-      widget: { settings: [...widget.settings, format] },
+      settings: [...settings, format],
     });
     expect(field('VSelect').exists()).toBe(false);
     await wrapper.setProps({ modelValue: { it: true } });

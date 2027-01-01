@@ -109,6 +109,18 @@ func TestSkillForPages(t *testing.T) {
 	assert.Contains(t, ok("preview", page, "--frame", "hall"), "hall-480x800-bw.jpg")
 	assert.Contains(t, ok("preview", page, "--frame", "hall", "--inks", "gc4"), "hall-480x800-gc4.jpg")
 	assert.Equal(t, 1, strings.Count(ok("preview", page, "--size", "640x384", "--inks", "bw"), ".jpg"))
+
+	look := filepath.Join(work, "look.html")
+	require.NoError(t, os.WriteFile(look, []byte(`<setting id="look" type="choice" label="Look" options="Light, Dark"></setting><style>[data-look="Dark"] body { background: #000000; }</style>`), 0o600))
+	picture := func(args ...string) string {
+		out := ok(append([]string{"preview", look, "--size", "400x300"}, args...)...)
+		raw, err := os.ReadFile(strings.TrimSpace(out))
+		require.NoError(t, err)
+		return string(raw)
+	}
+	assert.NotEqual(t, picture(), picture("--set", "look=Dark"))
+	refused("no <setting> with the id font", "", "preview", look, "--set", "font=Dark")
+	refused("no <setting> with the id hall", "", "preview", page, "--set", "hall=Dark")
 }
 
 // It also puts a page on a frame.
@@ -154,16 +166,22 @@ func TestSkillForFrames(t *testing.T) {
 	assert.Contains(t, ok("choices"), `Gallery: {"source": "gallery"}`)
 
 	page := a.page(map[string]any{"name": "Living", "layout": "html",
-		"html": `<widget id="chart" type="core/ha-chart"></widget><placeholder id="more" label="More"></placeholder>`})
+		"html": `<setting id="look" type="choice" label="Look" options="Light, Dark"></setting><setting id="large" type="switch" label="Large"></setting>
+			<widget id="chart" type="core/ha-chart"></widget><placeholder id="more" label="More"></placeholder>`})
+	assert.Contains(t, ok("list"), "look: Look (one of Light, Dark; Light unless")
+	assert.Contains(t, ok("list"), "large: Large (one of true, false; false unless")
 	number := fmt.Sprint(page.ID)
 	refused("still to choose: entity for chart", "show", number, "--frame", "hall")
-	refused("ID.SETTING=VALUE", "show", number, "--frame", "hall", "--set", "entity=sensor.living")
+	refused("no setting", "show", number, "--frame", "hall", "--set", "entity=sensor.living")
+	refused("ID.SETTING=VALUE", "show", number, "--frame", "hall", "--set", "chart.entity")
+	refused("none of Light, Dark", "show", number, "--frame", "hall", "--set", "look=Gray", "--set", "chart.entity=sensor.living")
 	refused("not JSON", "show", number, "--frame", "hall", "--set", "more.entities=[sensor.living]")
 	refused("from this server", "show", number, "--frame", "hall", "--schedule", "bbbbbbbb", "--set", "chart.entity=sensor.living")
-	out := ok("show", number, "--frame", "hall", "--set", "chart.entity=sensor.living",
+	out := ok("show", number, "--frame", "hall", "--set", "chart.entity=sensor.living", "--set", "look=Dark", "--set", "large=true",
 		"--widget", "more=core/ha-values", "--set", `more.entities=["sensor.living", "sensor.attic"]`)
 	assert.Contains(t, out, "Hall, schedule aaaaaaaa: page "+number+", Living")
 	assert.Contains(t, out, `chart: {"entity": "sensor.living"}`)
+	assert.Contains(t, out, `the page itself: {"large": true, "look": "Dark"}`)
 	assert.Contains(t, out, `more: core/ha-values {"entities": ["sensor.living", "sensor.attic"]}`)
 	assert.Contains(t, ok("frames"), "page "+number+", Living")
 	require.NoError(t, a.db.Model(&d).Update("device_config", `{"auto_rotate":false,"rotate_schedules":[]}`).Error)

@@ -65,6 +65,10 @@ func ShownOn(db *gorm.DB, d model.Device, schedule string) (Shown, error) {
 		return out, err
 	}
 	for id, spot := range spots {
+		if id == model.WholePage {
+			out.Spots[id] = spot
+			continue
+		}
 		settings := map[string]any{} // Only what is known not to be private
 		if w := widget.Find(WidgetAt(page, id, spot)); w != nil {
 			for _, setting := range w.Settings {
@@ -143,6 +147,20 @@ func showPage(db *gorm.DB, d model.Device, schedule string, page *model.Page, gi
 		spots = map[string]model.Spot{}
 	}
 	for id, spot := range given {
+		if id == model.WholePage {
+			own := maps.Clone(spots[id].Settings)
+			if own == nil {
+				own = map[string]any{}
+			}
+			for key, value := range spot.Settings {
+				if !slices.ContainsFunc(widget.PageSettings(page.Layout, page.HTML), func(s widget.Setting) bool { return s.Key == key }) {
+					return invalidPage("the page has no setting %q of its own", key)
+				}
+				own[key] = value
+			}
+			spots[id] = model.Spot{Settings: own}
+			continue
+		}
 		if !slices.ContainsFunc(page.Items, func(i model.PageItem) bool { return i.ID == id }) {
 			return invalidPage("there is no %q on the page", id)
 		}

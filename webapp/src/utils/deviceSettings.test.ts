@@ -13,7 +13,6 @@ import {
   deviceURL,
   formatAgo,
   formatReportedAt,
-  getLayoutPreviewSvg,
   hhmmToMinutes,
   statusUrlRule,
   imageUrlFor,
@@ -185,20 +184,6 @@ describe('sleep schedule times', () => {
     ['xx:yy', 0],
   ])('%j counts missing parts as zero (%i)', (hhmm, min) => {
     expect(hhmmToMinutes(hhmm)).toBe(min);
-  });
-});
-
-describe('layouts', () => {
-  it.each([
-    ['photo_info', 'portrait', 'width="50" height="70"', 'height="42"'],
-    ['photo_overlay', 'landscape', 'width="80" height="50"', 'url(#og)'],
-    ['side_panel', 'landscape', 'width="80" height="50"', 'width="52"'],
-    ['unknown', 'portrait', 'width="50" height="70"', 'fill="#888"'],
-  ])('%s in %s draws its own preview', (layout, orientation, size, mark) => {
-    const svg = getLayoutPreviewSvg(layout, orientation);
-    expect(svg.startsWith('<svg')).toBe(true);
-    expect(svg).toContain(size);
-    expect(svg).toContain(mark);
   });
 });
 

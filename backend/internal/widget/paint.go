@@ -293,7 +293,7 @@ func (s *Scene) html(shown func(i int) bool) (string, error) {
 	colors = append(colors, [2]string{"white", "#fff"}, [2]string{Orange, orange})
 	var out strings.Builder
 	err = markupTemplate.Execute(&out, map[string]any{
-		"CSS": markupCSS, "Width": s.Width, "Height": s.Height,
+		"Chosen": s.dataAttributes(), "CSS": markupCSS, "Width": s.Width, "Height": s.Height,
 		"Variables": append(append(s.textSizes(false, 1), s.overlaySizes()...), colors...), "Body": body,
 	})
 	return out.String(), err

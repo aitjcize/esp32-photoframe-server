@@ -51,6 +51,19 @@
       </Teleport>
 
       <div class="widgets">
+        <WidgetForm
+          v-if="form.length"
+          :model-value="pageSettings(page, spots, store.layouts)"
+          :settings="form"
+          class="mb-4"
+          @update:model-value="
+            (settings) =>
+              change(
+                page!.id,
+                withPageSettings(page!, spots, store.layouts, settings)
+              )
+          "
+        />
         <div class="d-flex align-center ga-2 mb-1">
           <div class="text-body-2 text-medium-emphasis">
             Widgets on this frame
@@ -144,7 +157,7 @@
             v-if="item.id === pickedId && settingsOf(now).length"
             :key="now!.widget"
             :model-value="now!.settings"
-            :widget="sized(widgetOf(now!.widget)!, sizeOf(item))"
+            :settings="settingsOf(now)"
             :missing="missingIn(now!)"
             class="settings"
             @update:model-value="
@@ -177,14 +190,17 @@ import {
   firstSpots,
   onPage,
   onSpot,
+  pageSettings,
   settingsFor,
   spotWith,
   stillThere,
   unfinishedOn,
+  withPageSettings,
   type FrameData,
 } from '../utils/pageSetup';
 import {
   CONNECT_HOME,
+  formOf,
   itemAbout,
   missingSettings,
   needsHome,
@@ -257,6 +273,9 @@ const choose = (id: number) => {
   emit('update:pageId', id);
 };
 
+const form = computed(() =>
+  page.value ? formOf(page.value, store.layouts) : []
+);
 const choicesAt = (item: PageItem) =>
   choicesFor(
     page.value!,
@@ -294,6 +313,7 @@ const aboutOf = (item: PageItem) => itemAbout(item, widgetOf(item.widget));
 const shown = computed(() => ({
   layout: page.value?.layout ?? '',
   html: page.value?.html,
+  settings: page.value && pageSettings(page.value, spots.value, store.layouts),
   items: page.value
     ? onPage(page.value, spots.value, store.widgets, store.layouts).filter(
         (item) => widgetOf(item.widget) || (item.open && !item.widget)

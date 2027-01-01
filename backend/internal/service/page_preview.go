@@ -52,7 +52,7 @@ func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	if pic.Chosen != nil {
 		chosen = pic.Chosen.ID
 	}
-	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples, pic.Item, chosen})
+	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples, pic.Item, chosen, page.Settings})
 	return sha256.Sum256(asked), err
 }
 

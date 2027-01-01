@@ -309,8 +309,8 @@ const edit = (page: Page) => editor.value!.edit(page);
 const library = ref<InstanceType<typeof WidgetLibrary>>();
 const choosing = ref(false);
 // The page alone: with items, they would be what a frame has on it
-const itself = ({ layout, items, html }: PageContent): PageContent =>
-  html ? { layout, html } : { layout, items };
+const itself = ({ layout, items, html, settings }: PageContent): PageContent =>
+  html ? { layout, html } : { layout, items, settings };
 // As a frame could have it: without what needs a Home Assistant there isn't
 const offeredOn = (page: Page): PageContent => {
   const { items, ...rest } = itself(page);
@@ -326,9 +326,9 @@ const start = ({ layout, items = [], html }: PageTemplate) => {
 };
 
 const duplicate = async ({ name, ...page }: Page) => {
-  const { layout, items, html } = { items: undefined, ...itself(page) };
+  const content = itself(page);
   try {
-    await savePage({ name: `${name} copy`.slice(0, 60), layout, items, html });
+    await savePage({ name: `${name} copy`.slice(0, 60), ...content });
     await store.fetch();
   } catch (e) {
     showMessage(getApiError(e, 'Could not duplicate the page'), true);

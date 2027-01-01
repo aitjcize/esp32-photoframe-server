@@ -19,29 +19,8 @@ export const MAX_PAGE_PHOTOS = 4;
 
 export const PHOTO = 'core/photo';
 
-export const PAGE_LAYOUTS: Record<string, string> = {
-  dashboard: 'Cards',
-  // The same page either way: the panel is beside the photo on a landscape
-  // frame and below it on a portrait one
-  side_panel: 'Photo and panel',
-  photo_info: 'Photo and panel',
-  photo_overlay: 'Photo and overlay',
-};
-
 // A page of its owner's own HTML
 export const HTML_LAYOUT = 'html';
-
-// The layouts to choose from, with one of the two that are the same: the
-// page's own if it is one of them
-export const layoutChoices = (layouts: PageLayout[], now: string) => {
-  const twin = now === 'side_panel' ? 'photo_info' : 'side_panel';
-  const both = ['side_panel', 'photo_info'].every((id) =>
-    layouts.some((l) => l.id === id)
-  );
-  return layouts.filter(
-    (l) => l.id !== HTML_LAYOUT && !(both && l.id === twin)
-  );
-};
 
 export const zoneTitle = (layout: string, zone: string) => {
   if (zone === 'photo') return 'Photo';
@@ -225,46 +204,6 @@ export const missingSettings = (widget: Widget, item: PageItem) =>
         : missing(item.settings[s.key]))
   );
 
-// The widgets moved to another layout: each to its zone there, or else the
-// first one it is made for. lost are those with no such zone. A layout around
-// a photo gets one if there is none.
-export const fitToLayout = <T extends PageItem>(
-  items: T[],
-  layout: PageLayout,
-  widgets: Widget[]
-): { items: (T | PageItem)[]; lost: T[] } => {
-  const moved: (T | PageItem)[] = [];
-  const lost: T[] = [];
-  let photos = layout.zones.includes('photo') ? 1 : 0;
-  for (const item of items) {
-    const sizes = widgets.find((w) => w.id === item.widget)?.sizes ?? [];
-    const zone = [item.zone, 'photo', 'body', 'cards', ...layout.zones].find(
-      (z) =>
-        layout.zones.includes(z) &&
-        sizes.includes(layout.sizes[z]) &&
-        (z !== 'photo' || photos > 0)
-    );
-    if (!zone) {
-      lost.push(item);
-      continue;
-    }
-    if (zone === 'photo') photos--;
-    const card = zone === 'cards';
-    moved.push({
-      ...item,
-      zone,
-      // The photo of another layout stays the main thing
-      ...(card ? item.zone === 'photo' && { size: 'large' } : NO_CARD),
-    });
-  }
-  const photo = widgets.find((w) => w.id === PHOTO);
-  if (photos > 0 && photo) {
-    const settings = defaultSettings(photo);
-    moved.unshift({ zone: 'photo', widget: PHOTO, settings });
-  }
-  return { items: moved, lost };
-};
-
 // Moves the item at index one place up or down among those of its zone.
 export const moveItem = <T extends PageItem>(
   items: T[],
@@ -292,6 +231,31 @@ export const moveTo = <T extends PageItem>(
   next.splice(to, 0, ...next.splice(index, 1));
   return next;
 };
+
+// What there is to set for a page as a whole, and what is chosen: its HTML can
+// have changed since
+export const formOf = (page: Edited, layouts: PageLayout[]): WidgetSetting[] =>
+  (page.layout === HTML_LAYOUT
+    ? page.form
+    : layouts.find((l) => l.id === page.layout)?.settings) ?? [];
+type Edited = Pick<Page, 'layout' | 'form' | 'settings'>;
+export const chosenOf = (
+  form: WidgetSetting[],
+  ...settings: (Record<string, any> | undefined)[]
+): Record<string, any> =>
+  Object.fromEntries(
+    form.map((s) => [
+      s.key,
+      settings.map((one) => one?.[s.key]).find((value) => fits(s, value)) ??
+        s.default,
+    ])
+  );
+const fits = (s: WidgetSetting, value: unknown) =>
+  s.options ? s.options.includes(value as string) : typeof value === 'boolean';
+
+// Something each frame can choose for a page of HTML, whose CSS goes by it
+export const SETTING_TAG = `<setting id="heading" type="choice" label="Heading" options="Small, Large"></setting>
+`;
 
 // The text that puts a widget, or a placeholder, on a page of HTML
 export const tagFor = (widget?: Widget) => {

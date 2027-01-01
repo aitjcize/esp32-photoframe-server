@@ -346,6 +346,10 @@ export interface Page {
   items: PageItem[];
   // Of the layout 'html', which the items are in
   html?: string;
+  // The settings the page has as a whole, and what is chosen for them: one of
+  // HTML has that in it, as their defaults
+  form?: WidgetSetting[];
+  settings?: Record<string, any>;
   // The frames that show it; unfinished when one lacks something a widget
   // needs, which is left out there
   devices?: { id: number; name: string; unfinished?: boolean }[];
@@ -356,7 +360,7 @@ export interface Spot {
   widget?: string;
   settings?: Record<string, any>;
 }
-// By the id of the item
+// By the id of the item, and '*' for the page's own settings
 export type Spots = Record<string, Spot>;
 // What a frame, or one of its schedules, has on a page it showed so far
 export interface PageSetup {
@@ -365,7 +369,7 @@ export interface PageSetup {
   spots: Spots;
 }
 // A page of HTML without items has those in it
-export type PageContent = Pick<Page, 'layout' | 'html'> &
+export type PageContent = Pick<Page, 'layout' | 'html' | 'settings'> &
   Partial<Pick<Page, 'items'>>;
 // Where the photos on a page come from: what a frame has for its own
 export interface PhotoChoice {
@@ -437,6 +441,8 @@ export interface PageLayout {
   zones: string[];
   // The kind of space each zone is
   sizes: Record<string, string>;
+  // What there is to set for a page of it as a whole
+  settings?: WidgetSetting[];
 }
 
 export const getWidgets = async (): Promise<{

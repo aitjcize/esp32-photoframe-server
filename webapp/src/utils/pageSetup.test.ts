@@ -18,6 +18,8 @@ import {
   spotsOnPhoto,
   stillThere,
   unfinishedOn,
+  WHOLE_PAGE,
+  pageSettings,
 } from './pageSetup';
 import { PHOTO, newOnPhoto, onPhotoIn } from './pages';
 
@@ -272,5 +274,36 @@ describe('widgets on photos shown without any', () => {
       layout: page.layout,
     });
     expect(added.items?.map((i) => i.widget)).toEqual([PHOTO, ...core]);
+  });
+});
+
+describe('the settings of a page itself', () => {
+  const backdrop = {
+    key: 'backdrop',
+    type: 'choice',
+    label: 'Backdrop',
+    options: ['None', 'Light', 'Strong'],
+    default: 'Light',
+  } as any;
+  const over = { ...page, settings: { backdrop: 'Strong' } };
+  const known = [{ ...layouts[0]!, id: page.layout, settings: [backdrop] }];
+
+  it('are those of the frame, or else of the page', () => {
+    const own = (value: unknown) => ({
+      [WHOLE_PAGE]: { settings: { backdrop: value } },
+    });
+    expect(pageSettings(over, {}, known)).toEqual({ backdrop: 'Strong' });
+    expect(pageSettings(over, own('None'), known)).toEqual({
+      backdrop: 'None',
+    });
+    // The page's HTML has other options since
+    expect(pageSettings(over, own('Gone'), known)).toEqual({
+      backdrop: 'Strong',
+    });
+    expect(pageSettings({ ...over, layout: 'x' }, own('None'), known)).toEqual(
+      {}
+    );
+    const html = { ...over, layout: 'html', settings: {}, form: [backdrop] };
+    expect(pageSettings(html, {}, known)).toEqual({ backdrop: 'Light' });
   });
 });

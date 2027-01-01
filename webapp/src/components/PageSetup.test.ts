@@ -407,6 +407,34 @@ describe('PageSetup', () => {
     });
   });
 
+  it('has the settings of the page itself, where they differ from it', async () => {
+    const strength = {
+      key: 'backdrop',
+      type: 'choice',
+      label: 'Backdrop',
+      options: ['None', 'Light', 'Strong'],
+      default: 'Light',
+    };
+    const large = { key: 'large', type: 'switch', label: 'Large' };
+    await mountSetup({ 4: { d: { settings: {} } } }, 4);
+    const store = usePagesStore();
+    store.pages = [
+      page,
+      { ...own, form: [strength, { ...large, default: false }] as any },
+    ];
+    await flushPromises();
+    expect(select('Backdrop').props('modelValue')).toBe('Light');
+    await select('Backdrop').setValue('Strong');
+    expect(setups()[4]['*']).toEqual({ settings: { backdrop: 'Strong' } });
+    const preview = wrapper.findComponent({ name: 'LayoutPreview' });
+    expect((preview.props() as any).page.settings).toEqual({
+      backdrop: 'Strong',
+      large: false,
+    });
+    await select('Backdrop').setValue('Light');
+    expect(setups()[4]).toEqual({ d: { settings: {} } });
+  });
+
   it('has nothing of a Home Assistant there is not', async () => {
     await mountSetup({}, null);
     const store = usePagesStore();

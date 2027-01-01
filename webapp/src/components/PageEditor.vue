@@ -179,7 +179,7 @@
                 <WidgetForm
                   :key="picked.key"
                   :model-value="picked.settings"
-                  :widget="lookIn(pickedWidget, picked)"
+                  :settings="lookIn(pickedWidget, picked).settings"
                   :missing="tried ? missingIn(picked) : []"
                   @update:model-value="(settings) => change({ settings })"
                 />
@@ -277,6 +277,12 @@
                         subtitle="Each frame with the page chooses what is there"
                         @click="insert(tagFor())"
                       />
+                      <v-list-item
+                        prepend-icon="mdi-tune"
+                        title="Setting"
+                        subtitle="Each frame with the page chooses it, and your CSS goes by it"
+                        @click="insert(SETTING_TAG)"
+                      />
                       <v-divider class="my-1" />
                       <v-list-item
                         v-for="widget in widgets.filter(offered)"
@@ -318,46 +324,15 @@
                 </p>
               </template>
               <template v-else>
-                <div
-                  id="page-layout"
-                  class="text-body-2 text-medium-emphasis mb-1"
-                >
-                  Layout
-                </div>
-                <div
-                  class="layouts mb-5"
-                  role="group"
-                  aria-labelledby="page-layout"
-                >
-                  <button
-                    v-for="one in layoutChoices(layouts, edited.layout)"
-                    :key="one.id"
-                    type="button"
-                    class="layout"
-                    :aria-pressed="
-                      draft.layout === one.id ||
-                      (!!PAGE_LAYOUTS[one.id] &&
-                        PAGE_LAYOUTS[draft.layout] === PAGE_LAYOUTS[one.id])
-                    "
-                    @click="setLayout(one.id)"
-                  >
-                    <span
-                      class="d-flex justify-center"
-                      v-html="layoutSketch(one.id)"
-                    ></span>
-                    <span class="text-caption">{{ PAGE_LAYOUTS[one.id] }}</span>
-                  </button>
-                </div>
-                <v-alert
-                  v-if="lost.length"
-                  type="info"
-                  variant="tonal"
-                  density="compact"
-                  class="mb-4"
-                >
-                  This layout has no place for
-                  {{ lost.map((item) => nameOf(item)).join(', ') }}.
-                </v-alert>
+                <WidgetForm
+                  v-if="form.length"
+                  :model-value="chosenOf(form, draft.settings)"
+                  :settings="form"
+                  class="mb-5"
+                  @update:model-value="
+                    (settings) => (draft!.settings = settings)
+                  "
+                />
 
                 <template v-for="zone in layout.zones" :key="zone">
                   <template v-if="inZone(zone).length">
@@ -468,24 +443,23 @@ import {
   type Widget,
 } from '../api';
 import { usePagesStore } from '../stores/pages';
-import { getLayoutPreviewSvg } from '../utils/deviceSettings';
 import { getApiError } from '../utils/errors';
 import {
   CARD_SIZES,
   CONNECT_HOME,
   HTML_LAYOUT,
-  PAGE_LAYOUTS,
+  SETTING_TAG,
   addable,
   cardPaint,
+  chosenOf,
   defaultSettings,
-  fitToLayout,
+  formOf,
   isFaint,
   isMixed,
   isOfFrame,
   itemAbout,
   lookOf,
   missingSettings,
-  layoutChoices,
   moveItem,
   moveTo,
   needsHome,
@@ -521,17 +495,10 @@ const open = ref(false);
 const draft = ref<Draft>();
 const pickedKey = ref(0);
 const panelKey = ref('');
-const lost = ref<Item[]>([]);
 const tried = ref(false);
 const saving = ref(false);
 const problem = ref('');
 const previewProblem = ref('');
-// What to fit to another layout: the page as it was last edited, so going
-// through the layouts loses nothing
-const edited = ref<{ layout: string; items: Item[] }>({
-  layout: '',
-  items: [],
-});
 let keys = 0;
 const keyed = (item: PageItem | Item): Item =>
   'key' in item
@@ -540,10 +507,8 @@ const keyed = (item: PageItem | Item): Item =>
 
 const edit = (page: Edited) => {
   draft.value = { ...page, items: page.items.map((item) => keyed(item)) };
-  edited.value = { layout: page.layout, items: draft.value.items };
   panelKey.value = panelFor(props.panels, page.devices).key;
   pickedKey.value = 0;
-  lost.value = [];
   tried.value = false;
   problem.value = '';
   previewProblem.value = '';
@@ -558,9 +523,13 @@ defineExpose({ edit });
 const panel = computed(
   () => props.panels.find((p) => p.key === panelKey.value) ?? props.panels[0]
 );
-const layoutCalled = (id?: string) =>
-  props.layouts.find((l) => l.id === id) ?? props.layouts[0];
-const layout = computed(() => layoutCalled(draft.value?.layout));
+const layout = computed(
+  () =>
+    props.layouts.find((l) => l.id === draft.value?.layout) ?? props.layouts[0]
+);
+const form = computed(() =>
+  draft.value ? formOf(draft.value, props.layouts) : []
+);
 
 const widgetOf = (item: PageItem) =>
   props.widgets.find((w) => w.id === item.widget);
@@ -614,7 +583,11 @@ const items = computed(() => (draft.value?.items ?? []).filter(widgetOf));
 const shown = computed(() =>
   inHtml.value
     ? { layout: HTML_LAYOUT, html: draft.value?.html ?? '' }
-    : { layout: draft.value?.layout ?? '', items: items.value }
+    : {
+        layout: draft.value?.layout ?? '',
+        items: items.value,
+        settings: draft.value?.settings,
+      }
 );
 
 // The page as HTML
@@ -638,11 +611,14 @@ const toHtml = async () => {
   problem.value = '';
   try {
     const sent = items.value.map(({ key: _key, ...item }) => item);
-    const html = await pageAsHtml({ layout: page.layout, items: sent });
+    const html = await pageAsHtml({
+      layout: page.layout,
+      items: sent,
+      settings: page.settings,
+    });
     if (draft.value !== page) return;
     asLayout.value = page;
     turnedInto = html;
-    lost.value = [];
     draft.value = { ...page, layout: HTML_LAYOUT, html };
   } catch (e) {
     problem.value = getApiError(e, 'Could not make HTML of the page');
@@ -703,8 +679,6 @@ const insert = async (tag: string) => {
 
 const setItems = (next: Item[]) => {
   draft.value!.items = next;
-  edited.value = { layout: draft.value!.layout, items: next };
-  lost.value = [];
   problem.value = '';
 };
 const change = (to: Partial<Item>) =>
@@ -782,26 +756,6 @@ const dragging = (item: Item) => ({
     dragged.value = over.value = 0;
   },
 });
-const layoutSketch = (id: string) => {
-  if (PAGE_LAYOUTS[id] !== PAGE_LAYOUTS.side_panel) {
-    return getLayoutPreviewSvg(id, 'landscape');
-  }
-  const { width, height, orientation } = panel.value.settings;
-  const upright = orientation ? orientation === 'portrait' : height > width;
-  return upright
-    ? getLayoutPreviewSvg('photo_info', 'portrait')
-    : getLayoutPreviewSvg('side_panel', 'landscape');
-};
-const setLayout = (id: string) => {
-  const fitted =
-    id === edited.value.layout
-      ? { items: edited.value.items, lost: [] }
-      : fitToLayout(edited.value.items, layoutCalled(id), props.widgets);
-  draft.value!.layout = id;
-  draft.value!.items = fitted.items.map((item) => keyed(item));
-  lost.value = fitted.lost;
-};
-
 const save = async () => {
   const page = draft.value!;
   tried.value = true;
@@ -828,6 +782,7 @@ const save = async () => {
         : {
             layout: page.layout,
             items: items.value.map(({ key: _key, ...item }) => item),
+            settings: page.settings,
           }),
     });
     emit('saved', saved);
@@ -948,26 +903,5 @@ const save = async () => {
 }
 .sizes > .v-btn {
   flex: 1;
-}
-.layouts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-.layout {
-  padding: 8px 4px;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 6px;
-  line-height: 1.2;
-  cursor: pointer;
-}
-.layout :deep(svg) {
-  max-width: 100%;
-  height: auto;
-}
-.layout[aria-pressed='true'],
-.layout:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  border-color: transparent;
 }
 </style>

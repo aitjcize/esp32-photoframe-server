@@ -65,6 +65,9 @@ with info panel**. **Day at a glance** has a large photo with the day on short c
 made like any other page, and can be changed or deleted. A new page can start as
 any of the three.
 
+The layout of a page is chosen with what it starts from, and stays. For another
+one a new page is made.
+
 Layouts:
 
 | Layout                | Zones                                                                                                           |
@@ -92,6 +95,12 @@ server says what is wrong with it, by line, and answers with a picture.
   with a widget of its choice, or leaves empty. They are only in HTML: on the other
   layouts all places belong to widgets, and choosing another one on a single frame
   proved confusing there.
+- **Settings of the page**, `<setting id="backdrop" type="choice" …>`, are for what
+  belongs to no widget, such as how dark a photo is behind text. The web page and
+  the app get them in `form` and make fields from that, so a new one needs no change
+  there. Each frame can choose its own, kept with its setup under the spot `*`.
+  The page's CSS goes by `data-backdrop` on its root element. Photo and overlay
+  has its backdrop this way.
 - The other layouts are HTML too. Each one writes it from the widgets in its zones
   (`widget/layouts.go`), and one template and one script draw them all. "Edit as
   HTML" gives that same text. What a layout with a photo still has of its own is

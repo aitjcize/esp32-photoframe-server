@@ -18,7 +18,7 @@ func MarkupOf(page Page) string {
 		g, items := s.grid(all)
 		return board{g, items}
 	}
-	return write(page, all, func(item int) string {
+	return page.settingTags() + write(page, all, func(item int) string {
 		one, out := page.Items[item], ""
 		if one.ID != "" {
 			out = fmt.Sprintf(` id=%q`, one.ID)
@@ -221,10 +221,15 @@ const overlayCSS = `  main { position: relative; height: 100vh; }
     display: flex; justify-content: space-between; align-items: flex-end;
     gap: var(--overlay-padding); padding: var(--overlay-padding);
     padding-top: calc(var(--overlay-padding) * 4);
+    --dark: 1;
     background: linear-gradient(
-      rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.35) 30%, rgba(0, 0, 0, 0.43) 60%, rgba(0, 0, 0, 0.55)
+      rgb(0 0 0 / 0), rgb(0 0 0 / calc(0.35 * var(--dark))) 30%,
+      rgb(0 0 0 / calc(0.43 * var(--dark))) 60%, rgb(0 0 0 / calc(0.55 * var(--dark)))
     );
   }
+  [data-backdrop="None"] footer { --dark: 0; }
+  [data-backdrop="Light"] footer { --dark: 0.5; }
+  [data-backdrop="Strong"] footer { --dark: 1.5; }
   footer:not(:has(widget, placeholder)) { display: none; }
   footer div { display: flex; flex-direction: column; gap: calc(var(--overlay-gap) / 2); min-width: 0; }
   .end { align-items: flex-end; margin-left: auto; }

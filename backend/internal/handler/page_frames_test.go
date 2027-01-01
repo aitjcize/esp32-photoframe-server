@@ -106,7 +106,7 @@ func TestAgentPutsAPageOnAFrame(t *testing.T) {
 	require.NoError(t, a.db.Create(&model.Album{Source: model.SourceGallery, Name: "Kids"}).Error)
 	d := a.hall(model.Device{Source: model.SourceGallery, RotationOrder: model.RotationNewestFirst, WeatherLat: 25.03, WeatherLon: 121.56})
 	key := a.agent()
-	page := a.page(map[string]any{"name": "Living", "layout": "html", "html": `<widget id="photo" type="core/photo"></widget>
+	page := a.page(map[string]any{"name": "Living", "layout": "html", "html": `<setting id="large" type="switch" label="Large"></setting><widget id="photo" type="core/photo"></widget>
 <widget id="chart" type="core/ha-chart"></widget><widget id="sky" type="core/weather"></widget>
 <placeholder id="more" label="More"></placeholder>`})
 	show := func(schedule string, spots map[string]any) (int, string) {
@@ -136,6 +136,7 @@ func TestAgentPutsAPageOnAFrame(t *testing.T) {
 		{"cccccccc", chart("sensor.living"), http.StatusNotFound, "no such schedule"},
 		{morning, nil, http.StatusBadRequest, "Still to choose: entity for chart (core/ha-chart)"},
 		{morning, chart("sensor.attic"), http.StatusBadRequest, "no sensor.attic in Home Assistant"},
+		{morning, map[string]any{"*": map[string]any{"settings": map[string]any{"small": true}}}, http.StatusBadRequest, "no setting \\\"small\\\" of its own"},
 		{morning, map[string]any{"map": map[string]any{}}, http.StatusBadRequest, "no \\\"map\\\" on the page"},
 		{morning, map[string]any{"photo": map[string]any{"settings": map[string]any{"photos": map[string]any{"source": "ai_generation", "ai_prompt": "A cat"}}}},
 			http.StatusBadRequest, "can only be chosen in"},
@@ -150,11 +151,14 @@ func TestAgentPutsAPageOnAFrame(t *testing.T) {
 	}
 	assert.Equal(t, before, a.framesFor(key)[0], "nothing changed")
 
-	code, said := show(morning, chart("sensor.living"))
+	with := chart("sensor.living")
+	with["*"] = map[string]any{"settings": map[string]any{"large": true}}
+	code, said := show(morning, with)
 	require.Equal(t, http.StatusOK, code, said)
 	assert.NotContains(t, said, "25.03", "where the user lives")
 	got := a.framesFor(key)[0].Schedules[0]
 	assert.Equal(t, page.ID, *got.PageID)
+	assert.Equal(t, map[string]any{"large": true}, got.Spots["*"].Settings)
 	assert.Equal(t, "sensor.living", got.Spots["chart"].Settings["entity"])
 	photos := got.Spots["photo"].Settings["photos"].(map[string]any)
 	assert.Equal(t, "gallery", photos["source"], "those it showed before")

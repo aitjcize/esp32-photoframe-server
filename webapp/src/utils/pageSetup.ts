@@ -14,6 +14,8 @@ import type {
 import {
   MAX_PAGE_PHOTOS,
   PHOTO,
+  chosenOf,
+  formOf,
   missingSettings,
   needsHome,
   photosOn,
@@ -22,6 +24,9 @@ import {
 
 // The widget of a place left empty
 export const NO_WIDGET = 'none';
+
+// The spot for the page's own settings
+export const WHOLE_PAGE = '*';
 
 const layoutOf = (page: Page, layouts: PageLayout[]) =>
   layouts.find((l) => l.id === page.layout);
@@ -55,6 +60,30 @@ export const onPage = (
   page.items.flatMap(
     (item) => onSpot(page, item, spots[item.id ?? ''], widgets, layouts) ?? []
   );
+
+// What is chosen for the page as a whole, as the frame has it
+export const pageSettings = (
+  page: Page,
+  spots: Spots,
+  layouts: PageLayout[]
+): Record<string, any> =>
+  chosenOf(formOf(page, layouts), spots[WHOLE_PAGE]?.settings, page.settings);
+// The spots with other settings of the page, as far as they differ from it
+export const withPageSettings = (
+  page: Page,
+  spots: Spots,
+  layouts: PageLayout[],
+  settings: Record<string, any>
+): Spots => {
+  const { [WHOLE_PAGE]: _, ...others } = spots;
+  const own = pageSettings(page, {}, layouts);
+  const changed = Object.entries(settings).filter(
+    ([key, value]) => value !== own[key]
+  );
+  return changed.length
+    ? { ...others, [WHOLE_PAGE]: { settings: Object.fromEntries(changed) } }
+    : others;
+};
 
 // The spot for an item that is to have these settings: only what differs from
 // the page, so a change of the page still reaches the frame.

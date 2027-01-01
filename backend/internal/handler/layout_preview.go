@@ -51,6 +51,8 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 			Layout string           `json:"layout"`
 			Items  []model.PageItem `json:"items"`
 			HTML   string           `json:"html"`
+			// For the page's own settings
+			Settings map[string]any `json:"settings"`
 		} `json:"page"`
 		ImageID     uint   `json:"image_id"`
 		Item        string `json:"item"`
@@ -84,7 +86,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		if examples {
 			req.Page.Items = service.WithoutFrame(req.Page.Items)
 		}
-		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.HTML, req.Page.Items)
+		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.HTML, req.Page.Settings, req.Page.Items)
 		if err != nil {
 			return respondPageError(c, err)
 		}

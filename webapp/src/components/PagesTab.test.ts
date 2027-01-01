@@ -62,6 +62,15 @@ const answer = {
       photo: true,
       zones: ['photo', 'start', 'end'],
       sizes: { photo: 'photo', start: 'overlay', end: 'overlay' },
+      settings: [
+        {
+          key: 'backdrop',
+          type: 'choice',
+          label: 'Backdrop',
+          options: ['None', 'Medium', 'Strong'],
+          default: 'Medium',
+        },
+      ],
     },
     {
       id: 'html',
@@ -362,8 +371,8 @@ describe('PageEditor', () => {
     await pick('Value');
     expect(
       form()
-        .props('widget')
-        .settings.map((s: any) => s.key)
+        .props('settings')
+        .map((s: any) => s.key)
     ).toEqual(['unit', 'hours']);
     expect(bodyText()).toContain(
       'Chosen on each frame that shows the page: entity.'
@@ -480,25 +489,6 @@ describe('PageEditor', () => {
     expect(items.map((i: any) => i.id)).toEqual(['c', 'b']);
   });
 
-  it('loses nothing going through the layouts', async () => {
-    await mountTab();
-    await click(labelled('Edit Morning'));
-    const layout = (name: string) =>
-      click(
-        [...document.querySelectorAll<HTMLElement>('.layout')].find((l) =>
-          l.textContent!.includes(name)
-        )!
-      );
-    await layout('Photo and overlay');
-    expect(bodyText()).toContain('This layout has no place for Value');
-    expect(bodyText()).toContain('Bottom left');
-    expect(row('Photo')).toBeTruthy();
-    await layout('Cards');
-    expect(bodyText()).not.toContain('This layout has no place');
-    expect(row('Value')).toBeTruthy();
-    expect(row('Photo')).toBeUndefined();
-  });
-
   it('keeps the page open with what the server says against it', async () => {
     await mountTab({
       'PUT pages/3': {
@@ -547,8 +537,6 @@ describe('PageEditor', () => {
     });
     await click(labelled('Edit Morning'));
     await flushPromises();
-    // HTML isn't one of the layouts to go through
-    expect(document.querySelectorAll(`${editor} .layout`)).toHaveLength(2);
     await click(findButton('Edit as HTML'));
     await flushPromises();
     expect(backend.calls('POST pages/html')[0].body).toEqual({
@@ -724,5 +712,32 @@ describe('PageEditor', () => {
     await more('Morning');
     await pick('Duplicate');
     expect(backend.calls('POST pages')[0].body.html).toBe('<p></p>');
+  });
+
+  it('has the settings of the page as a whole', async () => {
+    const over = { ...morning, layout: 'photo_overlay', items: [] };
+    await mountTab({
+      'GET pages': { data: [{ ...over, settings: { backdrop: 'Strong' } }] },
+      'PUT pages/3': { data: over },
+      'POST pages': { data: over },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const field = wrapper
+      .findAllComponents({ name: 'VSelect' })
+      .find((f) => f.props('label') === 'Backdrop')!;
+    expect(field.props('modelValue')).toBe('Strong');
+    await field.setValue('None');
+    await flushPromises();
+    await click(findButton('Save page', editor));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body.settings).toEqual({
+      backdrop: 'None',
+    });
+    await more('Morning');
+    await pick('Duplicate');
+    expect(backend.calls('POST pages')[0].body.settings).toEqual({
+      backdrop: 'Strong',
+    });
   });
 });

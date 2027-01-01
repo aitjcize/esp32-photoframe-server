@@ -102,6 +102,49 @@ Which photos, calendar, place or entity of Home Assistant a widget shows is not 
 
 An empty placeholder is a dashed box in previews. On a frame it is not there at all, just like a widget that is turned off: with flexible sizes, such as `flex: 1`, the others take its space.
 
+## Settings of the page
+
+`<setting>` is something about the page as a whole that each frame can choose, such as how dark the photo is behind text, or how large the heading is. It is not on the page itself: whoever sets up a frame gets a field for it, and your CSS goes by what is chosen.
+
+```html
+<setting
+  id="backdrop"
+  type="choice"
+  label="Backdrop behind the text"
+  hint="Without one, text can be hard to read on a bright photo"
+  options="None, Light, Strong"
+  default="Light"
+></setting>
+<setting id="large-date" type="switch" label="Large date"></setting>
+<style>
+  footer {
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.4));
+  }
+  [data-backdrop="None"] footer {
+    background: none;
+  }
+  [data-backdrop="Strong"] footer {
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+  }
+  [data-large-date] h1 {
+    font-size: var(--value-size);
+  }
+</style>
+```
+
+| Attribute | What it does                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------- |
+| `id`      | Its name: small letters, digits and `-`. What frames chose is stored under it, so keep it. Required.           |
+| `type`    | `choice` is one of a list, `switch` is on or off. Required.                                                    |
+| `label`   | What it is called where a frame is set up, up to 60 letters. Required.                                         |
+| `hint`    | A line below it that says more, if it needs one.                                                               |
+| `options` | Of a choice: 2 to 20, with commas between them, as people read them.                                           |
+| `default` | What a frame starts with. Without it a choice starts with its first option, and a switch is off. `true` is on. |
+
+What is chosen is on the page's `<html>`, as `data-` and the `id`: `data-backdrop="Light"`. A switch that is on is `data-large-date`, and one that is off isn't there. In CSS these only work as above, in front of what they change.
+
+If you take an option away, frames that had chosen it go back to the default. A page has up to 12 settings. Widgets don't change with them: without a `color` their text stays black, so a setting for a dark page would hide it. Have one only for what people with the same page would really want differently: each is a question to answer on every frame.
+
 ## Sizes
 
 - The page is exactly as large as the frame, from 400×300 to 1600×1200 or more, and doesn't scroll. Give the outermost element `height: 100vh`.
@@ -194,6 +237,8 @@ Three cards that each frame fills. With only two filled, those are wider:
 
 `POST /api/pages` with `{"name": "Kitchen", "layout": "html", "html": "…"}` adds a page, `PUT /api/pages/{id}` changes one. `POST /api/layout-preview` with `{"width": 800, "height": 480, "display_type": "spectra6", "page": {"layout": "html", "html": "…"}}` answers with a picture of it (`image`, a JPEG in base64) and where its widgets are (`boxes`). Both say what is wrong with the HTML (`error`, status 400).
 
+`GET /api/pages` has the settings of each page itself in `form`. In a preview, `"settings": {"backdrop": "Strong"}` beside the `html` draws it as a frame that chose that.
+
 ### With a token for an AI agent
 
 Each request needs a token, as `Authorization: Bearer …`. Make one under **Settings > Security > Access tokens**, used by **AI agent** (in the app: **Settings > Access tokens**). A frame's token won't do.
@@ -217,6 +262,6 @@ To put a page on a frame, it can:
 | find a town for the weather                                                | `GET /api/weather/places?q=`            |
 | have a schedule of a frame show a page, from the frame's next picture on   | `PUT /api/pages/{id}/frames/{frame id}` |
 
-The last one takes `{"schedule": "1a2b3c4d", "spots": {"chart": {"settings": {"entity": "sensor.hall"}}}}`: by the `id` of a widget or placeholder, its settings that are chosen on each frame, and for a placeholder the `widget` in it. What you leave out stays as it is, and a new page gets the photos and the place the schedule shows now. The schedule has to get its pictures from this server already.
+The last one takes `{"schedule": "1a2b3c4d", "spots": {"chart": {"settings": {"entity": "sensor.hall"}}}}`: by the `id` of a widget or placeholder, its settings that are chosen on each frame, and for a placeholder the `widget` in it. Settings of the page itself go under `*`: `{"*": {"settings": {"backdrop": "Strong", "large-date": true}}}`. What you leave out stays as it is, and a new page gets the photos and the place the schedule shows now. The schedule has to get its pictures from this server already.
 
 It can also add widgets, with the script of the skill for those. It can do nothing else: not delete pages, and not read your photos, what is in your calendars, the values in Home Assistant, or your settings. Previews made with it have examples in their place. You can revoke it in the same place.

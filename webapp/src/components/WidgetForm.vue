@@ -12,7 +12,7 @@
         v-else-if="s.type === 'choice'"
         :model-value="valueOf(s) ?? null"
         :items="s.options"
-        :clearable="!s.required"
+        :clearable="!s.required && s.default == null"
         v-bind="common(s)"
         @update:model-value="(to: any) => set(s.key, to)"
       />
@@ -84,9 +84,9 @@
 </template>
 
 <script setup lang="ts">
-// The settings of a widget, a field for each as its manifest has them.
+// Settings to enter: those of a widget, as its manifest has them, or of a page.
 import { computed, ref } from 'vue';
-import type { Widget, WidgetSetting } from '../api';
+import type { WidgetSetting } from '../api';
 import { DATE_FORMATS } from '../utils/deviceSettings';
 import CalendarPicker from './CalendarPicker.vue';
 import EntityPicker from './EntityPicker.vue';
@@ -95,7 +95,7 @@ import WeatherPlace from './WeatherPlace.vue';
 
 const props = defineProps<{
   modelValue: Record<string, any>;
-  widget: Widget;
+  settings: WidgetSetting[];
   // The settings that are missing, to point out
   missing?: string[];
 }>();
@@ -121,8 +121,8 @@ const common = (s: WidgetSetting) => ({
 const valueOf = (s: WidgetSetting) =>
   props.modelValue[s.key] === undefined ? s.default : props.modelValue[s.key];
 const shown = computed(() =>
-  props.widget.settings.filter((s) => {
-    const on = props.widget.settings.find((one) => one.key === s.with);
+  props.settings.filter((s) => {
+    const on = props.settings.find((one) => one.key === s.with);
     return !on || valueOf(on);
   })
 );

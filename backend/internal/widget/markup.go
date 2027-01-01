@@ -18,7 +18,8 @@ import (
 //	<widget type="core/date" format="long"></widget>
 //	<placeholder id="left" label="Left card"></placeholder>
 //
-// What is in a placeholder is chosen on each frame. See skills/photoframe-pages/PAGE_HTML.md.
+// What is in a placeholder is chosen on each frame, and so are the page's own
+// settings. See skills/photoframe-pages/PAGE_HTML.md.
 const LayoutHTML = "html"
 
 var (
@@ -35,6 +36,12 @@ const (
 	tagWidget      = "widget"
 	tagPlaceholder = "placeholder"
 )
+
+// Markup is what there is in a page's HTML.
+type Markup struct {
+	Places   []Place
+	Settings Settings
+}
 
 // Place is where a widget goes on a page of HTML.
 type Place struct {
@@ -63,17 +70,20 @@ func atLine(line int, format string, args ...any) error {
 	return fmt.Errorf("line %d: %s", line, fmt.Sprintf(format, args...))
 }
 
-// ParseMarkup finds the places for widgets in a page's HTML, or what is wrong
-// with it. clean is the HTML for parsing: with an end for each place.
-func ParseMarkup(source string) (places []Place, clean string, err error) {
-	return parseMarkup(source, false)
+// ParseMarkup finds the places for widgets and the settings in a page's HTML, or
+// what is wrong with it.
+func ParseMarkup(source string) (Markup, error) {
+	found, _, err := parseMarkup(source, false)
+	return found, err
 }
 
 // parseMarkup can leave out what is wrong with single places, as when a widget
 // was there on saving but no longer is: the rest of the page is still good.
-func parseMarkup(source string, lenient bool) (places []Place, clean string, err error) {
+// clean is the HTML for parsing: with an end for each place.
+func parseMarkup(source string, lenient bool) (found Markup, clean string, err error) {
+	none := Markup{}
 	if len(source) > MaxMarkup {
-		return nil, "", fmt.Errorf("the HTML is larger than %d KB", MaxMarkup>>10)
+		return none, "", fmt.Errorf("the HTML is larger than %d KB", MaxMarkup>>10)
 	}
 	var out strings.Builder
 	tokens := html.NewTokenizer(strings.NewReader(source))
@@ -84,18 +94,25 @@ func parseMarkup(source string, lenient bool) (places []Place, clean string, err
 		raw := string(tokens.Raw())
 		if kind == html.ErrorToken {
 			if open > 0 {
-				return nil, "", atLine(open, "this place has no end: close it, as in <widget ...></widget>")
+				return none, "", atLine(open, "this place has no end: close it, as in <widget ...></widget>")
 			}
 			break
 		}
 		at := line
 		line += strings.Count(raw, "\n")
 		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+			name := ""
+			if kind == html.EndTagToken {
+				tag, _ := tokens.TagName()
+				name = string(tag)
+			}
+			if name == tagSetting {
+				continue
+			}
 			out.WriteString(raw)
 			if kind == html.EndTagToken && open > 0 {
-				name, _ := tokens.TagName()
-				if string(name) != opened {
-					return nil, "", atLine(open, "this place has no end before </%s>: close it with </%s>", name, opened)
+				if name != opened {
+					return none, "", atLine(open, "this place has no end before </%s>: close it with </%s>", name, opened)
 				}
 				open = 0
 			}
@@ -103,20 +120,36 @@ func parseMarkup(source string, lenient bool) (places []Place, clean string, err
 		}
 		token := tokens.Token()
 		if open > 0 {
-			return nil, "", atLine(open, "this place has no end before line %d: close it, as in <widget ...></widget>", at)
+			return none, "", atLine(open, "this place has no end before line %d: close it, as in <widget ...></widget>", at)
+		}
+		if token.Data == tagSetting {
+			// Not part of the page: nothing of it is seen
+			one, err := settingOf(token)
+			switch {
+			case err == nil && found.Settings.find(one.Key) != nil:
+				err = fmt.Errorf("there are two settings with the id %q", one.Key)
+			case err == nil && len(found.Settings) == maxPageSettings:
+				err = fmt.Errorf("a page has up to %d settings", maxPageSettings)
+			}
+			if err == nil {
+				found.Settings = append(found.Settings, one)
+			} else if !lenient {
+				return none, "", atLine(at, "%v", err)
+			}
+			continue
 		}
 		if why, no := refused[token.Data]; no {
 			if why == "" {
 				why = "it isn't allowed on a page"
 			}
-			return nil, "", atLine(at, "<%s>: %s", token.Data, why)
+			return none, "", atLine(at, "<%s>: %s", token.Data, why)
 		}
 		for _, a := range token.Attr {
 			if a.Key == "src" && !strings.HasPrefix(strings.TrimSpace(a.Val), "data:") {
-				return nil, "", atLine(at, "a page can't load files: use a widget for photos, or a data: address")
+				return none, "", atLine(at, "a page can't load files: use a widget for photos, or a data: address")
 			}
 			if a.Key == "id" && strings.HasPrefix(a.Val, "slot-") {
-				return nil, "", atLine(at, "an id can't start with slot-")
+				return none, "", atLine(at, "an id can't start with slot-")
 			}
 		}
 		if token.Data != tagWidget && token.Data != tagPlaceholder {
@@ -125,15 +158,15 @@ func parseMarkup(source string, lenient bool) (places []Place, clean string, err
 		}
 		place, err := placeOf(token)
 		if err != nil && !lenient {
-			return nil, "", atLine(at, "%v", err)
+			return none, "", atLine(at, "%v", err)
 		}
 		if place.ID == "" {
-			place.ID = unusedID(token, places)
+			place.ID = unusedID(token, found.Places)
 		}
-		if slices.ContainsFunc(places, func(p Place) bool { return p.ID == place.ID }) {
-			return nil, "", atLine(at, "there are two places with the id %q", place.ID)
+		if slices.ContainsFunc(found.Places, func(p Place) bool { return p.ID == place.ID }) {
+			return none, "", atLine(at, "there are two places with the id %q", place.ID)
 		}
-		places, lines = append(places, place), append(lines, at)
+		found.Places, lines = append(found.Places, place), append(lines, at)
 		// As if it were written out in full, also <widget ... />
 		setAttr(&token.Attr, "id", place.ID)
 		token.Type = html.StartTagToken
@@ -147,7 +180,7 @@ func parseMarkup(source string, lenient bool) (places []Place, clean string, err
 	// Browsers don't keep unknown elements everywhere
 	top, err := elements(clean)
 	if err != nil {
-		return nil, "", err
+		return none, "", err
 	}
 	kept := map[string]bool{}
 	for node := range top.Descendants() {
@@ -155,12 +188,12 @@ func parseMarkup(source string, lenient bool) (places []Place, clean string, err
 			kept[attr(node, "id")] = true
 		}
 	}
-	for i, p := range places {
+	for i, p := range found.Places {
 		if !kept[p.ID] && !lenient {
-			return nil, "", atLine(lines[i], "there can't be a widget inside this element; in an <svg> it needs a <foreignObject>")
+			return none, "", atLine(lines[i], "there can't be a widget inside this element; in an <svg> it needs a <foreignObject>")
 		}
 	}
-	return places, clean, nil
+	return found, clean, nil
 }
 
 // elements is HTML for the body of a page, under one node.

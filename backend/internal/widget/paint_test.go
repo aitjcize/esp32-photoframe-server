@@ -788,6 +788,8 @@ func TestPreviewOfAChangedCard(t *testing.T) {
 func TestPreviewTellsWhatDoesNotFit(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
+	p.limit = func(*Widget) time.Duration { return pictureLimit }
+	p.readyIn, p.layIn = pictureLimit, pictureLimit
 	wide := custom(`<div style="width: 300px; height: 20px; background: red">Hi</div>`)
 	wide.Sizes = []string{SizeCard}
 	cut := func(cards int) (out []bool) {

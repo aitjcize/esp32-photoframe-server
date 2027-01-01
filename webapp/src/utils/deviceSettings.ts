@@ -180,62 +180,6 @@ export const DATE_FORMATS = [
   { label: 'YYYY.MM.DD', value: '2006.01.02' },
 ];
 
-export const getLayoutPreviewSvg = (layout: string, orientation: string) => {
-  const isPortrait = orientation === 'portrait';
-  const w = isPortrait ? 50 : 80;
-  const h = isPortrait ? 70 : 50;
-  const stroke = '#888';
-  const photoFill = '#4a90d9';
-  const infoFill = '#333';
-  switch (layout) {
-    case 'photo_info': {
-      const photoH = Math.round(h * 0.6);
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${w}" height="${photoH}" fill="${photoFill}" rx="3"/>
-        <rect y="${photoH}" width="${w}" height="${h - photoH}" fill="${infoFill}" rx="3"/>
-        <line x1="4" y1="${photoH + 8}" x2="${w * 0.6}" y2="${photoH + 8}" stroke="#aaa" stroke-width="1.5"/>
-        <line x1="4" y1="${photoH + 14}" x2="${w * 0.4}" y2="${photoH + 14}" stroke="#666" stroke-width="1"/>
-      </svg>`;
-    }
-    case 'photo_overlay':
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${w}" height="${h}" fill="${photoFill}" rx="3"/>
-        <defs><linearGradient id="og" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="transparent"/>
-          <stop offset="100%" stop-color="rgba(0,0,0,0.7)"/>
-        </linearGradient></defs>
-        <rect y="${h * 0.5}" width="${w}" height="${h * 0.5}" fill="url(#og)" rx="3"/>
-        <line x1="6" y1="${h - 12}" x2="${w * 0.55}" y2="${h - 12}" stroke="#fff" stroke-width="1.5" opacity="0.8"/>
-        <line x1="6" y1="${h - 6}" x2="${w * 0.35}" y2="${h - 6}" stroke="#fff" stroke-width="1" opacity="0.5"/>
-      </svg>`;
-    case 'side_panel': {
-      const photoW = Math.round(w * 0.65);
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect width="${photoW}" height="${h}" fill="${photoFill}" rx="3"/>
-        <rect x="${photoW}" width="${w - photoW}" height="${h}" fill="${infoFill}" rx="3"/>
-        <line x1="${photoW + 3}" y1="10" x2="${w - 4}" y2="10" stroke="#aaa" stroke-width="1.5"/>
-        <line x1="${photoW + 3}" y1="18" x2="${w - 6}" y2="18" stroke="#666" stroke-width="1"/>
-        <line x1="${photoW + 3}" y1="24" x2="${w - 8}" y2="24" stroke="#666" stroke-width="1"/>
-      </svg>`;
-    }
-    case 'dashboard': {
-      const cardW = (w - 12) / 2;
-      const cardH = (h - 22) / 2;
-      const cards = [0, 1, 2, 3].map(
-        (i) =>
-          `<rect x="${4 + (i % 2) * (cardW + 4)}" y="${14 + (i >> 1) * (cardH + 4)}" width="${cardW}" height="${cardH}" fill="none" stroke="#888" rx="2"/>`
-      );
-      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-        <rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" fill="#fff" stroke="${stroke}" rx="3"/>
-        <line x1="5" y1="8" x2="${w * 0.5}" y2="8" stroke="${infoFill}" stroke-width="2"/>
-        ${cards.join('')}
-      </svg>`;
-    }
-    default:
-      return `<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${stroke}" rx="3"/></svg>`;
-  }
-};
-
 export const aiModelOptionsForProvider = (provider: string | undefined) => {
   if (provider === 'openai') {
     return [

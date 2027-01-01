@@ -19,15 +19,16 @@ import (
 )
 
 func TestPlacesInMarkup(t *testing.T) {
-	places, clean, err := ParseMarkup(`<!DOCTYPE html>
+	page, clean, err := parseMarkup(`<!DOCTYPE html>
 <style>#date > b { color: #fff } /* <widget> */</style>
 <!-- <widget type="none"> -->
 <widget type="core/date" format="long" color="Orange" text-color="White" accent-color="#8ECAE6" class="a b"/>
 <WIDGET type="core/ha-chart" hours="48" title="A &amp; B" form="panel" data-x="1"></WIDGET>
 <widget type="core/date">old words</widget>
 <placeholder id="left" label=" Left card "></placeholder>
-<placeholder type="core/weather" form="strip"/>`)
+<placeholder type="core/weather" form="strip"/>`, false)
 	require.NoError(t, err)
+	places := page.Places
 	require.Len(t, places, 5)
 	assert.Equal(t, Place{ID: "date", Widget: Find(Date), Zone: ZoneCards, Color: Orange, Text: White, Accent: "#8ecae6", Settings: map[string]any{"format": "long"}}, places[0])
 	assert.Equal(t, map[string]any{"hours": 48.0, "title": "A & B"}, places[1].Settings)
@@ -38,9 +39,9 @@ func TestPlacesInMarkup(t *testing.T) {
 	assert.True(t, places[4].Open)
 	assert.Contains(t, clean, `class="a b" id="date"></widget>`, "closed, or all that follows were in it")
 
-	again, _, err := ParseMarkup(clean)
+	again, err := ParseMarkup(clean)
 	require.NoError(t, err)
-	assert.Equal(t, places, again)
+	assert.Equal(t, places, again.Places)
 }
 
 func TestWhatIsWrongWithMarkup(t *testing.T) {
@@ -73,7 +74,7 @@ func TestWhatIsWrongWithMarkup(t *testing.T) {
 		strings.Repeat("a", MaxMarkup+1):                                            "larger than",
 		`<placeholder label="` + strings.Repeat("a", 61) + `"></placeholder>`:       "longer than 60",
 	} {
-		_, _, err := ParseMarkup(source)
+		_, err := ParseMarkup(source)
 		if assert.Error(t, err, source[:min(len(source), 80)]) {
 			assert.Contains(t, err.Error(), says)
 		}
@@ -83,8 +84,9 @@ func TestWhatIsWrongWithMarkup(t *testing.T) {
 // htmlScene has the widgets its places name.
 func htmlScene(t *testing.T, w, h int, source string) Scene {
 	t.Helper()
-	places, _, err := ParseMarkup(source)
+	page, err := ParseMarkup(source)
 	require.NoError(t, err)
+	places := page.Places
 	s := scene(LayoutHTML, w, h)
 	s.Photo, s.HTML, s.Vacant = nil, source, map[string]string{}
 	for _, p := range places {
@@ -161,8 +163,9 @@ func TestHTMLWithAWidgetThatIsGone(t *testing.T) {
 func TestMarkupHasTheColors(t *testing.T) {
 	source := MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{
 		{Zone: ZoneCards, Widget: Find(HAChart), Color: Black, Text: Yellow, Accent: "#8ecae6"}, {Zone: ZoneCards, Widget: Find(Date)}}})
-	places, _, err := ParseMarkup(source)
+	page, err := ParseMarkup(source)
 	require.NoError(t, err)
+	places := page.Places
 	require.Len(t, places, 2)
 	assert.Equal(t, []string{Black, Yellow, "#8ecae6"}, []string{places[0].Color, places[0].Text, places[0].Accent})
 	assert.Equal(t, []string{Orange, "", ""}, []string{places[1].Color, places[1].Text, places[1].Accent})
@@ -294,7 +297,7 @@ func TestHTMLScalesAWidgetsText(t *testing.T) {
 	}
 	assert.Greater(t, inked(`scale="1.5"`), inked("")*3/2)
 	for _, bad := range []string{"0", "9", "large", "NaN", "-1", ""} {
-		_, _, err := ParseMarkup(`<widget type="core/date" scale="` + bad + `"></widget>`)
+		_, err := ParseMarkup(`<widget type="core/date" scale="` + bad + `"></widget>`)
 		assert.ErrorContains(t, err, "from 0.5 to 4", bad)
 	}
 }
@@ -414,8 +417,9 @@ func TestMarkupOfOtherLayouts(t *testing.T) {
 	}
 	long := item("", ZoneCards, HAChart, "")
 	long.Settings = map[string]any{"title": `A "b" <c>`, "hours": 12.0, "entity": "sensor.a"}
-	places, _, err := ParseMarkup(MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{long}}))
+	page, err := ParseMarkup(MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{long}}))
 	require.NoError(t, err)
+	places := page.Places
 	assert.Equal(t, map[string]any{"title": `A "b" <c>`, "hours": 12.0}, places[0].Settings, "without what is of a frame")
 }
 

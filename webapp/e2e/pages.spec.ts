@@ -410,6 +410,16 @@ test('a page of HTML has placeholders that each frame fills', async ({
   await look('html-problem');
   await html.fill(good.replace('Hello', 'Good morning'));
   await expect(editor.getByText(/^Line \d+:/)).toBeHidden({ timeout: 30_000 });
+  // A setting of the page itself goes in where the cursor is
+  await html.evaluate((field: HTMLTextAreaElement) =>
+    field.setSelectionRange(0, 0)
+  );
+  await editor.getByRole('button', { name: 'Insert' }).click();
+  await menuItem(app, 'Setting').click();
+  await expect(html).toHaveValue(/^<setting id="heading"/);
+  await html.fill(
+    `${await html.inputValue()}<style>[data-heading="Large"] h1 { font-size: var(--value-size); }</style>`
+  );
   await editor.getByLabel('Name', { exact: true }).fill('Mine');
   await editor.getByRole('button', { name: 'Save page' }).click();
   await expect(editor).toBeHidden();
@@ -427,11 +437,18 @@ test('a page of HTML has placeholders that each frame fills', async ({
   await choose(app, d.getByLabel('Show', { exact: true }), 'Date');
   await expect(side).toContainText('Date');
   await expect(previewIn(d)).toHaveAttribute('alt', /\d/, { timeout: 30_000 });
+  const small = await previewIn(d).getAttribute('src');
+  await choose(app, d.getByLabel('Heading', { exact: true }), 'Large');
+  await expect(previewIn(d)).not.toHaveAttribute('src', small!, {
+    timeout: 30_000,
+  });
   await look('placeholder');
   await d.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(snackbar(app)).toHaveText('Frame saved and its settings sent.');
   const [device] = await server.api('GET', 'devices');
-  expect(device.page_setups[0].spots.side.widget).toBe('core/date');
+  const { spots } = device.page_setups[0];
+  expect(spots.side.widget).toBe('core/date');
+  expect(spots['*']).toEqual({ settings: { heading: 'Large' } });
 });
 
 test('Home Assistant is connected where its widgets would be', async ({
