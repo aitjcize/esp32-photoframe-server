@@ -186,6 +186,16 @@
               }}</span>
             </button>
           </div>
+          <p class="text-body-2 text-medium-emphasis mt-4 mb-0">
+            Or tell your AI agent, such as Claude Code or Codex, what you would
+            like to see.
+            <a
+              href="https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md"
+              target="_blank"
+              rel="noopener"
+              >How to set it up</a
+            >
+          </p>
         </v-card-text>
         <v-card-actions>
           <v-spacer />

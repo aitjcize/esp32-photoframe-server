@@ -178,6 +178,12 @@
           Your agent can add, change and preview pages with it, and nothing
           else. Its previews have examples in place of your photos, calendars
           and Home Assistant, and it can't delete pages.
+          <a
+            href="https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md"
+            target="_blank"
+            rel="noopener"
+            >How to set up your agent</a
+          >
         </p>
       </v-card-text>
     </v-card>

@@ -99,6 +99,7 @@ func RegisterRoutes(e *echo.Echo, auth *service.AuthService, r Routes) {
 	pagesMiddleware := middleware.PagesMiddleware(auth)
 	e.GET("/api/widgets", r.Pages.ListWidgets, pagesMiddleware)
 	e.GET("/api/pages", r.Pages.List, pagesMiddleware)
+	e.GET("/api/pages/frames", r.Pages.Frames, pagesMiddleware)
 	e.POST("/api/pages", r.Pages.Save, pagesMiddleware)
 	e.POST("/api/pages/html", r.Pages.Markup, pagesMiddleware)
 	e.PUT("/api/pages/:id", r.Pages.Save, pagesMiddleware)

@@ -91,10 +91,37 @@ func (h *PagesHandler) List(c echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
+// Frames lists what there is to make pages for: each frame's name, its size as
+// it hangs, and its inks, for the display_type of a preview.
+// GET /api/pages/frames -> [{id, name, width, height, display_type}]
+func (h *PagesHandler) Frames(c echo.Context) error {
+	var devices []model.Device
+	if err := h.db.Order("id").Find(&devices).Error; err != nil {
+		return respondPageError(c, err)
+	}
+	type panel struct {
+		namedDevice
+		Width       int    `json:"width"`
+		Height      int    `json:"height"`
+		DisplayType string `json:"display_type"`
+	}
+	out := []panel{}
+	for i, named := range namedDevices(devices) {
+		d := devices[i]
+		w, hgt := d.Width, d.Height
+		if (d.Orientation == "portrait" && w > hgt) || (d.Orientation == "landscape" && w < hgt) {
+			w, hgt = hgt, w
+		}
+		out = append(out, panel{named, w, hgt, d.DisplayType})
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
 // Save adds a page, or changes the one named in the path.
 // POST /api/pages, PUT /api/pages/:id
 // body: {name, layout, items: [{zone, widget, size, color, settings}]}, or
-// {name, layout: "html", html}: see docs/PAGE_HTML.md
+// {name, layout: "html", html}: see
+// skills/photoframe-pages/PAGE_HTML.md
 func (h *PagesHandler) Save(c echo.Context) error {
 	var page uint64
 	if number := c.Param("id"); number != "" {

@@ -159,6 +159,9 @@ describe('SecurityTab device tokens', () => {
     user.vm.$emit('update:modelValue', 'pages');
     await flushPromises();
     expect(bodyText()).toContain("can't delete pages");
+    expect(
+      document.querySelector('a[href$="/docs/AI_AGENTS.md"]')
+    ).toBeTruthy();
     await click(findButton('Generate'));
     expect(backend.calls('POST auth/tokens')[0].body).toEqual({
       name: 'A',

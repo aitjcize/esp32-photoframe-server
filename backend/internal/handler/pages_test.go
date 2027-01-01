@@ -459,14 +459,16 @@ func TestKeyForPages(t *testing.T) {
 		}
 	}
 	assert.ElementsMatch(t, []string{
-		"GET /api/widgets", "GET /api/pages", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
+		"GET /api/widgets", "GET /api/pages", "GET /api/pages/frames", "POST /api/pages", "POST /api/pages/html", "PUT /api/pages/:id",
 		"POST /api/layout-preview",
 	}, reached)
 
 	rec = a.request(http.MethodPost, pagesPath, map[string]any{"name": "Mine", "layout": "html", "html": "<p>Hi</p>"}, key)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Contains(t, a.request(http.MethodGet, pagesPath, nil, key).Body.String(), `"Mine"`)
-	_, frame := a.device(model.Device{Name: "Hall"})
+	_, frame := a.device(model.Device{Name: "Hall", Host: "192.0.2.7", Width: 800, Height: 480, Orientation: "portrait", DisplayType: "bw"})
+	assert.JSONEq(t, `[{"id":1,"name":"Hall","width":480,"height":800,"display_type":"bw"}]`,
+		a.request(http.MethodGet, pagesPath+"/frames", nil, key).Body.String(), "and nothing else of them")
 	assert.Equal(t, http.StatusForbidden, a.request(http.MethodGet, pagesPath, nil, frame).Code, "a frame's key")
 }
 

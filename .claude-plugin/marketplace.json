@@ -1,0 +1,12 @@
+{
+  "name": "esp32-photoframe",
+  "owner": { "name": "ESP32 PhotoFrame" },
+  "description": "Skills for AI agents that work with ESP32 PhotoFrame",
+  "plugins": [
+    {
+      "name": "photoframe-pages",
+      "source": "./skills/photoframe-pages",
+      "description": "Design pages for an e-paper photo frame, see how they look and save them to your ESP32 PhotoFrame Server"
+    }
+  ]
+}

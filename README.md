@@ -82,6 +82,10 @@ It installs the server as a service on port 9607, with its data in `/opt/photofr
 
 The [ESP Frame app](https://github.com/aitjcize/esp32-photoframe-app) does most of this from your phone, too.
 
+## Design pages with an AI agent
+
+Describe the page you would like, and Claude Code or Codex designs it, looks at how it comes out on e-paper and saves it to your server. It can only work on pages, and doesn't see your photos, calendars or Home Assistant. [Set it up in three steps](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
+
 ## Photo sources
 
 | Source | What you can show | Support |

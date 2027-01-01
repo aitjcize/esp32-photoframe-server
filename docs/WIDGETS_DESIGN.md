@@ -74,7 +74,7 @@ landscape panel don't carry over to a 1200×1600 portrait one. A layout with mor
 zones can be added later without changing any widget.
 
 **Your own HTML.** A page can also be HTML and CSS its owner wrote, with
-`<widget type="core/date">` where a widget goes. `docs/PAGE_HTML.md` is the guide,
+`<widget type="core/date">` where a widget goes. `skills/photoframe-pages/PAGE_HTML.md` is the guide,
 for people and for their assistants: an agent writes the page as text, and the
 server says what is wrong with it, by line, and answers with a picture.
 
@@ -400,7 +400,13 @@ first. Elsewhere, a folder placed there also works.
   each panel type, using the real colors and dithering, and writes PNG files. The
   agent looks at them and improves its work.
 
-**One skill,** `build-widget`, in the server repo:
+**A skill for pages,** `skills/photoframe-pages/`, is there already: an agent
+designs a page in HTML, looks at previews and saves it with the token for pages.
+[AI_AGENTS.md](AI_AGENTS.md) is its guide. `.claude-plugin/marketplace.json`
+offers it to both Claude Code and Codex.
+
+**One for widgets,** `build-widget`, follows when people's own widgets can be
+installed:
 
 - the format, with three complete examples
 - rules for e-paper: few colors, no thin or gray small text, minimum text sizes,
@@ -426,7 +432,7 @@ server version, and has "Copy instructions" for assistants that can't use skills
 install `local/` widgets and nothing else. Previews use sample data. Real entity
 names and values are sent only if the user turned that on for the token, because
 they may end up with an AI company. There is such a token for pages
-(`api_keys.scope`, see [PAGE_HTML.md](PAGE_HTML.md#over-the-api)): it reaches a
+(`api_keys.scope`, see [PAGE_HTML.md](../skills/photoframe-pages/PAGE_HTML.md#over-the-api)): it reaches a
 fixed list of routes, and its previews always use sample data.
 
 ## Order of work
