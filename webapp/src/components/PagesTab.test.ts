@@ -163,8 +163,13 @@ const pick = async (text: string) => {
 const more = async (name: string) => {
   // Or else this closes the menu that is still open from before
   await vi.waitFor(() => expect(inMenu()).toHaveLength(0));
-  await click(labelled(`More for ${name}`));
-  await flushPromises();
+  const button = labelled(`More for ${name}`);
+  // On a busy machine a click can come while the last menu still closes
+  await vi.waitFor(async () => {
+    if (button.getAttribute('aria-expanded') !== 'true') await click(button);
+    await flushPromises();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+  });
 };
 const start = async (template: string) => {
   await click(findButton('Add page'));
