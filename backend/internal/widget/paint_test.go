@@ -2,6 +2,7 @@ package widget
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/jpeg"
 	"image/png"
 	"net"
 	"net/http"
@@ -280,7 +282,7 @@ func TestSampleKeepsTheLook(t *testing.T) {
 func TestPreviewHasNoWidgetCode(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
-	html, _, err := p.PreviewHTML(context.Background(), scene(LayoutOverlay, 800, 480,
+	html, err := p.PreviewHTML(context.Background(), scene(LayoutOverlay, 800, 480,
 		Item{Zone: ZoneStart, Widget: custom(`<b>Hello</b><script>window.name = "x"</script>`)}))
 	require.NoError(t, err)
 	assert.NotContains(t, html, "<script")
@@ -659,25 +661,119 @@ func TestPhotoCard(t *testing.T) {
 	show()
 }
 
+// A preview only opens a page for a widget that changed since the last one.
+func TestPreviewRemembersWidgets(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	card := func(title string, color string) Item {
+		return Item{Zone: ZoneCards, Widget: Find(HAValue), Sample: true, Color: color, Settings: map[string]any{"title": title}}
+	}
+	draw := func(s Scene) (image.Image, []Box) {
+		shot, boxes, _, err := p.PreviewJPEG(context.Background(), s)
+		require.NoError(t, err)
+		img, err := jpeg.Decode(bytes.NewReader(shot))
+		require.NoError(t, err)
+		return img, boxes
+	}
+	steps := func() int { return len(p.memo.known) }
+	first, boxes := draw(scene(LayoutDashboard, 800, 480, card("Attic", ""), card("Cellar", "")))
+	once := steps()
+	again, same := draw(scene(LayoutDashboard, 800, 480, card("Attic", ""), card("Cellar", "")))
+	assert.Equal(t, once, steps(), "nothing was asked again")
+	assert.Equal(t, first, again)
+	assert.Equal(t, boxes, same)
+
+	_, boxes = draw(scene(LayoutDashboard, 800, 480, card("Attic", ""), card("Garden", "")))
+	assert.Equal(t, once+once/2, steps(), "only the one that changed")
+	assert.Contains(t, boxes[1].Text, "Garden")
+	// Of another size: the same page, taken further
+	wide := card("Attic", "")
+	wide.Card = CardWide
+	_, boxes = draw(scene(LayoutDashboard, 800, 480, wide, card("Cellar", "")))
+	assert.Greater(t, boxes[0].Width, 1.2*boxes[1].Width)
+
+	p2 := painter(t)
+	shot, _, _, err := p2.PreviewJPEG(context.Background(), scene(LayoutDashboard, 800, 480, wide, card("Cellar", "")))
+	require.NoError(t, err)
+	fresh, err := jpeg.Decode(bytes.NewReader(shot))
+	require.NoError(t, err)
+	now, _ := draw(scene(LayoutDashboard, 800, 480, wide, card("Cellar", "")))
+	assert.Equal(t, fresh, now, "as one that remembers nothing draws it")
+
+	before := steps()
+	_ = paint(t, p, scene(LayoutDashboard, 800, 480, card("Hall", "")))
+	assert.Equal(t, before, steps(), "not for a frame")
+}
+
+// The first answer is forgotten before the later ones. Its page is open then
+// when it comes to one that is remembered, and has to be brought along.
+func TestPreviewWithStepsForgotten(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutDashboard, 800, 480, Item{Zone: ZoneCards, Widget: Find(HAValue), Sample: true, Settings: map[string]any{"title": "Attic"}})
+	draw := func() []byte {
+		shot, _, whole, err := p.PreviewJPEG(context.Background(), s)
+		require.NoError(t, err)
+		assert.True(t, whole)
+		return shot
+	}
+	first := draw()
+	require.Greater(t, p.memo.used.Len(), 2)
+	for _, one := range []*list.Element{p.memo.used.Front(), p.memo.used.Back()} {
+		delete(p.memo.known, p.memo.used.Remove(one).(answer).key)
+	}
+	assert.True(t, bytes.Equal(first, draw()))
+}
+
+// It says so when something is missing, for it to be drawn again.
+func TestPreviewNotWhole(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	weather := Item{Zone: ZoneCards, Widget: Find(Weather), Settings: map[string]any{"place": map[string]any{"lat": 1, "lon": 2}}}
+	whole := func(items ...Item) bool {
+		_, _, whole, err := p.PreviewJPEG(context.Background(), scene(LayoutDashboard, 800, 480, items...))
+		require.NoError(t, err)
+		return whole
+	}
+	assert.False(t, whole(weather), "nobody knows the weather")
+	weather.Sample = true
+	assert.True(t, whole(weather))
+}
+
+func TestMemoHasALimit(t *testing.T) {
+	var m memo
+	for i := range 4 {
+		m.add(fmt.Sprint(i), make([]byte, memoRoom/3))
+		m.get("0") // Used all the time
+	}
+	_, ok := m.get("0")
+	assert.True(t, ok)
+	_, ok = m.get("1")
+	assert.False(t, ok)
+	assert.LessOrEqual(t, m.size, memoRoom)
+	assert.Len(t, m.known, m.used.Len())
+}
+
 // The boxes tell where to tap an item in a preview.
 func TestPreviewBoxes(t *testing.T) {
 	t.Parallel()
 	p := painter(t)
 	s := scene(LayoutPanel, 800, 480, Item{Zone: ZoneStart, Widget: Find(Date)}, Item{Zone: ZonePhoto, Widget: Find(Photo)})
-	html, boxes, err := p.PreviewHTML(context.Background(), s)
+	s.Photo = solid(800, 480, blue)
+	shot, boxes, _, err := p.PreviewJPEG(context.Background(), s)
 	require.NoError(t, err)
-	assert.Contains(t, html, `base64,"`, "for the browser to fill in")
+	img, err := jpeg.Decode(bytes.NewReader(shot))
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 800, 480), img.Bounds())
+	assert.True(t, isBlue(img, 100, 100), "the photo is on it")
 	require.Len(t, boxes, 2)
 	assert.Equal(t, Box{Item: 1, Width: 640, Height: 480}, boxes[0], "the photo, below the others")
 	assert.Equal(t, 0, boxes[1].Item)
 	assert.Greater(t, boxes[1].X, 640.0)
-	s.SendPhoto = true
-	html, _, err = p.PreviewHTML(context.Background(), s)
-	require.NoError(t, err)
-	assert.NotContains(t, html, `base64,"`)
+	assert.NotEmpty(t, boxes[1].Text)
 
 	card := Item{Zone: ZoneCards, Widget: Find(Date)}
-	_, boxes, err = p.PreviewHTML(context.Background(), scene(LayoutDashboard, 800, 480, card, Item{Zone: ZoneCards, Widget: custom("")}, card))
+	_, boxes, _, err = p.PreviewJPEG(context.Background(), scene(LayoutDashboard, 800, 480, card, Item{Zone: ZoneCards, Widget: custom("")}, card))
 	require.NoError(t, err)
 	require.Len(t, boxes, 2)
 	assert.Equal(t, []int{0, 2}, []int{boxes[0].Item, boxes[1].Item}, "not one that shows nothing")

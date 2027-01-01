@@ -45,8 +45,7 @@ const addWidget = async (page: Page, widget: string) => {
   await editorOf(page).getByRole('button', { name: 'Add widget' }).click();
   await menuItem(page, widget).click();
 };
-const previewIn = (from: Locator) =>
-  from.frameLocator('iframe[title="How the picture is laid out"]');
+const previewIn = (from: Locator) => from.locator('img.picture');
 
 test('a page is made once, and each frame has its own on it', async ({
   app,
@@ -76,14 +75,12 @@ test('a page is made once, and each frame has its own on it', async ({
   // Two come with the server
   await app.getByRole('tab', { name: 'Pages' }).click();
   await expect(app.locator('.page-tile')).toHaveCount(2);
-  await expect(
-    previewIn(pageTile(app, 'Full photo')).locator('img.widget').first()
-  ).toBeVisible({ timeout: 30_000 });
-  await expect(
-    previewIn(pageTile(app, 'Photo with info panel'))
-      .locator('img.widget')
-      .first()
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(previewIn(pageTile(app, 'Full photo'))).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(previewIn(pageTile(app, 'Photo with info panel'))).toBeVisible({
+    timeout: 30_000,
+  });
   await look('pages');
 
   await app.getByRole('button', { name: 'Add page' }).click();
@@ -132,7 +129,7 @@ test('a page is made once, and each frame has its own on it', async ({
   await choose(app, schedule.getByLabel('Shows'), 'Chart');
   await schedule.getByLabel('Entity', { exact: true }).fill('Living room');
   await menuItem(app, 'Living room').click();
-  await expect(previewIn(schedule).locator('img[alt*="Milk"]')).toHaveCount(1, {
+  await expect(previewIn(schedule)).toHaveAttribute('alt', /Milk/, {
     timeout: 30_000,
   });
   await look('setup-widget');
@@ -230,7 +227,7 @@ test('a frame without schedules moves its overlay to a page', async ({
   );
   const calendar = d.locator('.v-list-item').filter({ hasText: 'Calendar' });
   await expect(calendar).toContainText('Not shown');
-  await expect(previewIn(d).locator('img.widget').first()).toBeVisible({
+  await expect(previewIn(d)).toBeVisible({
     timeout: 30_000,
   });
   await testInfo.attach('old-page', {

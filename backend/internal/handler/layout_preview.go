@@ -21,8 +21,10 @@ import (
 // weather and events. See widget.Painter.PreviewHTML for where the photo
 // goes.
 // POST /api/layout-preview  body: the frame's size, orientation and layout
-// settings, named as in /api/devices -> {html, width, height}, for a page also
-// boxes: [{item, x, y, width, height}]
+// settings, named as in /api/devices -> {html, width, height}. A page comes as
+// a picture, with where its items are and what they say: {image (JPEG in
+// base64), width, height, boxes: [{item, x, y, width, height, text}], old}.
+// old: drawn a while ago, ask again with fresh: true for how it is now.
 func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	var req struct {
 		Width             int    `json:"width"`
@@ -45,6 +47,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 			Items  []model.PageItem `json:"items"`
 		} `json:"page"`
 		DisplayType string `json:"display_type"`
+		Fresh       bool   `json:"fresh"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -64,16 +67,25 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 		ShowDate: req.ShowDate, ShowPhotoDate: req.ShowPhotoDate,
 		ShowWeather: req.ShowWeather, ShowCalendar: req.ShowCalendar,
 	}
-	page := service.ClassicPage(device)
+	colors := service.ColorModelFor(&model.Device{DisplayType: req.DisplayType})
 	if req.Page != nil {
 		checked, err := service.CheckedPage(h.db, req.Page.Layout, req.Page.Items)
 		if err != nil {
 			return respondPageError(c, err)
 		}
-		page = service.WidgetPage(checked)
+		drawn, err := h.pages.PreviewPage(c.Request().Context(), service.WidgetPage(checked), service.PagePicture{
+			DisplayMode: req.DisplayMode, Width: w, Height: hgt, Colors: colors,
+		}, req.Fresh)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, err.Error())
+		}
+		return c.JSON(http.StatusOK, map[string]any{
+			"image": drawn.JPEG, "width": w, "height": hgt, "boxes": drawn.Boxes, "old": drawn.Old,
+		})
 	}
+	page := service.ClassicPage(device)
 	bars := ""
-	if req.Page == nil && len(page.Items) == 0 && widget.HasPhoto(page.Layout) {
+	if len(page.Items) == 0 && widget.HasPhoto(page.Layout) {
 		// Nothing to show: the converter makes the picture from the photo alone
 		page.Layout = widget.LayoutOverlay
 		bars = "white"
@@ -90,23 +102,14 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	pic := service.PagePicture{
 		Photo: photo, Taken: service.PhotoTaken{At: &taken, Local: true},
 		DisplayMode: req.DisplayMode, Width: w, Height: hgt,
-		Colors: service.ColorModelFor(&model.Device{DisplayType: req.DisplayType}),
+		Colors: colors,
 	}
-	answer := map[string]any{"width": w, "height": hgt}
-	var html string
-	if req.Page != nil {
-		var boxes []widget.Box
-		html, boxes, err = h.pages.PreviewPage(c.Request().Context(), page, pic, bars)
-		answer["boxes"] = boxes
-	} else {
-		html, err = h.pages.Preview(c.Request().Context(), page, pic, bars,
-			weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
-	}
+	html, err := h.pages.Preview(c.Request().Context(), page, pic, bars,
+		weather.CurrentWeather{Temperature: 21.5, WeatherCode: 2, Humidity: 48}, sampleEvents(now))
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, err.Error())
 	}
-	answer["html"] = html
-	return c.JSON(http.StatusOK, answer)
+	return c.JSON(http.StatusOK, map[string]any{"html": html, "width": w, "height": hgt})
 }
 
 func bindPhoto(data []byte) (image.Image, error) {

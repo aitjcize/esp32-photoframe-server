@@ -190,40 +190,103 @@ describe('LayoutPreview', () => {
     expect(page()!.getAttribute('srcdoc')).toContain('PHOTO');
   });
 
-  it('previews a page of widgets, without a photo if it has none', async () => {
-    const dashboard = { layout: 'dashboard', items: [] };
-    const backend = await mountPreview({ page: dashboard });
-    expect(backend.calls('POST layout-preview')).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(300);
-    await settle();
-    expect(backend.calls('POST layout-preview')[0].body).toEqual({
-      ...settings,
-      page: dashboard,
+  const drawing = (image: string, more = {}) => ({
+    data: { image, width: 600, height: 360, boxes: [], old: false, ...more },
+  });
+  async function mountPage(reply: any, props = {}, slots = {}) {
+    const backend = fakeBackend({ 'POST layout-preview': reply });
+    wrapper = mountWithVuetify(LayoutPreview, {
+      props: { settings, page: { layout: 'dashboard', items: [] }, ...props },
+      slots,
     });
+    await vi.advanceTimersByTimeAsync(0);
+    await flushPromises();
+    return backend;
+  }
+  const picture = () => document.querySelector('.picture')?.getAttribute('src');
+
+  it('shows a page as the server draws it, without waiting', async () => {
+    const backend = await mountPage(drawing('PAGE'));
+    expect(backend.calls('POST layout-preview').map((c) => c.body)).toEqual([
+      { ...settings, page: { layout: 'dashboard', items: [] }, fresh: false },
+    ]);
+    expect(picture()).toBe('data:image/jpeg;base64,PAGE');
+    expect(page()).toBeNull();
+    expect(document.querySelector('.busy')).toBeNull();
     // Its photos are up to the server
     expect(loaded).toEqual([]);
   });
 
+  it('shows one drawn before until there is a new one', async () => {
+    let done = (_: any) => {};
+    const backend = await mountPage(({ body }: any) =>
+      body.fresh
+        ? new Promise((resolve) => (done = resolve))
+        : drawing('OLD', { old: true })
+    );
+    expect(picture()).toContain('OLD');
+    expect(document.querySelector('.busy')).not.toBeNull();
+    expect(backend.calls('POST layout-preview')).toHaveLength(2);
+    done(drawing('NEW'));
+    await flushPromises();
+    expect(picture()).toContain('NEW');
+    expect(document.querySelector('.busy')).toBeNull();
+    expect(backend.calls('POST layout-preview')).toHaveLength(2);
+  });
+
+  it('shows nothing of the other kind when it is given a page', async () => {
+    await mountPage(drawing('PAGE'), {}, { default: () => h('p', 'boxes') });
+    expect(document.body.textContent).toContain('boxes');
+    fakeBackend({
+      'POST layout-preview': { data: { html, width: 480, height: 800 } },
+    });
+    await wrapper.setProps({ page: undefined });
+    await settle();
+    expect(page()).not.toBeNull();
+    expect(picture()).toBeUndefined();
+    expect(document.body.textContent).not.toContain('boxes');
+    fakeBackend({ 'POST layout-preview': new Promise(() => {}) as any });
+    await wrapper.setProps({ page: { layout: 'dashboard', items: [] } });
+    await settle();
+    expect(page()).toBeNull();
+  });
+
+  it('draws a page once for what is typed into it', async () => {
+    const backend = await mountPage(drawing('PAGE'));
+    for (const title of ['A', 'At', 'Att']) {
+      await wrapper.setProps({
+        page: {
+          layout: 'dashboard',
+          items: [{ zone: 'cards', widget: 'core/date', settings: { title } }],
+        },
+      });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    const asked = backend.calls('POST layout-preview');
+    expect(asked).toHaveLength(2);
+    expect(asked[1].body.page.items[0].settings.title).toBe('Att');
+  });
+
   it('says where each widget is, in the size it is shown', async () => {
     const date = { zone: 'start', widget: 'core/date', settings: {} };
-    const page = { layout: 'dashboard', items: [date] };
-    const backend = await mountPreview(
-      { page },
+    await mountPage(
+      drawing('PAGE', {
+        boxes: [
+          { item: 0, x: 20, y: 40, width: 100, height: 60, text: 'Friday 1' },
+        ],
+      }),
+      { page: { layout: 'dashboard', items: [date] } },
       {
         default: ({ boxes }: any) =>
           boxes.map((b: any) => h('i', { style: b.style }, b.item.widget)),
       }
     );
-    backend.routes['POST layout-preview'] = {
-      data: {
-        html,
-        width: 600,
-        height: 360,
-        boxes: [{ item: 0, x: 20, y: 40, width: 100, height: 60 }],
-      },
-    };
-    await vi.advanceTimersByTimeAsync(400);
-    await settle();
+    // For who can't see the picture
+    expect(document.querySelector('.picture')!.getAttribute('alt')).toBe(
+      'Friday 1'
+    );
     const box = document.querySelector('i')!;
     expect(box.textContent).toBe('core/date');
     expect(box.getAttribute('style')).toBe(
@@ -232,23 +295,17 @@ describe('LayoutPreview', () => {
   });
 
   it('tells what is wrong with a page, until it is right', async () => {
-    const backend = await mountPreview();
-    backend.routes['POST layout-preview'] = {
+    const backend = await mountPage({
       status: 400,
       data: { error: 'invalid page: Chart: Hours: out of range' },
-    };
-    await wrapper.setProps({ page: { layout: 'dashboard', items: [] } });
-    await vi.advanceTimersByTimeAsync(400);
-    await settle();
+    });
     expect(wrapper.emitted('problem')?.at(-1)).toEqual([
       'invalid page: Chart: Hours: out of range',
     ]);
-    backend.routes['POST layout-preview'] = {
-      data: { html, width: 480, height: 800 },
-    };
+    backend.routes['POST layout-preview'] = drawing('PAGE');
     await wrapper.setProps({ page: { layout: 'dashboard', items: [] } });
-    await vi.advanceTimersByTimeAsync(400);
-    await settle();
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
     expect(wrapper.emitted('problem')?.at(-1)).toEqual(['']);
   });
 });

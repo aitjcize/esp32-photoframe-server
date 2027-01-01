@@ -869,23 +869,23 @@ test('a page is previewed as the server lays it out', async ({
   const f = await frame({ name: 'Hall', config: fromStorage });
   await addFrame(app, f.host);
   const d = dialog(app);
-  const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
+  const preview = d.locator('img.picture');
   await showPage(app, 'Full photo');
-  await expect(preview.locator('.overlay')).toBeVisible();
-  await expect(preview.locator('img.widget').first()).toBeVisible();
+  await expect(preview).toBeVisible();
+  const first = await preview.getAttribute('src');
   await choose(
     app,
     d.getByLabel('Page', { exact: true }),
     'Photo with info panel'
   );
-  await expect(preview.locator('.layout-side_panel .info-panel')).toBeVisible();
+  await expect(preview).not.toHaveAttribute('src', first!);
 
   // All of it, also on a phone
   const whole = async () => {
     const box = d.locator('.layout-preview-box');
     await box.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await expect(box).toBeInViewport({ ratio: 0.99 });
-    const page = (await box.locator('iframe').boundingBox())!;
+    const page = (await preview.boundingBox())!;
     const { width, height } = (await box.boundingBox())!;
     expect(Math.abs(page.width - width)).toBeLessThan(2);
     expect(Math.abs(page.height - height)).toBeLessThan(2);

@@ -119,7 +119,9 @@ async function mountTab(over: Record<string, any> = {}, props: object = {}) {
   backend = fakeBackend({
     'GET pages': { data: [morning, evening] },
     'GET widgets': { data: answer },
-    'POST layout-preview': { data: { html: '', width: 800, height: 480 } },
+    'POST layout-preview': {
+      data: { image: '', width: 800, height: 480, boxes: [], old: false },
+    },
     ...over,
   });
   wrapper = mountWithVuetify(PagesTab, {

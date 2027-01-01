@@ -14,7 +14,6 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	xdraw "golang.org/x/image/draw"
@@ -291,64 +290,14 @@ func covering(photo image.Image, w, h int) image.Image {
 	return out
 }
 
-const (
-	previewPhotoKept = 10 * time.Minute
-	maxPreviewPhotos = 24
-)
-
-// previewPhotos keeps the photos of previews for a while: a preview is drawn
-// again for each change made to a page.
-type previewPhotos struct {
-	mu   sync.Mutex
-	kept map[string]*previewPhoto
-}
-
-type previewPhoto struct {
-	at   time.Time
-	once sync.Once
-	got  *imagesource.Response
-	err  error
-}
-
-func (c *previewPhotos) get(key string, fetch func() (*imagesource.Response, error)) (*imagesource.Response, error) {
-	c.mu.Lock()
-	one := c.kept[key]
-	if one == nil || time.Since(one.at) > previewPhotoKept {
-		if c.kept == nil {
-			c.kept = map[string]*previewPhoto{}
-		}
-		oldest := ""
-		for k, v := range c.kept {
-			if oldest == "" || v.at.Before(c.kept[oldest].at) {
-				oldest = k
-			}
-		}
-		if len(c.kept) >= maxPreviewPhotos {
-			delete(c.kept, oldest)
-		}
-		one = &previewPhoto{at: time.Now()}
-		c.kept[key] = one
-	}
-	c.mu.Unlock()
-	one.once.Do(func() { one.got, one.err = fetch() })
-	if one.err != nil {
-		// Asked again next time
-		c.mu.Lock()
-		if c.kept[key] == one {
-			delete(c.kept, key)
-		}
-		c.mu.Unlock()
-	}
-	return one.got, one.err
-}
-
 // samplesOnly are sources a preview doesn't ask: one costs money, and the
 // others move a frame's own picture on.
 var samplesOnly = []string{model.SourceAIGeneration, model.SourceFractal, model.SourceDLA}
 
 // previewPhotosOf puts photos on a page for a preview, without counting them
 // as shown: an example where there is none to be had.
-func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) {
+func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) (all bool) {
+	all = true
 	seen := map[string]int{}
 	for i := range page.Items {
 		item := &page.Items[i]
@@ -363,7 +312,8 @@ func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) {
 			seen[string(raw)]++
 			key := strings.Join([]string{string(raw), fmt.Sprint(w, h, seen[string(raw)])}, "|")
 			var got *imagesource.Response
-			got, err = p.previews.get(key, func() (*imagesource.Response, error) {
+			// Kept: a preview is drawn again for each change to a page
+			got, err = p.previewPhotos.get(key, func() (*imagesource.Response, error) {
 				got, err := p.fetchPhoto(choice, choice.frame(model.Device{}, 0), w, h, nil)
 				if err != nil {
 					return nil, err
@@ -378,6 +328,7 @@ func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) {
 				continue
 			}
 			log.Printf("preview of a page: no photo: %v", err)
+			all = false
 		}
 		if item.Zone == widget.ZonePhoto {
 			pic.Photo = widget.SamplePhoto()
@@ -387,4 +338,5 @@ func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) {
 			item.Sample = true
 		}
 	}
+	return all
 }

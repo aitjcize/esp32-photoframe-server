@@ -65,6 +65,7 @@ func (w *Widget) ours() bool { return strings.HasPrefix(w.ID, "core/") }
 type Painter struct {
 	browser *browser
 	font    string // The icons, in base64
+	memo    memo   // Of previews
 	// limit is how long a step of a widget may take
 	limit func(w *Widget) time.Duration
 }
@@ -124,6 +125,8 @@ type Drawn struct {
 	Dropped  int      // [data-drop] elements left out for want of room
 	Cut      bool     // Part of it is outside its space
 	Problems []string // Errors in its code, and what it wasn't allowed to do
+
+	noData bool // Some of it could not be fetched
 }
 
 // Paint draws the scene. A widget that fails is left out.
@@ -154,36 +157,62 @@ func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
 // height. The widgets in it are pictures, so none of their code runs there. It
 // has no photo without SendPhoto: each one's address is
 // "data:image/jpeg;base64,", for the browser to put one there. The scene's only
-// decides where cover crops it. The boxes are where its items are.
-func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, []Box, error) {
+// decides where cover crops it.
+func (p *Painter) PreviewHTML(ctx context.Context, scene Scene) (string, error) {
 	if len(scene.Items) == 0 {
 		if err := scene.Check(); err != nil {
-			return "", nil, err
+			return "", err
 		}
-		html, err := scene.html(func(int) bool { return true })
-		return html, nil, err
+		return scene.html(func(int) bool { return true })
 	}
 	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
 	defer cancel()
 	page, _, done, err := p.compose(ctx, &scene)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	defer done()
-	boxes := []Box{}
+	html, err := page.HTML()
+	if err != nil {
+		return "", fmt.Errorf("failed to read the page: %w", err)
+	}
+	return "<!DOCTYPE html>\n" + html, nil
+}
+
+// PreviewJPEG is the scene as a picture, with where its items are. It is not
+// whole if a widget was left out or got no data.
+func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, boxes []Box, whole bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
+	defer cancel()
+	scene.SendPhoto, scene.Preview = true, true
+	page, items, done, err := p.compose(ctx, &scene)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	defer done()
+	boxes = []Box{}
 	if err := call(page, layoutJS, "boxes", &boxes); err != nil {
-		return "", nil, fmt.Errorf("failed to read the page: %w", err)
+		return nil, nil, false, fmt.Errorf("failed to read the page: %w", err)
 	}
 	for i, item := range scene.Items {
 		if item.Zone == ZonePhoto {
 			boxes = slices.Insert(boxes, 0, photoBox(boxes, i)...)
 		}
 	}
-	html, err := page.HTML()
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to read the page: %w", err)
+	boxes = slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 })
+	for i := range boxes {
+		boxes[i].Text = items[boxes[i].Item].Text
 	}
-	return "<!DOCTYPE html>\n" + html, slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 }), nil
+	quality := 88
+	shot, err = page.Screenshot(false, &proto.PageCaptureScreenshot{
+		Format: proto.PageCaptureScreenshotFormatJpeg, Quality: &quality,
+		Clip: &proto.PageViewport{Width: float64(scene.Width), Height: float64(scene.Height), Scale: 1},
+	})
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("failed to take screenshot: %w", err)
+	}
+	whole = !slices.ContainsFunc(items, func(d Drawn) bool { return d.Err != nil || d.noData })
+	return shot, boxes, whole, nil
 }
 
 // Box is where an item is on the page, in px.
@@ -193,6 +222,7 @@ type Box struct {
 	Y      float64 `json:"y"`
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
+	Text   string  `json:"text"` // What it says
 }
 
 // photoBox is the box of the page's photo, which the page calls item -1.
@@ -320,39 +350,109 @@ type drawing struct {
 	Drawn
 	widget *Widget
 	card   bool // As large as its card, whatever it shows
-	page   *rod.Page
+	html   string
+	ctx    context.Context // For how long it may be worked on
+	open   func() (*rod.Page, error)
+	page   *rod.Page // Once something has to be asked of it
 	limit  time.Duration
 	span   span
 	free   func()
+
+	// Nil to ask it each time
+	memo *memo
+	key  string
+	// What it was asked so far
+	steps []string
+}
+
+// script runs one of the functions of js, and is the JSON of what it returns.
+func script(js, function string, args ...any) (string, error) {
+	params, err := json.Marshal(append([]any{}, args...))
+	return fmt.Sprintf(`async () => JSON.stringify(await %s.%s(...%s) ?? null)`,
+		strings.TrimSpace(js), function, params), err
+}
+
+// run is what a step answers on a page.
+func run(page *rod.Page, step string) ([]byte, error) {
+	res, err := page.Eval(step)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(res.Value.Str()), nil
 }
 
 // call runs one of the functions of js on a page.
 func call(page *rod.Page, js, function string, out any, args ...any) error {
-	params, err := json.Marshal(append([]any{}, args...))
+	step, err := script(js, function, args...)
 	if err != nil {
 		return err
 	}
-	res, err := page.Eval(fmt.Sprintf(`async () => JSON.stringify(await %s.%s(...%s) ?? null)`,
-		strings.TrimSpace(js), function, params))
-	if err != nil {
+	said, err := run(page, step)
+	if err != nil || out == nil {
 		return err
 	}
-	if out == nil {
-		return nil
-	}
-	return json.Unmarshal([]byte(res.Value.Str()), out)
+	return json.Unmarshal(said, out)
 }
 
 func (d *drawing) call(function string, out any, args ...any) error {
-	page := d.page.Timeout(d.limit)
-	defer page.CancelTimeout()
-	return call(page, widgetJS, function, out, args...)
+	step, err := script(widgetJS, function, args...)
+	if err != nil {
+		return err
+	}
+	said, err := d.ask(step, func(page *rod.Page) ([]byte, error) { return run(page, step) })
+	if err != nil || out == nil {
+		return err
+	}
+	return json.Unmarshal(said, out)
 }
 
-func (d *drawing) fill(html string) error {
-	page := d.page.Timeout(d.limit)
+// ask is what the widget answered to the same steps before, or else does this
+// one. Once its page is open it does each: the next ones build on it.
+func (d *drawing) ask(step string, do func(*rod.Page) ([]byte, error)) ([]byte, error) {
+	if d.memo != nil {
+		d.key = after(d.key, step)
+		if d.page == nil {
+			if said, ok := d.memo.get(d.key); ok {
+				d.steps = append(d.steps, step)
+				return said, nil
+			}
+		}
+	}
+	if err := d.start(); err != nil {
+		return nil, err
+	}
+	var said []byte
+	err := d.timed(func(page *rod.Page) (err error) { said, err = do(page); return })
+	if err == nil && d.memo != nil {
+		d.memo.add(d.key, said)
+	}
+	return said, err
+}
+
+func (d *drawing) timed(do func(*rod.Page) error) error {
+	page := d.page.Context(d.ctx).Timeout(d.limit)
 	defer page.CancelTimeout()
-	return page.SetDocumentContent(html)
+	return do(page)
+}
+
+// start opens its page, and brings it to where the steps remembered left it.
+func (d *drawing) start() (err error) {
+	if d.page != nil {
+		return nil
+	}
+	if d.page, err = d.open(); err != nil {
+		return err
+	}
+	// From here on it is the widget's own time
+	if err := d.timed(func(page *rod.Page) error { return page.SetDocumentContent(d.html) }); err != nil {
+		return err
+	}
+	for _, step := range d.steps {
+		if err := d.timed(func(page *rod.Page) error { _, err := run(page, step); return err }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fail leaves it out: the others are drawn without it
@@ -404,6 +504,13 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		<-p.browser.scenes
 		return nil, nil, nil, fmt.Errorf("renderer not available: %w", err)
 	}
+	// The page and our own widgets share a session: each takes a while to open
+	ours, closeOurs, err := session(ctx, r)
+	if err != nil {
+		leave()
+		<-p.browser.scenes
+		return nil, nil, nil, err
+	}
 	drawings := make([]*drawing, len(s.Items))
 	for i, item := range s.Items {
 		drawings[i] = &drawing{widget: item.Widget, card: item.Zone == ZoneCards, limit: p.limit(item.Widget), free: func() {}}
@@ -421,7 +528,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 	})
 	defer freeAll()
 	// Its pages are closed before another picture gets its turn
-	done := func() { freeAll(); leave(); <-p.browser.scenes }
+	done := func() { freeAll(); closeOurs(); leave(); <-p.browser.scenes }
 	othersCtx, cancelOthers := context.WithTimeout(ctx, readyLimit)
 	defer cancelOthers()
 	each(drawings, func(i int, d *drawing) error {
@@ -436,14 +543,20 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		if until.Err() != nil {
 			return fmt.Errorf("no time left after the other widgets")
 		}
-		page, closePage, err := open(ctx, r, s.Width, s.Height)
-		if err != nil {
-			return err
+		d.html, d.ctx = html, until
+		d.open = func() (*rod.Page, error) {
+			if d.widget.ours() {
+				return open(ours, s.Width, s.Height)
+			}
+			alone, closeAlone, err := session(ctx, r)
+			if err != nil {
+				return nil, err
+			}
+			d.free = closeAlone
+			return open(alone, s.Width, s.Height)
 		}
-		d.page, d.free = page.Context(until), closePage
-		// From here on it is the widget's own time
-		if err := d.fill(html); err != nil {
-			return err
+		if s.Preview {
+			d.memo, d.key = &p.memo, after(fmt.Sprint(s.Width, s.Height), html)
 		}
 		var ready struct {
 			span
@@ -462,34 +575,34 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		done()
 		return nil, nil, nil, err
 	}
-	host, closeHost, err := open(ctx, r, s.Width, s.Height)
+	host, err := open(ours, s.Width, s.Height)
 	if err != nil {
 		done()
 		return nil, nil, nil, err
 	}
-	closeAll := func() { closeHost(); done() }
 	if err := host.SetDocumentContent(html); err != nil {
-		closeAll()
+		done()
 		return nil, nil, nil, fmt.Errorf("failed to set page content: %w", err)
 	}
 	layCtx, cancelLay := context.WithTimeout(ctx, layLimit)
 	defer cancelLay()
 	for _, d := range drawings {
-		if d.page != nil && d.widget.ours() {
-			d.page = d.page.Context(ctx)
-		} else if d.page != nil {
-			d.page = d.page.Context(layCtx)
+		if d.ctx = layCtx; d.widget.ours() {
+			d.ctx = ctx
 		}
 	}
 	if err := s.lay(host, drawings); err != nil {
-		closeAll()
+		done()
 		return nil, nil, nil, fmt.Errorf("failed to lay out the page: %w", err)
 	}
 	drawn := make([]Drawn, len(drawings))
 	for i, d := range drawings {
 		drawn[i] = d.Drawn
+		for _, value := range data[i] {
+			drawn[i].noData = drawn[i].noData || isFailed(value)
+		}
 	}
-	return host, drawn, closeAll, nil
+	return host, drawn, done, nil
 }
 
 // lay puts the widgets in their places on the host page.
@@ -638,14 +751,15 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 
 // shoot is the widget as a PNG, see-through where it draws nothing.
 func (d *drawing) shoot(width, height float64) ([]byte, error) {
-	page := d.page.Timeout(d.limit)
-	defer page.CancelTimeout()
-	clear := 0.0
-	if err := (proto.EmulationSetDefaultBackgroundColorOverride{Color: &proto.DOMRGBA{A: &clear}}).Call(page); err != nil {
-		return nil, err
-	}
-	return page.Screenshot(false, &proto.PageCaptureScreenshot{
-		Format: proto.PageCaptureScreenshotFormatPng,
-		Clip:   &proto.PageViewport{Width: width, Height: height, Scale: 1},
+	// The last step: nothing else is asked after it
+	return d.ask(fmt.Sprintf("picture %v %v", width, height), func(page *rod.Page) ([]byte, error) {
+		clear := 0.0
+		if err := (proto.EmulationSetDefaultBackgroundColorOverride{Color: &proto.DOMRGBA{A: &clear}}).Call(page); err != nil {
+			return nil, err
+		}
+		return page.Screenshot(false, &proto.PageCaptureScreenshot{
+			Format: proto.PageCaptureScreenshotFormatPng,
+			Clip:   &proto.PageViewport{Width: width, Height: height, Scale: 1},
+		})
 	})
 }

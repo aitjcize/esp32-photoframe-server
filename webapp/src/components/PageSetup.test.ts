@@ -59,7 +59,9 @@ const mountSetup = async (
   pageId: number | null = 3
 ) => {
   backend = fakeBackend({
-    'POST layout-preview': { data: { html: '', width: 800, height: 480 } },
+    'POST layout-preview': {
+      data: { image: '', width: 800, height: 480, boxes: [], old: false },
+    },
     'GET home-assistant/entities': { data: { connected: true, entities: [] } },
   });
   const pinia = freshPinia();

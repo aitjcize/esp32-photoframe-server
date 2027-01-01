@@ -372,6 +372,8 @@ export interface PageBox {
   y: number;
   width: number;
   height: number;
+  // What it says
+  text: string;
 }
 
 // One thing to enter for a widget; type decides the field (WidgetForm.vue)
@@ -621,16 +623,26 @@ export type LayoutSettings = Pick<
 export const previewLayout = async (
   settings: LayoutSettings,
   // Base64, for cover to keep its faces in view
-  photo?: string,
-  // A page of widgets, in place of the layout settings
-  page?: PageContent
+  photo?: string
 ): Promise<{
   html: string;
   width: number;
   height: number;
-  // Of a page, those below others first
-  boxes?: PageBox[];
-}> => (await api.post('layout-preview', { ...settings, photo, page })).data;
+}> => (await api.post('layout-preview', { ...settings, photo })).data;
+
+// A page as a frame would show it. Without fresh, old tells that it was drawn
+// a while ago.
+export const previewPage = async (
+  settings: LayoutSettings,
+  page: PageContent,
+  fresh: boolean
+): Promise<{
+  image: string; // A JPEG in base64
+  width: number;
+  height: number;
+  boxes: PageBox[]; // Those below others first
+  old: boolean;
+}> => (await api.post('layout-preview', { ...settings, page, fresh })).data;
 
 // Where cover crops a photo (JPEG in base64) to a shape: the share of
 // what is cut off that is cut off at the left and at the top.

@@ -261,22 +261,28 @@ func TestPreviewOfAPage(t *testing.T) {
 		"/api/config":          `{"time_zone":"Asia/Taipei"}`,
 		"/api/states/sensor.a": `{"entity_id":"sensor.a","state":"17.3","attributes":{"friendly_name":"Attic","unit_of_measurement":"°C"}}`,
 	})
-	ask := func(items ...map[string]any) string {
+	ask := func(items ...map[string]any) (said string) {
 		rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{
-			"width": 800, "height": 480, "display_type": "bwry", "page": dashboard(items...)})
+			"width": 800, "height": 480, "display_type": "bwry", "fresh": true, "page": dashboard(items...)})
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		got := decodeJSON[struct {
-			HTML  string
-			Boxes []struct{ Item int }
+			Image []byte
+			Old   *bool
+			Boxes []struct{ Text string }
 		}](t, rec)
+		assert.Equal(t, "image/jpeg", http.DetectContentType(got.Image))
+		require.NotNil(t, got.Old)
+		assert.False(t, *got.Old)
 		assert.Len(t, got.Boxes, len(items))
-		return got.HTML
+		for _, box := range got.Boxes {
+			said += box.Text + "\n"
+		}
+		return said
 	}
-	html := ask(map[string]any{"zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}},
+	said := ask(map[string]any{"zone": "cards", "widget": "core/ha-value", "settings": map[string]any{"entity": "sensor.a"}},
 		map[string]any{"zone": "cards", "widget": "core/ha-todo"})
-	assert.Contains(t, html, "17.3", "what it shows now")
-	assert.Contains(t, html, "Milk", "an example until it has a list")
-	assert.NotContains(t, html, "<script")
+	assert.Contains(t, said, "17.3", "what it shows now")
+	assert.Contains(t, said, "Milk", "an example until it has a list")
 	ask()
 	rec := a.admin(http.MethodPost, "/api/layout-preview", map[string]any{"width": 800, "height": 480,
 		"page": dashboard(map[string]any{"zone": "cards", "widget": "ada/none"})})

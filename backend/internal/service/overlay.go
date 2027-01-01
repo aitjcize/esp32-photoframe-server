@@ -61,15 +61,25 @@ type PagePainter struct {
 	connections *ConnectionManager
 	home        *homeData
 	// For the photos on pages (see UsePhotos)
-	db       *gorm.DB
-	sources  *imagesource.Registry
-	previews previewPhotos
+	db      *gorm.DB
+	sources *imagesource.Registry
+	// What was asked for lately
+	weathers      recent[*weather.CurrentWeather]
+	previewPhotos recent[*imagesource.Response]
+	previewEvents recent[any]
+	drawn         pagePreviews
 }
 
 // NewPagePainter: homeAssistant gives the Home Assistant to read from, nil
 // while there is none.
-func NewPagePainter(painter *widget.Painter, weather *weather.Client, connections *ConnectionManager, homeAssistant func() *homeassistant.Client) *PagePainter {
-	return &PagePainter{painter: painter, weather: weather, connections: connections, home: &homeData{client: homeAssistant}}
+func NewPagePainter(painter *widget.Painter, forecast *weather.Client, connections *ConnectionManager, homeAssistant func() *homeassistant.Client) *PagePainter {
+	return &PagePainter{
+		painter: painter, weather: forecast, connections: connections, home: &homeData{client: homeAssistant},
+		// The forecast changes every 15 minutes
+		weathers:      recent[*weather.CurrentWeather]{keep: 5 * time.Minute, most: 50},
+		previewPhotos: recent[*imagesource.Response]{keep: 10 * time.Minute, most: 24},
+		previewEvents: recent[any]{keep: 5 * time.Minute, most: 50},
+	}
 }
 
 // UsePhotos gives it the sources for the photos on pages.
@@ -93,26 +103,6 @@ type PagePicture struct {
 func (p *PagePainter) Paint(ctx context.Context, page widget.Page, pic PagePicture) (image.Image, error) {
 	result, err := p.painter.Paint(ctx, p.scene(ctx, page, pic))
 	return result.Image, err
-}
-
-// PreviewPage is a page as a browser can show it, with the data there is now,
-// and made-up data for widgets that still need a setting. The boxes are where
-// its items are.
-func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic PagePicture, bars string) (string, []widget.Box, error) {
-	page = page.Turned(pic.Width, pic.Height)
-	p.previewPhotosOf(&page, &pic)
-	for i := range page.Items {
-		item := &page.Items[i]
-		for _, setting := range item.Widget.Settings {
-			_, set := item.Settings[setting.Key]
-			if (setting.Required || setting.OfFrame()) && !set && item.Data == nil {
-				item.Sample = true
-			}
-		}
-	}
-	scene := p.scene(ctx, page, pic)
-	scene.Bars, scene.SendPhoto = bars, true
-	return p.painter.PreviewHTML(ctx, scene)
 }
 
 // scene is a page with its data. The times are those of the place of its
@@ -206,12 +196,15 @@ func (p *PagePainter) currentWeather(lat, lon float64) (*weather.CurrentWeather,
 	if lat == 0 || lon == 0 {
 		return nil, errNoPlace
 	}
-	current, err := p.weather.GetWeather(fmt.Sprintf("%f", lat), fmt.Sprintf("%f", lon))
-	if err != nil {
-		log.Printf("Failed to fetch weather data: %v", err)
-		return nil, err
-	}
-	return current, nil
+	at := [2]string{fmt.Sprintf("%f", lat), fmt.Sprintf("%f", lon)}
+	return p.weathers.get(at[0]+","+at[1], func() (*weather.CurrentWeather, error) {
+		current, err := p.weather.GetWeather(at[0], at[1])
+		if err != nil {
+			log.Printf("Failed to fetch weather data: %v", err)
+			return nil, err
+		}
+		return current, nil
+	})
 }
 
 func weatherData(w *weather.CurrentWeather) any {
@@ -267,11 +260,10 @@ func (p *PagePainter) Preview(ctx context.Context, page widget.Page, pic PagePic
 	fixed := func(data any) widget.Source {
 		return func(context.Context, map[string]any, time.Time) (any, error) { return data, nil }
 	}
-	html, _, err := p.painter.PreviewHTML(ctx, widget.Scene{
+	return p.painter.PreviewHTML(ctx, widget.Scene{
 		Page: page, Width: pic.Width, Height: pic.Height,
 		Photo: pic.Photo, DisplayMode: pic.DisplayMode, Bars: bars,
 		Now: time.Now(), Taken: pic.Taken.At, TakenLocal: pic.Taken.Local,
 		Sources: map[string]widget.Source{"weather": fixed(weatherData(&w)), "calendar": fixed(eventData(events))},
 	})
-	return html, err
 }

@@ -55,6 +55,11 @@ func (s *Scene) own(from string) Source {
 // Why is in the log only: it can hold addresses.
 var failed = map[string]string{"error": "not available"}
 
+func isFailed(value any) bool {
+	said, ok := value.(map[string]string)
+	return ok && maps.Equal(said, failed)
+}
+
 // data fetches what an item's widget needs. What isn't there when ctx ends has
 // an error in its place.
 func (s *Scene) data(ctx context.Context, item Item) map[string]any {

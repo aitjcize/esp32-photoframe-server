@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -550,10 +551,10 @@ func TestPreviewPhotos(t *testing.T) {
 	preview := func(choice map[string]any) string {
 		page, err := CheckedPage(db, widget.LayoutPanel, []model.PageItem{photoItem("photo", choice)})
 		require.NoError(t, err)
-		html, boxes, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, "")
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, true)
 		require.NoError(t, err)
-		assert.Len(t, boxes, 1)
-		return html
+		assert.Len(t, got.Boxes, 1)
+		return string(got.JPEG)
 	}
 	first := preview(map[string]any{"source": "gallery"})
 	for range 4 {
@@ -564,7 +565,6 @@ func TestPreviewPhotos(t *testing.T) {
 	assert.Zero(t, shown)
 	example := preview(map[string]any{})
 	assert.NotEqual(t, first, example)
-	assert.NotContains(t, example, `base64,"`, "an example until a source is chosen")
 	assert.Equal(t, example, preview(map[string]any{"source": "ai_generation", "ai_provider": "openai", "ai_prompt": "a cat"}), "nothing is made for it")
 }
 
@@ -574,9 +574,10 @@ func TestPreviewOfAPageNotSetUp(t *testing.T) {
 	preview := func(item model.PageItem) string {
 		page, err := CheckedPage(db, widget.LayoutDashboard, []model.PageItem{item})
 		require.NoError(t, err)
-		html, _, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, "")
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, false)
 		require.NoError(t, err)
-		return html
+		require.Len(t, got.Boxes, 1)
+		return got.Boxes[0].Text
 	}
 	for _, id := range []string{widget.Calendar, widget.Weather, widget.HAValue} {
 		sample := widget.Find(id).Sample
@@ -586,21 +587,91 @@ func TestPreviewOfAPageNotSetUp(t *testing.T) {
 	assert.Contains(t, preview(model.PageItem{Zone: "cards", Widget: widget.Calendar}), "Today")
 }
 
-func TestPreviewPhotosAreKeptForAWhile(t *testing.T) {
-	var c previewPhotos
-	asked := 0
-	fetch := func() (*imagesource.Response, error) { asked++; return &imagesource.Response{}, nil }
-	for i := range maxPreviewPhotos + 5 {
-		_, _ = c.get(fmt.Sprint(i), fetch)
-		_, _ = c.get(fmt.Sprint(i), fetch)
+func TestPreviewsAreKept(t *testing.T) {
+	p, db, _ := pagePhotos(t)
+	page, err := CheckedPage(db, widget.LayoutDashboard, []model.PageItem{{Zone: "cards", Widget: widget.Calendar}})
+	require.NoError(t, err)
+	pic := PagePicture{Width: 800, Height: 480}
+	preview := func(pic PagePicture, fresh bool) PagePreview {
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), pic, fresh)
+		require.NoError(t, err)
+		return got
 	}
-	assert.Equal(t, maxPreviewPhotos+5, asked)
-	assert.Len(t, c.kept, maxPreviewPhotos)
+	mark := func(age time.Duration) {
+		for key, one := range p.drawn.kept {
+			one.JPEG, one.at = []byte("kept"), time.Now().Add(-age)
+			p.drawn.kept[key] = one
+		}
+	}
+	first := preview(pic, false)
+	assert.False(t, first.Old)
+	mark(0)
+	got := preview(pic, false)
+	assert.Equal(t, "kept", string(got.JPEG))
+	assert.Equal(t, first.Boxes, got.Boxes)
+	assert.False(t, got.Old)
+	mark(time.Hour)
+	assert.True(t, preview(pic, false).Old, "shown at once, but to be asked for again")
+	assert.NotEqual(t, "kept", string(preview(pic, true).JPEG))
+	assert.False(t, preview(pic, false).Old)
+
+	mark(0)
+	assert.NotEqual(t, "kept", string(preview(PagePicture{Width: 480, Height: 800}, false).JPEG), "another frame")
+	mark(0)
+	page.Items[0].Color = "blue"
+	assert.NotEqual(t, "kept", string(preview(pic, false).JPEG), "another color")
+}
+
+// Without its photo or data a preview is shown, and asked for again next time.
+func TestPreviewsWithSomethingMissingAreOld(t *testing.T) {
+	p, db, _ := pagePhotos(t)
+	preview := func(item model.PageItem, fresh bool) PagePreview {
+		page, err := CheckedPage(db, widget.LayoutDashboard, []model.PageItem{item})
+		require.NoError(t, err)
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, fresh)
+		require.NoError(t, err)
+		return got
+	}
+	item := photoItem("cards", map[string]any{"source": "gallery"}) // Which has none
+	assert.False(t, preview(item, false).Old, "nothing newer there is")
+	assert.True(t, preview(item, false).Old)
+	assert.False(t, preview(item, true).Old, "or it would be asked for forever")
+}
+
+func TestPreviewsKeptHaveALimit(t *testing.T) {
+	var c pagePreviews
+	for i := range 5 {
+		c.add([32]byte{byte(i)}, PagePreview{JPEG: make([]byte, previewRoom/3), missing: i%2 == 0})
+	}
+	assert.Len(t, c.kept, 3)
+	_, ok := c.find([32]byte{4})
+	assert.True(t, ok)
+	_, ok = c.find([32]byte{0})
+	assert.False(t, ok)
+	c.add([32]byte{9}, PagePreview{JPEG: make([]byte, previewRoom+1)})
+	assert.Len(t, c.kept, 1, "one always")
+}
+
+// What a preview fetched is there for the next letter typed.
+func TestRecent(t *testing.T) {
+	asked := 0
+	r := recent[int]{keep: time.Minute, most: 3}
+	fetch := func() (int, error) { asked++; return asked, nil }
+	for i := range 5 {
+		_, _ = r.get(fmt.Sprint(i), fetch)
+		got, err := r.get(fmt.Sprint(i), fetch)
+		require.NoError(t, err)
+		assert.Equal(t, i+1, got)
+	}
+	assert.Len(t, r.kept, 3)
+	r.kept["4"].at = time.Now().Add(-2 * time.Minute)
+	got, _ := r.get("4", fetch)
+	assert.Equal(t, 6, got, "it was too old")
 	for range 2 {
-		_, err := c.get("broken", func() (*imagesource.Response, error) { asked++; return nil, errors.New("gone") })
+		_, err := r.get("broken", func() (int, error) { asked++; return 0, errors.New("gone") })
 		assert.Error(t, err)
 	}
-	assert.Equal(t, maxPreviewPhotos+7, asked, "asked again")
+	assert.Equal(t, 8, asked, "a failure isn't kept")
 }
 
 func TestPushPage(t *testing.T) {

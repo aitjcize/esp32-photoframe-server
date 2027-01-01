@@ -5,8 +5,18 @@
     class="layout-preview-box"
     :style="{ aspectRatio: String(shape), '--shape': shape }"
   >
+    <v-progress-linear
+      v-if="page && busy"
+      indeterminate
+      absolute
+      height="3"
+      color="primary"
+      class="busy"
+      aria-label="Drawing the page"
+    />
+    <img v-if="page && picture" :src="picture" :alt="says" class="picture" />
     <iframe
-      v-if="html"
+      v-else-if="!page && html"
       :srcdoc="html"
       :style="{
         width: `${size.width}px`,
@@ -18,7 +28,7 @@
       tabindex="-1"
     ></iframe>
     <!-- What is where on a page, for the editor -->
-    <slot v-if="html" :boxes="boxes"></slot>
+    <slot v-if="page && picture" :boxes="boxes"></slot>
   </div>
 </template>
 
@@ -27,6 +37,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   api,
   previewLayout,
+  previewPage,
   type LayoutSettings,
   type PageBox,
   type PageContent,
@@ -47,6 +58,9 @@ const emit = defineEmits<{ problem: [string] }>();
 
 const box = ref<HTMLElement>();
 const html = ref('');
+// Of a page
+const picture = ref('');
+const busy = ref(false);
 const size = ref({ width: 1, height: 1 });
 const drawn = ref<{ page: PageContent; boxes: PageBox[] }>();
 // Each item with its place on the preview
@@ -60,6 +74,13 @@ const boxes = computed(() =>
       height: `${box.height * scale.value}px`,
     },
   }))
+);
+const says = computed(
+  () =>
+    (drawn.value?.boxes ?? [])
+      .map((box) => box.text.trim())
+      .filter(Boolean)
+      .join(', ') || 'How the page looks'
 );
 const wide = ref(0);
 const scale = computed(() => wide.value / size.value.width);
@@ -125,27 +146,47 @@ const update = async () => {
   late = !wide.value;
   if (late) return;
   const mine = ++asked;
+  if (props.page) return updatePage(mine, props.page);
   try {
-    const { page } = props;
-    const loaded = page ? undefined : await (photo ??= loadPhoto());
+    const loaded = await (photo ??= loadPhoto());
     if (mine !== asked) return;
     const jpeg = draw(loaded);
     const cover = props.settings.display_mode !== 'fit';
     const made = await previewLayout(
       props.settings,
-      (cover && jpeg) || undefined,
-      page
+      (cover && jpeg) || undefined
     );
     if (mine !== asked) return;
     emit('problem', '');
     const empty = 'data:image/jpeg;base64,"';
     html.value = made.html.split(empty).join(`data:image/jpeg;base64,${jpeg}"`);
     size.value = { width: made.width, height: made.height };
-    drawn.value = page && { page, boxes: made.boxes ?? [] };
   } catch (e) {
-    // Only a preview: the settings work without it
-    console.error('Failed to preview the layout', e);
-    if (mine === asked) emit('problem', getApiError(e));
+    failed(mine, e);
+  }
+};
+// Only a preview: the settings work without it
+const failed = (mine: number, e: unknown) => {
+  console.error('Failed to preview the layout', e);
+  if (mine === asked) emit('problem', getApiError(e));
+};
+const updatePage = async (mine: number, page: PageContent) => {
+  busy.value = true;
+  try {
+    // The one drawn before at once, and then as it is now
+    for (let fresh = false; ; fresh = true) {
+      const made = await previewPage(props.settings, page, fresh);
+      if (mine !== asked) return;
+      emit('problem', '');
+      picture.value = `data:image/jpeg;base64,${made.image}`;
+      size.value = { width: made.width, height: made.height };
+      drawn.value = { page, boxes: made.boxes };
+      if (!made.old) break;
+    }
+  } catch (e) {
+    failed(mine, e);
+  } finally {
+    if (mine === asked) busy.value = false;
   }
 };
 let soon: ReturnType<typeof setTimeout> | undefined;
@@ -157,8 +198,7 @@ watch(
       asked++;
     }
     clearTimeout(soon);
-    // A page can ask Home Assistant, and is typed into
-    soon = setTimeout(update, props.page ? 400 : 100);
+    soon = setTimeout(update, !before ? 0 : props.page ? 150 : 100);
   },
   { immediate: true }
 );
@@ -188,6 +228,13 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: #d9dcda;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+.picture {
+  display: block;
+  width: 100%;
+}
+.busy {
+  z-index: 1;
 }
 iframe {
   display: block;

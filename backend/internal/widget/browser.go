@@ -182,9 +182,9 @@ func (b *browser) Close() {
 	}
 }
 
-// open is a new page, which shares nothing with others and can be closed
-// however stuck it is.
-func open(ctx context.Context, r *rod.Browser, width, height int) (*rod.Page, func(), error) {
+// session is a browser of its own within r: its pages share nothing with
+// others, and are closed with it however stuck they are.
+func session(ctx context.Context, r *rod.Browser) (*rod.Browser, func(), error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -193,19 +193,21 @@ func open(ctx context.Context, r *rod.Browser, width, height int) (*rod.Page, fu
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create page: %w", err)
 	}
-	own = own.Context(ctx)
-	closePage := func() {
+	return own.Context(ctx), func() {
 		if err := own.Context(context.Background()).Timeout(5 * time.Second).Close(); err != nil {
 			log.Printf("Closing a page: %v", err)
 		}
-	}
+	}, nil
+}
+
+// open is a new page in a session.
+func open(own *rod.Browser, width, height int) (*rod.Page, error) {
 	page, err := own.Page(proto.TargetCreateTarget{})
 	if err == nil {
 		err = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: width, Height: height, DeviceScaleFactor: 1})
 	}
 	if err != nil {
-		closePage()
-		return nil, nil, fmt.Errorf("failed to create page: %w", err)
+		return nil, fmt.Errorf("failed to create page: %w", err)
 	}
-	return page, closePage, nil
+	return page, nil
 }

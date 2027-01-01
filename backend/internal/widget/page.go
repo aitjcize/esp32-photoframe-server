@@ -148,6 +148,8 @@ type Scene struct {
 	DisplayMode   string // "cover" (the default) or "fit"
 	// SendPhoto: with the photo in it, also in a preview
 	SendPhoto bool
+	// Preview: for a screen, and drawn again and again with small changes
+	Preview bool
 	// Bars is the color around a photo shown whole, in place of its blurred copy
 	Bars string
 	// Now is the time to show, in the frame's time zone
@@ -192,13 +194,19 @@ func (i Inks) colors() [][2]string {
 	return [][2]string{{"red", red}, {"yellow", yellow}, {"blue", blue}, {"green", green}}
 }
 
+// flatBrightness is how bright a panel's paper is: what isn't drawn in one of
+// its inks is made as much darker, or it would be washed out.
+const flatBrightness = 0.78
+
+func (s *Scene) darkens() bool { return !HasPhoto(s.Layout) && s.Inks != InksAny && !s.Preview }
+
 // variables are the CSS variables an item's widget can use.
 func (s *Scene) variables(item Item) [][2]string {
 	// The converter does the same to a page with a photo as a whole, and so
 	// does a frame that finds the colors itself
 	brightness := "1"
-	if !HasPhoto(s.Layout) && s.Inks != InksAny {
-		brightness = "0.78"
+	if s.darkens() {
+		brightness = fmt.Sprint(flatBrightness)
 	}
 	paper, ink, accent := s.itemColors(item)
 	colors := s.Inks.colors()
