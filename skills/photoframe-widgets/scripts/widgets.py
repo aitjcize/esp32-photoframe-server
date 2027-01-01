@@ -47,7 +47,7 @@ def connection():
     except (OSError, ValueError, KeyError, TypeError):
         raise Failed(
             "Not connected to a server yet. The user has to run this in a terminal of their own:\n"
-            f'  python3 "{os.path.abspath(__file__)}" login'
+            f'  python3 "{os.path.abspath(__file__)}" login ADDRESS-OF-THE-SERVER'
         ) from None
 
 
@@ -98,8 +98,8 @@ def ask(question, secret=False):
     return (getpass.getpass if secret else input)(question).strip()
 
 
-def login(_):
-    url = ask("Address of the server, such as http://homeassistant.local:9607: ").rstrip("/")
+def login(args):
+    url = (args.address or ask("Address of the server, such as http://homeassistant.local:9607: ")).rstrip("/")
     if "://" not in url:
         # The token is never sent in the clear to a server that has https
         raise Failed(f"Start the address with http:// or https://, as in the browser: http://{url}")
@@ -210,7 +210,9 @@ def install(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True, metavar="command")
-    commands.add_parser("login", help="connect to a server; for the user to run in a terminal").set_defaults(run=login)
+    p = commands.add_parser("login", help="connect to a server; for the user to run in a terminal")
+    p.add_argument("address", nargs="?", help="of the server, such as http://homeassistant.local:9607; asked for without it")
+    p.set_defaults(run=login)
     commands.add_parser("list", help="list the user's own widgets on the server").set_defaults(run=list_widgets)
     p = commands.add_parser("get", help="copy a widget from the server into a folder, to learn from it or change it")
     p.add_argument("id", help="such as core/ha-chart or local/my-widget")

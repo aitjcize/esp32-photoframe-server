@@ -45,7 +45,7 @@ def connection():
     except (OSError, ValueError, KeyError, TypeError):
         raise Failed(
             "Not connected to a server yet. The user has to run this in a terminal of their own:\n"
-            f'  python3 "{os.path.abspath(__file__)}" login'
+            f'  python3 "{os.path.abspath(__file__)}" login ADDRESS-OF-THE-SERVER'
         ) from None
 
 
@@ -85,8 +85,8 @@ def ask(question, secret=False):
     return (getpass.getpass if secret else input)(question).strip()
 
 
-def login(_):
-    url = ask("Address of the server, such as http://homeassistant.local:9607: ").rstrip("/")
+def login(args):
+    url = (args.address or ask("Address of the server, such as http://homeassistant.local:9607: ")).rstrip("/")
     if "://" not in url:
         # The token is never sent in the clear to a server that has https
         raise Failed(f"Start the address with http:// or https://, as in the browser: http://{url}")
@@ -333,7 +333,9 @@ def show(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
-    commands.add_parser("login", help="connect to a server; for the user, in a terminal").set_defaults(run=login)
+    p = commands.add_parser("login", help="connect to a server; for the user, in a terminal")
+    p.add_argument("address", nargs="?", help="of the server, such as http://homeassistant.local:9607; asked for without it")
+    p.set_defaults(run=login)
     commands.add_parser("list", help="list the pages and the frames that show them").set_defaults(run=list_pages)
     commands.add_parser("frames", help="list the frames, their sizes and inks, and what they show").set_defaults(run=list_frames)
     commands.add_parser("widgets", help="list the widgets and their settings").set_defaults(run=list_widgets)

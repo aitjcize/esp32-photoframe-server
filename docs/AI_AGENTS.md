@@ -30,8 +30,8 @@ codex plugin add photoframe@esp32-photoframe
 ## 2. Connect it to your server
 
 1. On the server, open **Settings > Security > Access tokens**. Enter a name, choose **AI agent** under **Used by**, click **Generate** and copy the token.
-2. Ask your agent to list the pages of your frame. It tells you a command to run in a terminal, which ends in `pages.py login`.
-3. Run that and enter the address of your server, such as `http://homeassistant.local:9607`, and the token.
+2. Ask your agent to list the pages on your server. It asks for the address you open your server at, such as `http://homeassistant.local:9607`, and gives you a command to run in a terminal.
+3. Run that, and paste the token when it asks for it.
 
 Don't paste the token into the chat. The command keeps it on your computer, in `~/.config/photoframe-agent.json`. On a Mac and on Linux only your account can read that file; on Windows it is as private as your user folder.
 
