@@ -56,9 +56,10 @@ It works like a watch face.
   panel is beside the photo on a frame that lies and below it on one that hangs
   upright.
 
-Two pages are there from the start, made of the two ways photos were shown
+Three pages are built in and can't be deleted. Two are the ways photos were shown
 before: **Full photo**, with the date and the rest over it, and **Photo with info
-panel**.
+panel**. **Day at a glance** has a large photo with the day on cards. They are
+made like any other page, and can be changed.
 
 Layouts:
 

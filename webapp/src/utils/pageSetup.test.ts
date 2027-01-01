@@ -176,6 +176,11 @@ describe('a page as a frame has it', () => {
       ['v']
     );
     expect(settingsFor(widgets[3], { calendar })).toEqual({ max: 4, calendar });
+    // Without Home Assistant nothing of it is left to choose
+    expect(firstSpots(page, widgets, {}, false)).toEqual({
+      ...none,
+      v: { widget: NO_WIDGET },
+    });
   });
 
   it('finds the setups of a schedule, and a place for the weather', () => {

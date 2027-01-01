@@ -344,6 +344,8 @@ export interface Page {
   items: PageItem[];
   // Of the layout 'html', which the items are in
   html?: string;
+  // It comes with the server, and can't be deleted
+  built_in?: boolean;
   // The frames that show it; unfinished when one lacks something a widget
   // needs, which is left out there
   devices?: { id: number; name: string; unfinished?: boolean }[];

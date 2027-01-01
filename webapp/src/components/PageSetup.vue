@@ -251,7 +251,10 @@ const choose = (id: number) => {
   problem.value = '';
   const chosen = store.byId(id);
   if (chosen && !props.setups[id]) {
-    change(id, firstSpots(chosen, store.widgets, props.data));
+    change(
+      id,
+      firstSpots(chosen, store.widgets, props.data, store.homeAssistant)
+    );
   }
   emit('update:pageId', id);
 };
@@ -300,8 +303,11 @@ const unfinished = computed(() =>
 // The settings of those turned off since this was opened, to have them back
 const wasOn = ref<Spots>({});
 const list = computed(() =>
-  (page.value?.items ?? []).map((item) => {
+  (page.value?.items ?? []).flatMap((item) => {
     const now = asSetUp(item);
+    const own = widgetOf(item.widget);
+    // Off, and of a Home Assistant there isn't
+    if (!now && !item.open && own && !offered(own)) return [];
     const missing = now ? missingIn(now) : [];
     const first = widgetOf(now?.widget ?? '')?.settings.find((s) =>
       missing.includes(s.key)

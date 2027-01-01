@@ -72,9 +72,15 @@ test('a page is made once, and each frame has its own on it', async ({
   await addFrame(app, f.host);
   await dialog(app).getByRole('button', { name: 'Cancel' }).click();
 
-  // Two come with the server
+  // Three come with the server, and stay
   await app.getByRole('tab', { name: 'Pages' }).click();
-  await expect(app.locator('.page-tile')).toHaveCount(2);
+  await expect(app.locator('.page-tile')).toHaveCount(3);
+  await pageTile(app, 'Day at a glance')
+    .getByLabel(/^More for/)
+    .click();
+  await expect(menuItem(app, 'Duplicate')).toBeVisible();
+  await expect(menuItem(app, 'Delete')).toHaveCount(0);
+  await app.keyboard.press('Escape');
   await expect(previewIn(pageTile(app, 'Full photo'))).toBeVisible({
     timeout: 30_000,
   });

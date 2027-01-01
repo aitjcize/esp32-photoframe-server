@@ -44,12 +44,11 @@ func (a *testApp) home(answers map[string]string) *hatest.Home {
 	return home
 }
 
-// noPages deletes those the server comes with.
+// noPages removes those the server comes with, which no one can by the API.
 func (a *testApp) noPages() {
 	a.t.Helper()
-	for id := 1; id <= 2; id++ {
-		require.Equal(a.t, http.StatusOK, a.admin(http.MethodDelete, fmt.Sprintf("%s/%d", pagesPath, id), nil).Code)
-	}
+	require.Equal(a.t, http.StatusForbidden, a.admin(http.MethodDelete, pagesPath+"/1", nil).Code)
+	require.NoError(a.t, a.db.Exec(`DELETE FROM pages`).Error)
 	require.Equal(a.t, "[]\n", a.admin(http.MethodGet, pagesPath, nil).Body.String())
 }
 
@@ -59,7 +58,9 @@ func TestDefaultPages(t *testing.T) {
 	a := newTestApp(t)
 	pages, err := service.Pages(a.db)
 	require.NoError(t, err)
-	require.Len(t, pages, 2)
+	require.Len(t, pages, 3)
+	assert.Equal(t, "Day at a glance", pages[2].Name)
+	assert.Len(t, pages[2].Items, 5)
 	d := model.Device{ShowDate: true, ShowPhotoDate: true, ShowWeather: true, ShowCalendar: true, WeatherLat: 1, WeatherLon: 2}
 	zones := func(page widget.Page) map[string][]string {
 		out := map[string][]string{}
@@ -82,9 +83,11 @@ func TestDefaultPages(t *testing.T) {
 		shown := service.WidgetPage(&c.page).Turned(c.width, c.height)
 		assert.Equal(t, c.layout, shown.Layout)
 		assert.Equal(t, zones(service.ClassicPage(&d)), zones(shown))
+	}
+	for _, page := range pages {
 		// As they are, they can be saved
-		body := map[string]any{"name": c.page.Name, "layout": c.page.Layout, "items": c.page.Items}
-		assert.Equal(t, http.StatusOK, a.admin(http.MethodPut, fmt.Sprintf("%s/%d", pagesPath, c.page.ID), body).Code)
+		body := map[string]any{"name": page.Name, "layout": page.Layout, "items": page.Items}
+		assert.Equal(t, http.StatusOK, a.admin(http.MethodPut, fmt.Sprintf("%s/%d", pagesPath, page.ID), body).Code)
 	}
 }
 

@@ -16,6 +16,7 @@ import {
   PHOTO,
   defaultSettings,
   missingSettings,
+  needsHome,
   photosOn,
   widgetsFor,
 } from './pages';
@@ -118,20 +119,25 @@ export const settingsFor = (
 });
 
 // A first setup. Weather and events are left out as long as there is no place
-// or calendar for them; what to show of Home Assistant is up to the owner.
+// or calendar for them, and what is of Home Assistant without one (home); what
+// to show of it is up to the owner.
 export const firstSpots = (
   page: Page,
   widgets: Widget[],
-  data: FrameData
+  data: FrameData,
+  home = true
 ): Spots =>
   Object.fromEntries(
     page.items.flatMap((item): [string, Spot][] => {
       const widget = widgets.find((w) => w.id === item.widget);
       if (!widget || !item.id) return []; // Also of an empty placeholder
-      const off = widget.settings.some(
-        (s) =>
-          ['place', 'calendar'].includes(s.type) && known(s, data) === undefined
-      );
+      const off =
+        (!home && needsHome(widget)) ||
+        widget.settings.some(
+          (s) =>
+            ['place', 'calendar'].includes(s.type) &&
+            known(s, data) === undefined
+        );
       const own = widget.settings
         .map((s) => [s.key, known(s, data)])
         .filter(([, value]) => value !== undefined);

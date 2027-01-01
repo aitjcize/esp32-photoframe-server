@@ -349,4 +349,22 @@ describe('PageSetup', () => {
       left: { widget: 'core/date', settings: {} },
     });
   });
+
+  it('has nothing of a Home Assistant there is not', async () => {
+    await mountSetup({}, null);
+    const store = usePagesStore();
+    store.homeAssistant = false;
+    await flushPromises();
+    await wrapper.findComponent({ name: 'VSelect' }).setValue(3);
+    await flushPromises();
+    const setups = wrapper.emitted('update:setups')!.at(-1)![0] as any;
+    expect(setups[3].v).toEqual({ widget: 'none' });
+    await wrapper.setProps({ setups, pageId: 3 });
+    expect(bodyText()).toContain('Weather');
+    expect(bodyText()).not.toContain('Value');
+    // Once it is there, it can be turned on
+    store.homeAssistant = true;
+    await flushPromises();
+    expect(bodyText()).toContain('Value');
+  });
 });

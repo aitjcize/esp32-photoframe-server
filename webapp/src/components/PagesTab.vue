@@ -48,7 +48,7 @@
           <span class="look">
             <LayoutPreview
               :settings="panelFor(panels, page.devices).settings"
-              :page="itself(page)"
+              :page="offeredOn(page)"
             />
           </span>
         </button>
@@ -59,7 +59,7 @@
             </div>
             <div class="text-body-2 text-medium-emphasis">
               <template v-if="page.devices?.length">
-                On
+                {{ page.built_in ? 'Built-in, on' : 'On' }}
                 <template v-for="(d, i) in page.devices" :key="d.id"
                   ><template v-if="i">, </template
                   ><button
@@ -72,7 +72,11 @@
                   </button></template
                 >
               </template>
-              <template v-else>Not on a frame yet</template>
+              <template v-else>{{
+                page.built_in
+                  ? 'Built-in, not on a frame yet'
+                  : 'Not on a frame yet'
+              }}</template>
             </div>
             <div v-if="unfinishedOn(page)" class="text-body-2 text-error">
               Not all set up on {{ unfinishedOn(page) }}
@@ -107,6 +111,7 @@
                 @click="duplicate(page)"
               />
               <v-list-item
+                v-if="!page.built_in"
                 title="Delete"
                 prepend-icon="mdi-delete"
                 base-color="error"
@@ -225,6 +230,7 @@ import {
   type Device,
   type Page,
   type PageContent,
+  type PageItem,
 } from '../api';
 import { useSnackbar } from '../composables/useSnackbar';
 import { usePagesStore } from '../stores/pages';
@@ -292,6 +298,15 @@ const choosing = ref(false);
 // The page alone: with items, they would be what a frame has on it
 const itself = ({ layout, items, html }: PageContent): PageContent =>
   html ? { layout, html } : { layout, items };
+// As a frame could have it: without what needs a Home Assistant there isn't
+const offeredOn = (page: Page): PageContent => {
+  const { items, ...rest } = itself(page);
+  const missing = (item: PageItem) =>
+    store.widgets.some((w) => w.id === item.widget && needsHome(w));
+  return store.homeAssistant || !items
+    ? itself(page)
+    : { ...rest, items: items.filter((item) => !missing(item)) };
+};
 const start = ({ layout, items = [], html }: PageTemplate) => {
   choosing.value = false;
   editor.value!.edit({ name: '', layout, items, html });

@@ -290,6 +290,41 @@ describe('PagesTab', () => {
     await vi.waitFor(() => expect(backend.calls('GET pages')).toHaveLength(2));
   });
 
+  it('shows a page without what needs a Home Assistant there is not', async () => {
+    const chart = {
+      ...answer.widgets[0],
+      id: 'core/ha-chart',
+      settings: [{ key: 'entity', type: 'ha_entity', label: 'Entity' }],
+    };
+    const items = [date, { ...date, id: 'z', widget: 'core/ha-chart' }];
+    for (const there of [true, false]) {
+      await mountTab({
+        'GET pages': { data: [{ ...morning, items }] },
+        'GET widgets': {
+          data: {
+            ...answer,
+            widgets: [...answer.widgets, chart],
+            home_assistant: there,
+          },
+        },
+      });
+      const shown = wrapper.findComponent({ name: 'LayoutPreview' });
+      expect(shown.props('page').items).toHaveLength(there ? 2 : 1);
+      wrapper.unmount();
+      backend.restore();
+    }
+  });
+
+  it('keeps the built-in pages', async () => {
+    await mountTab({
+      'GET pages': { data: [{ ...morning, devices: [], built_in: true }] },
+    });
+    expect(bodyText()).toContain('Built-in, not on a frame yet');
+    await more('Morning');
+    expect(bodyText()).toContain('Duplicate');
+    expect(bodyText()).not.toContain('Delete');
+  });
+
   it('says when the pages could not be loaded, and tries again', async () => {
     await mountTab({ 'GET pages': { status: 500, data: {} } });
     expect(bodyText()).toContain("Couldn't load the pages");
@@ -605,6 +640,7 @@ describe('PageEditor', () => {
     const offered = async () => {
       await vi.waitFor(() => expect(rows()).toHaveLength(0));
       await click(findButton('Add widget', editor));
+      await vi.waitFor(() => expect(rows()).not.toHaveLength(0));
       return rows().map((i) => i.textContent);
     };
     const before = await offered();

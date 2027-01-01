@@ -268,3 +268,23 @@ func TestKeysHaveAScope(t *testing.T) {
 	require.NoError(t, m.Migrate(60))
 	assert.Equal(t, []string{"Kitchen"}, names("1"))
 }
+
+// The pages that come with the server are known from the owner's own, and one
+// more is there. All stay on the way back, and aren't added twice.
+func TestBuiltInPages(t *testing.T) {
+	db, m := migratedTo(t, 61)
+	require.NoError(t, db.Exec(`INSERT INTO pages(id,name,layout) VALUES(7,'Mine','dashboard')`).Error)
+	names := func(where string) (names []string) {
+		require.NoError(t, db.Raw(`SELECT name FROM pages WHERE `+where+` ORDER BY id`).Scan(&names).Error)
+		return names
+	}
+	builtIn := []string{"Full photo", "Photo with info panel", "Day at a glance"}
+	require.NoError(t, m.Migrate(62))
+	assert.Equal(t, builtIn, names("built_in"))
+	assert.Equal(t, []string{"Mine"}, names("NOT built_in"))
+	require.NoError(t, m.Migrate(61))
+	assert.Len(t, names("1"), 4)
+	require.NoError(t, m.Migrate(62))
+	assert.Equal(t, builtIn, names("built_in"))
+	assert.Len(t, names("1"), 4)
+}

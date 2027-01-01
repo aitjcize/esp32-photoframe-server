@@ -912,3 +912,20 @@ func TestPreviewItemsOfHTML(t *testing.T) {
 	assert.Equal(t, "red", page.Items[1].Color)
 	assert.Equal(t, map[string]string{"right": "right"}, WidgetPage(page).Vacant)
 }
+
+// What comes with the server can be changed, but not deleted.
+func TestBuiltInPagesStay(t *testing.T) {
+	db := setupGoogleDB(t)
+	mine := namedPage(t, db, widget.LayoutDashboard)
+	given := namedPage(t, db, widget.LayoutDashboard)
+	require.NoError(t, db.Model(given).Update("built_in", true).Error)
+	pages, err := Pages(db)
+	require.NoError(t, err)
+	require.Len(t, pages, 2)
+	assert.Equal(t, given.ID, pages[0].ID, "first")
+	changed, err := SavePage(db, given.ID, "Other", widget.LayoutDashboard, "", nil)
+	require.NoError(t, err)
+	assert.True(t, changed.BuiltIn)
+	assert.ErrorIs(t, DeletePage(db, given.ID), ErrBuiltInPage)
+	assert.NoError(t, DeletePage(db, mine.ID))
+}
