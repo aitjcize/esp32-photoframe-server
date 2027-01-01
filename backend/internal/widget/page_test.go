@@ -196,6 +196,24 @@ func TestColorsAreThoseOfThePanel(t *testing.T) {
 	assert.Equal(t, "1", variable(LayoutDashboard, InksAny, "photo-brightness"))
 }
 
+// The pure colors stand for the inks, which are far from as bright.
+func TestPreviewHasThePanelsColors(t *testing.T) {
+	paper := func(inks Inks, color string, preview bool) string {
+		s := Scene{Page: Page{Layout: LayoutDashboard}, Inks: inks, Width: 800, Height: 480, Preview: preview}
+		for _, one := range s.variables(Item{Zone: ZoneCards, Widget: Find(Date), Color: color}) {
+			if one[0] == "paper" {
+				return one[1]
+			}
+		}
+		return ""
+	}
+	assert.Equal(t, "#3d7a4a", paper(InksSix, Green, true))
+	assert.Equal(t, "#0f0", paper(InksSix, Green, false), "the panel's ink")
+	assert.Equal(t, "#222222", paper(InksGray, Green, true), "as black as that gets")
+	assert.Equal(t, "#fff", paper(InksSix, White, true))
+	assert.Equal(t, "#123456", paper(InksSix, "#123456", true))
+}
+
 func TestCardColors(t *testing.T) {
 	colors := func(inks Inks, item Item) []string {
 		item.Zone = ZoneCards
@@ -211,7 +229,7 @@ func TestCardColors(t *testing.T) {
 	}
 	value := Item{Widget: Find(HAValue)}
 	assert.Equal(t, []string{"#f00", "#fff", "#000", "#00f"}, colors(InksSix, value))
-	assert.Equal(t, []string{"#fff", "#f00", "#fff", "#fff"}, colors(InksSix, Item{Widget: Find(Date)}), "its widget's own")
+	assert.Equal(t, []string{"#fff", "#f00", "#fff", "#fff"}, colors(InksSix, Item{Widget: &Widget{Manifest: Manifest{Color: Red}}}), "its widget's own")
 	value.Color = Yellow
 	assert.Equal(t, []string{"#000", "#ff0", "#000", "#000"}, colors(InksSix, value))
 	assert.Equal(t, "#fff", colors(InksGray, value)[1], "no text on dots")

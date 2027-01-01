@@ -217,9 +217,26 @@ func (s *Scene) variables(item Item) [][2]string {
 			colors[i][1] = ink
 		}
 	}
+	for i := range colors {
+		colors[i][1] = s.seen(colors[i][1])
+	}
 	return append(append(s.textSizes(), colors...), [][2]string{
-		{"paper", paper}, {"ink", ink}, {"accent", accent}, {"photo-brightness", brightness},
+		{"paper", s.seen(paper)}, {"ink", s.seen(ink)}, {"accent", s.seen(accent)}, {"photo-brightness", brightness},
 	}...)
+}
+
+// onPanel is about what a panel's inks look like, as the clients' color
+// pickers show them too: far from the pure colors that stand for them.
+var onPanel = map[string]string{
+	"#000": "#222222", "#f00": "#b3261e", "#ff0": "#f2c318", "#00f": "#2a5db0", "#0f0": "#3d7a4a",
+}
+
+// seen is a color as CSS: in a preview as it will look.
+func (s *Scene) seen(color string) string {
+	if look := onPanel[color]; s.Preview && look != "" {
+		return look
+	}
+	return color
 }
 
 // The colors a card can have, besides any other as #rrggbb.

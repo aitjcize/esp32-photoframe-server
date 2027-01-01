@@ -264,6 +264,7 @@ func (s *Scene) html(shown func(i int) bool) (string, error) {
 		one := card{cell: board.Cells[n], Item: i, Kind: s.Items[i].color()}
 		one.Col, one.Row = one.Col+1, one.Row+1 // CSS counts from 1
 		one.Paper, _, _ = s.itemColors(s.Items[i])
+		one.Paper = s.seen(one.Paper)
 		if s.Items[i].Widget.Edge {
 			one.Kind += " edge"
 		}
