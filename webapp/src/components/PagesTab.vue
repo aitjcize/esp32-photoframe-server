@@ -2,14 +2,24 @@
   <div>
     <div class="d-flex align-center justify-space-between ga-2 mb-1">
       <h2 class="text-h6">Pages</h2>
-      <v-btn
-        color="primary"
-        prepend-icon="mdi-plus"
-        :disabled="!store.loaded"
-        @click="choosing = true"
-      >
-        Add page
-      </v-btn>
+      <div class="d-flex flex-wrap justify-end ga-2">
+        <v-btn
+          variant="text"
+          prepend-icon="mdi-puzzle"
+          :disabled="!store.loaded"
+          @click="library!.open()"
+        >
+          Widgets
+        </v-btn>
+        <v-btn
+          color="primary"
+          prepend-icon="mdi-plus"
+          :disabled="!store.loaded"
+          @click="choosing = true"
+        >
+          Add page
+        </v-btn>
+      </div>
     </div>
     <p class="text-body-2 text-medium-emphasis mb-4">
       A page is what a frame looks like: photos and widgets, and where they go.
@@ -211,6 +221,12 @@
       :panels="panels"
       @saved="store.fetch"
     />
+    <WidgetLibrary
+      ref="library"
+      :widgets="store.widgets"
+      :confirm="confirm"
+      @changed="store.loadWidgets"
+    />
   </div>
 </template>
 
@@ -241,6 +257,7 @@ import {
 } from '../utils/pages';
 import LayoutPreview from './LayoutPreview.vue';
 import PageEditor from './PageEditor.vue';
+import WidgetLibrary from './WidgetLibrary.vue';
 
 const templates = computed(() =>
   templatesWith(
@@ -289,6 +306,7 @@ const setUpOn = (page: Page) =>
 const editor = ref<InstanceType<typeof PageEditor>>();
 const edit = (page: Page) => editor.value!.edit(page);
 
+const library = ref<InstanceType<typeof WidgetLibrary>>();
 const choosing = ref(false);
 // The page alone: with items, they would be what a frame has on it
 const itself = ({ layout, items, html }: PageContent): PageContent =>

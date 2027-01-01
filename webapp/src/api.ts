@@ -428,6 +428,8 @@ export interface Widget {
   // It covers its card, leaving nothing to color
   edge?: boolean;
   settings: WidgetSetting[];
+  // Where it is from, if it didn't come with the server
+  from?: WidgetOrigin['from'];
 }
 export interface PageLayout {
   id: string;
@@ -442,6 +444,94 @@ export const getWidgets = async (): Promise<{
   layouts: PageLayout[];
   home_assistant?: boolean;
 }> => (await api.get('widgets')).data;
+
+// Widgets people add to the server.
+export interface WidgetOrigin {
+  from: 'github' | 'zip' | 'copy' | 'folder';
+  // The one it is a copy of
+  of?: string;
+  repo?: string;
+  ref?: string;
+  folder?: string;
+  commit?: string;
+}
+export interface AddedWidget extends Widget {
+  version: string;
+  origin: WidgetOrigin;
+  // What it gets to see, in words
+  reads: string[];
+  // The names of the pages it is on
+  pages: string[];
+}
+export interface WidgetPicture {
+  size: string;
+  // A JPEG in base64
+  image: string;
+  problems?: string[];
+}
+export interface LookedAtWidget {
+  widget: Widget & { version: string };
+  reads: string[];
+  origin: WidgetOrigin;
+  // The one it would replace
+  installed?: AddedWidget;
+  broken?: boolean; // That one can't be used
+  pictures?: WidgetPicture[];
+}
+// A zip, or an address on GitHub with the commit that was looked at
+export type WidgetFrom = { file: File } | { url: string; commit?: string };
+
+const sendWidget = async (
+  what: string,
+  from: WidgetFrom,
+  flag: { draw?: boolean; replace?: boolean }
+) => {
+  if (!('file' in from))
+    return (await api.post(`widgets/${what}`, { ...from, ...flag })).data;
+  const form = new FormData();
+  form.append('file', from.file);
+  for (const [name, on] of Object.entries(flag)) form.append(name, String(on));
+  return (await api.post(`widgets/${what}`, form)).data;
+};
+
+export const getAddedWidgets = async (): Promise<{
+  widgets: AddedWidget[];
+  broken: { id: string; error: string }[];
+}> => (await api.get('widgets/installed')).data;
+
+// What it is, without installing it. Its code runs only to draw it.
+export const lookAtWidget = (
+  from: WidgetFrom,
+  draw = false
+): Promise<LookedAtWidget> => sendWidget('look', from, { draw });
+
+export const installWidget = (
+  from: WidgetFrom,
+  replace = false
+): Promise<AddedWidget> => sendWidget('install', from, { replace });
+
+export const copyWidget = async (
+  of: string,
+  id: string,
+  name: string
+): Promise<AddedWidget> =>
+  (await api.post(`widgets/${of}/copy`, { id, name })).data;
+
+export const getWidgetZip = async (id: string): Promise<Blob> =>
+  (await api.get(`widgets/${id}/zip`, { responseType: 'blob' })).data;
+
+export const getWidgetPictures = async (id: string): Promise<WidgetPicture[]> =>
+  (await api.get(`widgets/${id}/pictures`)).data;
+
+// Whether GitHub has a newer one, and its commit
+export const getWidgetUpdate = async (
+  id: string
+): Promise<{ commit: string; newer: boolean }> =>
+  (await api.get(`widgets/${id}/update`)).data;
+
+export const removeWidget = async (id: string) => {
+  await api.delete(`widgets/${id}`);
+};
 
 export const getPages = async (): Promise<Page[]> =>
   (await api.get('pages')).data ?? [];

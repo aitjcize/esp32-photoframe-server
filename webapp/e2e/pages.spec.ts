@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import {
   addFrame,
@@ -6,6 +7,7 @@ import {
   dialog,
   expect,
   frameTile,
+  openTab,
   snackbar,
   test,
 } from './support/fixtures';
@@ -473,4 +475,55 @@ test('Home Assistant is connected where its widgets would be', async ({
     editor.getByText('Chosen on each frame that shows the page')
   ).toBeVisible();
   expect((await server.api('GET', 'widgets')).home_assistant).toBe(true);
+});
+
+test('a widget of one’s own is copied, downloaded and installed', async ({
+  app,
+}, testInfo) => {
+  const look = async (name: string) =>
+    testInfo.attach(name, {
+      body: await app.screenshot(),
+      contentType: 'image/png',
+    });
+  await openTab(app, 'Pages');
+  await app.getByRole('button', { name: 'Widgets', exact: true }).click();
+  const library = app.locator('.widget-library');
+  await look('widgets-none');
+
+  await library.getByRole('button', { name: 'Copy a widget' }).click();
+  await choose(app, library.getByLabel('Widget to copy').first(), /^Date$/);
+  await library.getByLabel('Name of the copy').fill('Our Date');
+  await look('widgets-copy');
+  await library.getByRole('button', { name: 'Make a copy' }).click();
+  const ours = library.locator('.added').filter({ hasText: 'local/our-date' });
+  await expect(ours).toContainText('Our Date');
+  await expect(ours).toContainText('Not on a page yet');
+
+  await ours.getByRole('button', { name: /^More for/ }).click();
+  const downloading = app.waitForEvent('download');
+  await menuItem(app, 'Download as a zip').click();
+  const zip = await (await downloading).path();
+  await ours.getByRole('button', { name: /^More for/ }).click();
+  await menuItem(app, 'Remove').click();
+  await confirm(app);
+  await expect(ours).toHaveCount(0);
+
+  await library.getByLabel('Zip with a widget').setInputFiles({
+    name: 'our-date.zip',
+    mimeType: 'application/zip',
+    buffer: readFileSync(zip),
+  });
+  await expect(library.locator('.looked')).toContainText('local/our-date');
+  await look('widgets-looked');
+  await library.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(ours).toBeVisible();
+  await look('widgets-installed');
+
+  await library.getByLabel('Zip with a widget').setInputFiles({
+    name: 'broken.zip',
+    mimeType: 'application/zip',
+    buffer: Buffer.from('not a zip'),
+  });
+  await expect(library.locator('.problem')).toBeVisible();
+  await look('widgets-problem');
 });
