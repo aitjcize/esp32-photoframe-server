@@ -50,6 +50,7 @@ func TestParseManifestTellsWhatIsWrong(t *testing.T) {
 		{"type: place", "type: spot"}:                    `type "spot" is none of`,
 		{"label: Where, ", ""}:                           "setting where: label missing",
 		{", options: [dark, light]", ""}:                 "setting tone: options go with",
+		{"type: place", "auto: true, type: place"}:       "setting where: auto goes with",
 		{"required: true", "requird: true"}:              "requird",
 		{"sizes:", "shapes:"}:                            "shapes",
 		{"from: weather", "from: moon"}:                  `from "moon" is none of`,

@@ -14,7 +14,6 @@ import type {
 import {
   MAX_PAGE_PHOTOS,
   PHOTO,
-  defaultSettings,
   missingSettings,
   needsHome,
   photosOn,
@@ -105,18 +104,17 @@ const known = (s: WidgetSetting, data: FrameData) => {
   return s.type === 'calendar' ? data.calendar : undefined;
 };
 
-// The settings of a widget put on a page for a frame
+// The settings of a widget put on a page for a frame. Without the defaults: the
+// server has them, and the page may get others.
 export const settingsFor = (
   widget: Widget,
   data: FrameData
-): Record<string, any> => ({
-  ...defaultSettings(widget),
-  ...Object.fromEntries(
+): Record<string, any> =>
+  Object.fromEntries(
     widget.settings
       .map((s) => [s.key, known(s, data)])
       .filter(([, value]) => value !== undefined)
-  ),
-});
+  );
 
 // A first setup. Weather and events are left out as long as there is no place
 // or calendar for them, and what is of Home Assistant without one (home); what
@@ -138,13 +136,9 @@ export const firstSpots = (
             ['place', 'calendar'].includes(s.type) &&
             known(s, data) === undefined
         );
-      const own = widget.settings
-        .map((s) => [s.key, known(s, data)])
-        .filter(([, value]) => value !== undefined);
       if (off) return [[item.id, { widget: NO_WIDGET }]];
-      return own.length
-        ? [[item.id, { settings: Object.fromEntries(own) }]]
-        : [];
+      const settings = settingsFor(widget, data);
+      return Object.keys(settings).length ? [[item.id, { settings }]] : [];
     })
   );
 

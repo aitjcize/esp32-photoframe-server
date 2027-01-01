@@ -404,6 +404,8 @@ export interface WidgetSetting {
   options?: string[];
   min?: number;
   max?: number;
+  // Of a number: picked from a list, with 0 called Automatic
+  auto?: boolean;
   // Of a Home Assistant entity: the kinds to pick from, and whether several
   domain?: string[];
   multiple?: boolean;

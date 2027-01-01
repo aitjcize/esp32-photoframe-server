@@ -175,7 +175,8 @@ describe('a page as a frame has it', () => {
     expect(unfinishedOn(page, none, widgets, layouts).map((i) => i.id)).toEqual(
       ['v']
     );
-    expect(settingsFor(widgets[3], { calendar })).toEqual({ max: 4, calendar });
+    // Not the default of 4, for that of the page to still reach the frame
+    expect(settingsFor(widgets[3], { calendar })).toEqual({ calendar });
     // Without Home Assistant nothing of it is left to choose
     expect(firstSpots(page, widgets, {}, false)).toEqual({
       ...none,

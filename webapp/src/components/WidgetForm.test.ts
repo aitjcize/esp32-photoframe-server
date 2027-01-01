@@ -64,6 +64,27 @@ const now = () => (wrapper.props() as any).modelValue.it;
 const field = (name: string) => wrapper.findComponent({ name });
 
 describe('WidgetForm', () => {
+  it('takes a number from a list, with its default and Automatic', async () => {
+    const max = { type: 'number', auto: true, min: 0, max: 10, default: 5 };
+    await mountForm(max);
+    const list = () => field('VSelect');
+    expect(list().props('modelValue')).toBe(5);
+    expect(list().props('items')).toHaveLength(11);
+    await list().setValue(0);
+    expect(now()).toBe(0);
+    expect(bodyText()).toContain('Automatic');
+    wrapper.unmount();
+    // One to enter also starts with its default, and can be emptied
+    await mountForm({ type: 'number', default: 24 });
+    expect(inputByLabel('It').value).toBe('24');
+    await typeInto(inputByLabel('It'), '');
+    expect(now()).toBeNull();
+    expect(inputByLabel('It').value).toBe('');
+    wrapper.unmount();
+    await mountForm({ type: 'choice', options: ['a', 'b'], default: 'b' });
+    expect(list().props('modelValue')).toBe('b');
+  });
+
   it('takes a text, and a number within its limits', async () => {
     await mountForm({ type: 'text' });
     await typeInto(inputByLabel('It'), 'Hello');

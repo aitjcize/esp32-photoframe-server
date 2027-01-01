@@ -3,14 +3,14 @@
     <template v-for="s in widget.settings" :key="s.key">
       <v-switch
         v-if="s.type === 'switch'"
-        :model-value="!!modelValue[s.key]"
+        :model-value="!!valueOf(s)"
         color="primary"
         v-bind="common(s)"
         @update:model-value="(on: any) => set(s.key, !!on)"
       />
       <v-select
         v-else-if="s.type === 'choice'"
-        :model-value="modelValue[s.key] ?? null"
+        :model-value="valueOf(s) ?? null"
         :items="s.options"
         :clearable="!s.required"
         v-bind="common(s)"
@@ -18,16 +18,23 @@
       />
       <v-select
         v-else-if="s.type === 'date_format'"
-        :model-value="modelValue[s.key] ?? ''"
-        :items="dateFormats(modelValue[s.key])"
+        :model-value="valueOf(s) ?? ''"
+        :items="dateFormats(valueOf(s))"
         item-title="label"
         item-value="value"
         v-bind="common(s)"
         @update:model-value="(to: any) => set(s.key, to)"
       />
+      <v-select
+        v-else-if="s.type === 'number' && s.auto"
+        :model-value="valueOf(s) ?? 0"
+        :items="numbers(s)"
+        v-bind="common(s)"
+        @update:model-value="(to: any) => set(s.key, to)"
+      />
       <v-text-field
         v-else-if="s.type === 'number'"
-        :model-value="modelValue[s.key]"
+        :model-value="valueOf(s)"
         type="number"
         :min="s.min"
         :max="s.max"
@@ -68,7 +75,7 @@
       />
       <v-text-field
         v-else
-        :model-value="modelValue[s.key]"
+        :model-value="valueOf(s)"
         v-bind="common(s)"
         @update:model-value="(to: any) => set(s.key, to)"
       />
@@ -110,6 +117,14 @@ const common = (s: WidgetSetting) => ({
   variant: 'outlined' as const,
   density: 'compact' as const,
 });
+// One that was never set has its default, one that was emptied has none
+const valueOf = (s: WidgetSetting) =>
+  props.modelValue[s.key] === undefined ? s.default : props.modelValue[s.key];
+const numbers = (s: WidgetSetting) =>
+  Array.from({ length: (s.max ?? 0) + 1 }, (_, n) => ({
+    title: n ? `${n}` : 'Automatic',
+    value: n,
+  }));
 const dateFormats = (own?: string) =>
   !own || DATE_FORMATS.some((f) => f.value === own)
     ? DATE_FORMATS

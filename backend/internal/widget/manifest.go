@@ -83,6 +83,8 @@ type Setting struct {
 	Options  []string `yaml:"options" json:"options,omitempty"`
 	Min      *float64 `yaml:"min" json:"min,omitempty"`
 	Max      *float64 `yaml:"max" json:"max,omitempty"`
+	// Auto, of a number: it is picked from a list, with 0 called Automatic
+	Auto bool `yaml:"auto" json:"auto,omitempty"`
 	// Of an ha_entity: the kinds to pick from, such as sensor (all without
 	// one), and whether it can be several
 	Domain   oneOrMore `yaml:"domain" json:"domain,omitempty"`
@@ -271,6 +273,9 @@ func (m *Manifest) validate() error {
 		}
 		if (s.Type == TypeChoice) != (len(s.Options) > 0) {
 			wrong("setting %s: options go with the type choice, and only with it", s.Key)
+		}
+		if s.Auto && (s.Type != TypeNumber || s.Min == nil || *s.Min != 0 || s.Max == nil || *s.Max > 50) {
+			wrong("setting %s: auto goes with a number from 0 to at most 50", s.Key)
 		}
 		if s.Type != TypeEntity && (len(s.Domain) > 0 || s.Multiple) {
 			wrong("setting %s: domain and multiple go with the type %s only", s.Key, TypeEntity)
