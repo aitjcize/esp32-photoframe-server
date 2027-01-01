@@ -15,6 +15,24 @@
   .nothing .icon {
     font-size: 40cqh;
   }
+  /* On plain paper: any shade behind it would be dots on a panel */
+  #taken {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
+    padding: 0.4em 0.75em 0.4em 0.7em;
+    border-top-right-radius: 0.7em;
+    background: var(--paper);
+    color: var(--ink);
+    font-size: var(--secondary-size);
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
 </style>
 <script>
   const { image, width, height, keep } = widget.data.photo;
@@ -48,4 +66,13 @@
     shown.innerHTML = '<span class="icon">image</span>';
   }
   document.currentScript.after(shown);
+  // Nothing for a photo without a date
+  const { taken } = widget.data.date;
+  if (image && widget.settings.taken && taken) {
+    const label = document.createElement('div');
+    label.id = 'taken';
+    label.innerHTML = '<span class="icon">photo_camera</span>';
+    label.append(taken);
+    shown.after(label);
+  }
 </script>

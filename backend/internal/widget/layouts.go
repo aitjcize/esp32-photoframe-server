@@ -33,6 +33,9 @@ func MarkupOf(page Page) string {
 			out += fmt.Sprintf(` accent-color=%q`, one.Accent)
 		}
 		for _, setting := range one.Widget.Settings {
+			if !setting.For(SizeOf(page.Layout, one.Zone)) || setting.With != "" && one.values()[setting.With] != true {
+				continue // Of no use there
+			}
 			if value, set := one.Settings[setting.Key]; set && !setting.OfFrame() && value != nil && value != "" {
 				out += fmt.Sprintf(` %s="%s"`, setting.Key, html.EscapeString(fmt.Sprint(value)))
 			}

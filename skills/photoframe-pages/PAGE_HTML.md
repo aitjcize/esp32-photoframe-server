@@ -66,21 +66,21 @@ A card with a `color` has padding inside, and one without has none. To line thei
 
 Which photos, calendar, place or entity of Home Assistant a widget shows is not in the HTML. That is chosen on each frame with the page, so all frames can share it.
 
-| `type`             | Shows                                 | Forms                       | Settings         | Chosen on each frame |
-| ------------------ | ------------------------------------- | --------------------------- | ---------------- | -------------------- |
-| `core/photo`       | A photo, another one each time        | card                        |                  | `photos`             |
-| `core/date`        | Today's date                          | card, strip, panel, overlay | `format`         |                      |
-| `core/photo-date`  | When the page's first photo was taken | strip, panel, overlay       | `format`         |                      |
-| `core/weather`     | The weather now                       | card, strip, panel, overlay |                  | `place`              |
-| `core/calendar`    | What is left of today's events        | card, strip, panel, overlay | `max`            | `calendar`           |
-| `core/ha-value`    | One value of Home Assistant           | card, strip, panel, overlay | `title`          | `entity`             |
-| `core/ha-values`   | Several values                        | card, strip, panel          | `title`          | `entities`           |
-| `core/ha-chart`    | How a number changed                  | card, panel                 | `title`, `hours` | `entity`             |
-| `core/ha-calendar` | What is coming up                     | card, strip, panel          | `title`, `days`  | `entity`             |
-| `core/ha-todo`     | What is left on a list                | card, strip, panel          | `title`          | `entity`             |
-| `core/ha-camera`   | A picture from a camera               | card                        |                  | `entity`             |
+| `type`             | Shows                                 | Forms                       | Settings          | Chosen on each frame |
+| ------------------ | ------------------------------------- | --------------------------- | ----------------- | -------------------- |
+| `core/photo`       | A photo, another one each time        | card                        | `taken`, `format` | `photos`             |
+| `core/date`        | Today's date                          | card, strip, panel, overlay | `format`          |                      |
+| `core/photo-date`  | When the page's first photo was taken | strip, panel, overlay       | `format`          |                      |
+| `core/weather`     | The weather now                       | card, strip, panel, overlay |                   | `place`              |
+| `core/calendar`    | What is left of today's events        | card, strip, panel, overlay | `max`             | `calendar`           |
+| `core/ha-value`    | One value of Home Assistant           | card, strip, panel, overlay | `title`           | `entity`             |
+| `core/ha-values`   | Several values                        | card, strip, panel          | `title`           | `entities`           |
+| `core/ha-chart`    | How a number changed                  | card, panel                 | `title`, `hours`  | `entity`             |
+| `core/ha-calendar` | What is coming up                     | card, strip, panel          | `title`, `days`   | `entity`             |
+| `core/ha-todo`     | What is left on a list                | card, strip, panel          | `title`           | `entity`             |
+| `core/ha-camera`   | A picture from a camera               | card                        |                   | `entity`             |
 
-`format` is a date written as 2 January 2006 would be: `2006-01-02`, `Monday, January 2`. A page has up to 12 widgets, 4 of them photos.
+`taken="true"` shows when a photo was taken, in its bottom left corner. `format` is a date written as 2 January 2006 would be: `2006-01-02`, `Monday, January 2`. A page has up to 12 widgets, 4 of them photos.
 
 - The `core/ha-` widgets need a server that is [connected to Home Assistant](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md).
 - `core/calendar` is today only, from the calendars set up in the server. `core/ha-calendar` is the next days of one calendar in Home Assistant.

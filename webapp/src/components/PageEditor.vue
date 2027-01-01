@@ -179,7 +179,7 @@
                 <WidgetForm
                   :key="picked.key"
                   :model-value="picked.settings"
-                  :widget="lookOf(pickedWidget)"
+                  :widget="lookIn(pickedWidget, picked)"
                   :missing="tried ? missingIn(picked) : []"
                   @update:model-value="(settings) => change({ settings })"
                 />
@@ -566,9 +566,13 @@ const widgetOf = (item: PageItem) =>
   props.widgets.find((w) => w.id === item.widget);
 const nameOf = (item: PageItem) =>
   widgetOf(item)?.name ?? (item.widget || item.label || 'the placeholder');
+const lookIn = (widget: Widget, item: PageItem) =>
+  lookOf(widget, layout.value.sizes[item.zone]);
 const missingIn = (item: PageItem) => {
   const widget = widgetOf(item);
-  return widget ? missingSettings(lookOf(widget), item).map((s) => s.key) : [];
+  return widget
+    ? missingSettings(lookIn(widget, item), item).map((s) => s.key)
+    : [];
 };
 const colorOf = (item: PageItem) =>
   item.color || widgetOf(item)?.color || 'white';

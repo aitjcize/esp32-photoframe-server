@@ -85,6 +85,10 @@ type Setting struct {
 	Max      *float64 `yaml:"max" json:"max,omitempty"`
 	// Auto, of a number: it is picked from a list, with 0 called Automatic
 	Auto bool `yaml:"auto" json:"auto,omitempty"`
+	// Sizes it is for, all of the widget's without any. With is the switch that
+	// has to be on for it to matter.
+	Sizes []string `yaml:"sizes" json:"sizes,omitempty"`
+	With  string   `yaml:"with" json:"with,omitempty"`
 	// Of an ha_entity: the kinds to pick from, such as sensor (all without
 	// one), and whether it can be several
 	Domain   oneOrMore `yaml:"domain" json:"domain,omitempty"`
@@ -96,6 +100,9 @@ type Setting struct {
 func (s *Setting) OfFrame() bool {
 	return slices.Contains([]string{TypePhotos, TypePlace, TypeCalendar, TypeEntity}, s.Type)
 }
+
+// For reports whether a setting does something in a size.
+func (s *Setting) For(size string) bool { return len(s.Sizes) == 0 || slices.Contains(s.Sizes, size) }
 
 // oneOrMore is a list that can be written as its only item.
 type oneOrMore []string
@@ -276,6 +283,17 @@ func (m *Manifest) validate() error {
 		}
 		if s.Auto && (s.Type != TypeNumber || s.Min == nil || *s.Min != 0 || s.Max == nil || *s.Max > 50) {
 			wrong("setting %s: auto goes with a number from 0 to at most 50", s.Key)
+		}
+		if !within(s.Sizes, m.Sizes) {
+			wrong("setting %s: sizes are some of the widget's, %s", s.Key, strings.Join(m.Sizes, ", "))
+		}
+		if on := m.Settings.find(s.With); s.With != "" && (on == nil || on.Type != TypeSwitch) {
+			wrong("setting %s: with names a setting of the type %s", s.Key, TypeSwitch)
+		} else if on != nil && len(on.Sizes) > 0 && (len(s.Sizes) == 0 || !within(s.Sizes, on.Sizes)) {
+			wrong("setting %s: it has to be for sizes %s is for", s.Key, s.With)
+		}
+		if s.Required && (len(s.Sizes) > 0 || s.With != "") {
+			wrong("setting %s: one that isn't always asked for can't be required", s.Key)
 		}
 		if s.Type != TypeEntity && (len(s.Domain) > 0 || s.Multiple) {
 			wrong("setting %s: domain and multiple go with the type %s only", s.Key, TypeEntity)

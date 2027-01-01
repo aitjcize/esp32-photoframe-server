@@ -406,6 +406,9 @@ export interface WidgetSetting {
   max?: number;
   // Of a number: picked from a list, with 0 called Automatic
   auto?: boolean;
+  // The kinds of space it is for, if not all, and the switch it goes with
+  sizes?: string[];
+  with?: string;
   // Of a Home Assistant entity: the kinds to pick from, and whether several
   domain?: string[];
   multiple?: boolean;

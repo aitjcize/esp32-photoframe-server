@@ -195,7 +195,9 @@ with the panel as the overlay's always did. `--red`, `--yellow`, `--blue` and
 `calendar`, `photos` and `ha_entity`, and later `secret`. Each frame has its own
 `place`, `calendar`, `photos` and `ha_entity`; the others belong to the page. An `ha_entity` can name the kinds
 to pick from with `domain`, and take several with `multiple: true`. A `number` with
-`auto: true` is picked from a list, with 0 called "Automatic". The web page
+`auto: true` is picked from a list, with 0 called "Automatic". A setting that only
+matters in some of the widget's sizes names them with `sizes`, and one that goes
+with a switch names that with `with`. The web page
 and the app build their forms from these, so a new widget needs no change in
 either.
 

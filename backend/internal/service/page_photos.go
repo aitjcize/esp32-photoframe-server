@@ -335,6 +335,7 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture, tone 
 		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal}
 		return nil
 	}
+	item.Taken, item.TakenLocal = got.PhotoTakenAt, got.PhotoDateLocal
 	if pic.Taken.At == nil {
 		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal} // Of the first
 	}
@@ -438,8 +439,9 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 			pic.Taken = PhotoTaken{At: &taken, Local: true}
 		} else {
 			item.Sample = true
+			taken := time.Now().AddDate(-1, -2, -3)
+			item.Taken, item.TakenLocal = &taken, true
 			if page.Layout == widget.LayoutHTML && pic.Taken.At == nil {
-				taken := time.Now().AddDate(-1, -2, -3)
 				pic.Taken = PhotoTaken{At: &taken, Local: true}
 			}
 		}

@@ -1,6 +1,6 @@
 <template>
   <div class="d-flex flex-column ga-3">
-    <template v-for="s in widget.settings" :key="s.key">
+    <template v-for="s in shown" :key="s.key">
       <v-switch
         v-if="s.type === 'switch'"
         :model-value="!!valueOf(s)"
@@ -85,7 +85,7 @@
 
 <script setup lang="ts">
 // The settings of a widget, a field for each as its manifest has them.
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import type { Widget, WidgetSetting } from '../api';
 import { DATE_FORMATS } from '../utils/deviceSettings';
 import CalendarPicker from './CalendarPicker.vue';
@@ -120,6 +120,12 @@ const common = (s: WidgetSetting) => ({
 // One that was never set has its default, one that was emptied has none
 const valueOf = (s: WidgetSetting) =>
   props.modelValue[s.key] === undefined ? s.default : props.modelValue[s.key];
+const shown = computed(() =>
+  props.widget.settings.filter((s) => {
+    const on = props.widget.settings.find((one) => one.key === s.with);
+    return !on || valueOf(on);
+  })
+);
 const numbers = (s: WidgetSetting) =>
   Array.from({ length: (s.max ?? 0) + 1 }, (_, n) => ({
     title: n ? `${n}` : 'Automatic',

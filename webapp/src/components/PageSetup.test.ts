@@ -194,6 +194,30 @@ describe('PageSetup', () => {
     expect(document.querySelector('.settings')).toBeNull();
   });
 
+  it('offers only the settings of use where a widget is', async () => {
+    await mountSetup({ 3: {} });
+    const store = usePagesStore();
+    store.widgets = store.widgets.map((w) => ({
+      ...w,
+      settings: [
+        ...w.settings,
+        { key: 'a', type: 'switch', label: 'On a card', sizes: ['card'] },
+        { key: 'b', type: 'switch', label: 'In a strip', sizes: ['strip'] },
+      ],
+    }));
+    await click(open('Date'));
+    expect(row('Date').textContent).toContain('On a card');
+    expect(row('Date').textContent).not.toContain('In a strip');
+    // And nothing opens where there is none of them
+    store.widgets = store.widgets.map((w) => ({
+      ...w,
+      settings: w.settings.filter((s) => s.key === 'b'),
+    }));
+    await flushPromises();
+    expect(row('Date').querySelector('.settings')).toBeNull();
+    expect(open('Date').getAttribute('aria-expanded')).toBeNull();
+  });
+
   it('turns widgets on and off', async () => {
     await mountSetup({ 3: { w: { widget: 'none' } } });
     await click(toggle('Date'));

@@ -141,13 +141,10 @@
             @update:model-value="(widget) => fill(item, widget)"
           />
           <WidgetForm
-            v-if="
-              item.id === pickedId &&
-              widgetOf(now?.widget ?? '')?.settings.length
-            "
+            v-if="item.id === pickedId && settingsOf(now).length"
             :key="now!.widget"
             :model-value="now!.settings"
-            :widget="widgetOf(now!.widget)!"
+            :widget="sized(widgetOf(now!.widget)!, sizeOf(item))"
             :missing="missingIn(now!)"
             class="settings"
             @update:model-value="
@@ -191,6 +188,7 @@ import {
   itemAbout,
   missingSettings,
   needsHome,
+  sized,
   widgetIcon,
 } from '../utils/pages';
 import { PREVIEW_SIDE } from '../utils/previewSide';
@@ -268,6 +266,13 @@ const choicesAt = (item: PageItem) =>
     store.layouts
   );
 const widgetOf = (id: string) => store.widgets.find((w) => w.id === id);
+const sizeOf = (item: PageItem) =>
+  store.layouts.find((l) => l.id === page.value?.layout)?.sizes[item.zone] ??
+  '';
+const settingsOf = (item?: PageItem) => {
+  const widget = item && widgetOf(item.widget);
+  return widget ? sized(widget, sizeOf(item)).settings : [];
+};
 const nameOf = (id: string) => widgetOf(id)?.name ?? id;
 // A placeholder is called what the page calls it, whatever is there
 const titleOf = (item: PageItem) =>
@@ -323,7 +328,7 @@ const list = computed(() =>
         : !now
           ? 'Nothing'
           : [there, about].filter(Boolean).join(': '),
-      opens: !!item.open || (!!now && !!widgetOf(now.widget)?.settings.length),
+      opens: !!item.open || (!!now && !!settingsOf(now).length),
       todo: first ? `${first.label}: to be chosen` : '',
     };
   })

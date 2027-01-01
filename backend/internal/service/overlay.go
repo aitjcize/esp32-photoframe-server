@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"slices"
 	"sync"
 	"time"
 
@@ -125,6 +126,13 @@ func (p *PagePainter) scene(ctx context.Context, page widget.Page, pic PagePictu
 	sources["calendar"], sources["weather"] = p.events, weathers.source
 	if zone := p.zoneOf(ctx, page, weathers); zone != nil {
 		now, taken = now.In(zone), pic.Taken
+	} else {
+		page.Items = slices.Clone(page.Items)
+		for i := range page.Items {
+			item := &page.Items[i]
+			at := PhotoTaken{At: item.Taken, Local: item.TakenLocal}.asIs()
+			item.Taken, item.TakenLocal = at.At, at.Local
+		}
 	}
 	return widget.Scene{
 		Page: page, Width: pic.Width, Height: pic.Height, Inks: pic.Colors.Inks(),

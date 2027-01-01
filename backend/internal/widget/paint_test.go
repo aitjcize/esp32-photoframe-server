@@ -830,6 +830,41 @@ func TestShortCardsFit(t *testing.T) {
 	}
 }
 
+// On its card a photo can tell when it was taken, each its own day.
+func TestPhotoCardWithItsDate(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	first, second := time.Date(2019, 7, 4, 12, 0, 0, 0, time.UTC), time.Date(2021, 3, 2, 12, 0, 0, 0, time.UTC)
+	card := func(at *time.Time, settings map[string]any) Item {
+		return Item{Zone: ZoneCards, Widget: Find(Photo), Taken: at, TakenLocal: true, Settings: settings,
+			Data: map[string]any{"photo": Find(Photo).Sample.Data["photo"]}}
+	}
+	on := map[string]any{"taken": true}
+	for _, size := range [][2]int{{800, 480}, {400, 300}} {
+		s := scene(LayoutDashboard, size[0], size[1], card(&first, on),
+			card(&second, map[string]any{"taken": true, "format": "2006-01-02"}), card(nil, on), card(&first, nil))
+		s.Taken = &first // As the page's first photo
+		res := paint(t, p, s)
+		require.Len(t, res.Items, 4)
+		for i, want := range []string{"Jul 04, 2019", "2021-03-02", "", ""} {
+			if want == "" {
+				assert.Empty(t, res.Items[i].Text, i)
+			} else {
+				assert.Contains(t, res.Items[i].Text, want)
+			}
+		}
+		_, boxes, _, err := p.PreviewJPEG(context.Background(), s)
+		require.NoError(t, err)
+		for _, b := range boxes {
+			assert.False(t, b.Cut, "%d on %v", b.Item, size)
+			// On paper in the corner, and nowhere else
+			shade := func(x, y float64) uint32 { r, _, _, _ := res.Image.At(int(x), int(y)).RGBA(); return r >> 8 }
+			assert.Equal(t, b.Item < 2, shade(b.X+b.Width/20, b.Y+b.Height-3) > 250, "%d on %v", b.Item, size)
+			assert.Less(t, shade(b.X+b.Width*0.9, b.Y+b.Height-8), uint32(250))
+		}
+	}
+}
+
 // The first answer is forgotten before the later ones. Its page is open then
 // when it comes to one that is remembered, and has to be brought along.
 func TestPreviewWithStepsForgotten(t *testing.T) {

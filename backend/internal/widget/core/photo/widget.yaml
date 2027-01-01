@@ -7,5 +7,9 @@ sizes: [photo, card]
 edge: true
 settings:
   photos: { type: photos, label: Photos from, required: true }
+  # In the other sizes the photo date is a widget of its own
+  taken: { type: switch, label: When the photo was taken, hint: In the bottom left corner, sizes: [card] }
+  format: { type: date_format, label: Date format, default: 'Jan 02, 2006', sizes: [card], with: taken }
 data:
   photo: { from: photos, photos: $photos }
+  date: { from: photo, format: $format }

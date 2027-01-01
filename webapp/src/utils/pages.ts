@@ -156,9 +156,14 @@ export const CONNECT_HOME = {
 // What each frame has of its own on a page: a page has only how it looks
 const OF_FRAME = ['photos', 'place', 'calendar', 'ha_entity'];
 export const isOfFrame = (s: WidgetSetting) => OF_FRAME.includes(s.type);
-export const lookOf = (widget: Widget): Widget => ({
+// With only what does something in a space of this size
+export const sized = (widget: Widget, size: string): Widget => ({
   ...widget,
-  settings: widget.settings.filter((s) => !isOfFrame(s)),
+  settings: widget.settings.filter((s) => !s.sizes || s.sizes.includes(size)),
+});
+export const lookOf = (widget: Widget, size: string): Widget => ({
+  ...widget,
+  settings: sized(widget, size).settings.filter((s) => !isOfFrame(s)),
 });
 
 // What a new widget starts with

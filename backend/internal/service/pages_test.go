@@ -631,6 +631,24 @@ func TestPreviewPhotos(t *testing.T) {
 	assert.Equal(t, example, preview(map[string]any{"source": "ai_generation", "ai_provider": "openai", "ai_prompt": "a cat"}), "nothing is made for it")
 }
 
+// Each photo on a card has its own date, in the time it was taken at where no
+// time zone is known.
+func TestPhotosKeepTheirDates(t *testing.T) {
+	p, db, ids := pagePhotos(t, [2]int{80, 60})
+	at := time.Date(2019, 7, 4, 23, 30, 0, 0, time.FixedZone("", 8*3600))
+	require.NoError(t, db.Model(&model.Image{}).Where("id = ?", ids[0]).Update("photo_taken_at", at).Error)
+	page := WidgetPage(whole(t, db, widget.LayoutDashboard, photoItem("cards", map[string]any{"source": "gallery"}), photoItem("cards", map[string]any{})))
+	pic := PagePicture{Width: 800, Height: 480}
+	_, err := p.previewPhotosOf(context.Background(), &page, &pic)
+	require.NoError(t, err)
+	items := p.scene(context.Background(), page, pic).Items
+	require.NotNil(t, items[0].Taken)
+	assert.Equal(t, "2019-07-04 23:30", items[0].Taken.UTC().Format("2006-01-02 15:04"))
+	assert.True(t, items[0].TakenLocal)
+	require.NotNil(t, items[1].Taken, "an example has one too, to see what it looks like")
+	assert.Less(t, time.Since(*items[1].Taken), 2*366*24*time.Hour)
+}
+
 // What a frame still has to choose is an example, not an empty place.
 // The one to be sent is in its place, and nothing else is asked for it.
 func TestPreviewWithAChosenPhoto(t *testing.T) {

@@ -168,6 +168,16 @@ func TestMarkupHasTheColors(t *testing.T) {
 	assert.Equal(t, []string{Orange, "", ""}, []string{places[1].Color, places[1].Text, places[1].Accent})
 }
 
+// The main photo of a layout has no date on it, and as HTML it stays so.
+func TestMarkupHasOnlySettingsOfUse(t *testing.T) {
+	photo := func(zone string, taken bool) Item {
+		return Item{Zone: zone, Widget: Find(Photo), Settings: map[string]any{"taken": taken, "format": "2006-01-02"}}
+	}
+	assert.Contains(t, MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{photo(ZoneCards, true)}}), ` taken="true" format="2006-01-02"`)
+	assert.NotContains(t, MarkupOf(Page{Layout: LayoutDashboard, Items: []Item{photo(ZoneCards, false)}}), "format=")
+	assert.NotContains(t, MarkupOf(Page{Layout: LayoutPanel, Items: []Item{photo(ZonePhoto, true)}}), "taken=")
+}
+
 // What goes on from a layout can have placeholders in it, and widgets that have
 // nothing to show.
 func TestMarkupOfLayoutsGoesOn(t *testing.T) {

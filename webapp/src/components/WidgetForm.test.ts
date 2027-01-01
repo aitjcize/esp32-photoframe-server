@@ -107,6 +107,18 @@ describe('WidgetForm', () => {
     expect(now()).toBe('02.01.2006');
   });
 
+  it('asks for what goes with a switch only when that is on', async () => {
+    await mountForm({ type: 'switch' });
+    const format = { key: 'as', type: 'date_format', label: 'As', with: 'it' };
+    const { widget } = wrapper.props() as any;
+    await wrapper.setProps({
+      widget: { settings: [...widget.settings, format] },
+    });
+    expect(field('VSelect').exists()).toBe(false);
+    await wrapper.setProps({ modelValue: { it: true } });
+    expect(field('VSelect').props('label')).toBe('As');
+  });
+
   it('takes a place only with both of its numbers', async () => {
     await mountForm({ type: 'place' });
     const place = field('WeatherPlace');

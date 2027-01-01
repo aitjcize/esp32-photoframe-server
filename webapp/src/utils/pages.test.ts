@@ -12,6 +12,7 @@ import {
   itemAbout,
   missingSettings,
   layoutChoices,
+  lookOf,
   moveItem,
   moveTo,
   NO_CARD,
@@ -182,6 +183,23 @@ describe('pages', () => {
       expect(missing(none)).toEqual(['entity']);
     }
     expect(missing('sensor.a')).toEqual([]);
+  });
+
+  it('has the settings for the space a widget is in', () => {
+    const on = (size: string) =>
+      lookOf(
+        {
+          ...all[2],
+          settings: [
+            { key: 'entity', type: 'ha_entity', label: 'Entity' },
+            { key: 'title', type: 'text', label: 'Title' },
+            { key: 'taken', type: 'switch', label: 'Taken', sizes: ['card'] },
+          ],
+        },
+        size
+      ).settings.map((s) => s.key);
+    expect(on('card')).toEqual(['title', 'taken']);
+    expect(on('photo')).toEqual(['title']);
   });
 
   it('keeps the photo of a layout, as the large card of a dashboard', () => {

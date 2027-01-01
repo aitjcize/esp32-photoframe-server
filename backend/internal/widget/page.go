@@ -146,8 +146,11 @@ type Item struct {
 	Scale    float64 // Of its text, icons and spacing, 0 for 1
 	Widget   *Widget
 	Settings map[string]any
-	// Data is what its widget gets, when it is there already
+	// Data is what its widget gets of its data, when it is there already
 	Data map[string]any
+	// Taken is when the photo of this item was, as in Scene
+	Taken      *time.Time
+	TakenLocal bool
 	// Sample: with its own made-up data in place of the scene's
 	Sample bool
 	// NoData: as if none of its data could be fetched

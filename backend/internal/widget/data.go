@@ -27,7 +27,7 @@ func textArg(args map[string]any, key, fallback string) string {
 }
 
 // own are the sources that need nothing from outside.
-func (s *Scene) own(from string) Source {
+func (s *Scene) own(from string, item Item) Source {
 	switch from {
 	case "time":
 		return func(_ context.Context, args map[string]any, now time.Time) (any, error) {
@@ -38,12 +38,16 @@ func (s *Scene) own(from string) Source {
 		}
 	case "photo":
 		return func(_ context.Context, args map[string]any, now time.Time) (any, error) {
-			if s.Taken == nil {
+			at, local := s.Taken, s.TakenLocal
+			if item.Widget.ID == Photo {
+				at, local = item.Taken, item.TakenLocal // Not of the page's first
+			}
+			if at == nil {
 				return map[string]string{"taken": ""}, nil
 			}
-			taken := s.Taken.In(now.Location())
-			if s.TakenLocal {
-				taken = s.Taken.UTC()
+			taken := at.In(now.Location())
+			if local {
+				taken = at.UTC()
 			}
 			return map[string]string{"taken": taken.Format(textArg(args, "format", defaultPhotoDateFormat))}, nil
 		}
@@ -63,21 +67,8 @@ func isFailed(value any) bool {
 // data fetches what an item's widget needs. What isn't there when ctx ends has
 // an error in its place.
 func (s *Scene) data(ctx context.Context, item Item) map[string]any {
-	if item.Data != nil {
-		return item.Data
-	}
 	if item.Zone == ZonePhoto {
 		return nil // The scene has it
-	}
-	if item.Sample || item.NoData {
-		out := map[string]any{}
-		for name := range item.Widget.Data {
-			out[name] = failed
-			if !item.NoData {
-				out[name] = item.Widget.Sample.Data[name]
-			}
-		}
-		return out
 	}
 	type answer struct {
 		name  string
@@ -86,9 +77,22 @@ func (s *Scene) data(ctx context.Context, item Item) map[string]any {
 	answers := make(chan answer, len(item.Widget.Data))
 	settings := item.values()
 	out := map[string]any{}
+	asked := 0
 	for name, spec := range item.Widget.Data {
 		out[name] = failed
-		source := s.own(spec.From)
+		if given, ok := item.Data[name]; ok {
+			out[name] = given
+			continue
+		}
+		if item.NoData {
+			continue
+		}
+		if item.Sample && (spec.From != "photo" || item.Taken == nil) {
+			out[name] = item.Widget.Sample.Data[name]
+			continue
+		}
+		asked++
+		source := s.own(spec.From, item)
 		if source == nil {
 			source = s.Sources[spec.From]
 		}
@@ -111,7 +115,7 @@ func (s *Scene) data(ctx context.Context, item Item) map[string]any {
 			answers <- answer{name, value}
 		}()
 	}
-	for range item.Widget.Data {
+	for range asked {
 		select {
 		case a := <-answers:
 			out[a.name] = a.value
