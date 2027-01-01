@@ -1,4 +1,5 @@
 // What the Pages tab does to a page, apart from how it looks.
+import { isGrayscaleDisplay } from './deviceSettings';
 import type {
   Device,
   LayoutSettings,
@@ -55,12 +56,47 @@ export const CARD_COLORS = [
   { title: 'Green', value: 'green', paint: '#3d8a4a' },
 ];
 
+const named = (...names: string[]) =>
+  CARD_COLORS.filter((one) => names.includes(one.value));
+export const grayHex = (level: number) =>
+  `#${level.toString(16).padStart(2, '0').repeat(3)}`;
+const grays = (...levels: number[]) => [
+  ...named('white'),
+  ...levels.map((level) => ({
+    title: `Gray ${Math.round(level / 2.55)}%`,
+    value: grayHex(level),
+    paint: grayHex(level),
+  })),
+  ...named('black'),
+];
+// The converter makes each of these of one shade or ink alone there
+const CLEAN: Record<string, typeof CARD_COLORS> = {
+  gc16: grays(219, 173, 134, 99, 56),
+  gc4: grays(134, 56),
+  bw: grays(),
+  bwry: named('white', 'black', 'red', 'yellow'),
+};
+// The colors to offer for what is seen on a panel
+export const colorsFor = (displayType?: string | null) =>
+  CLEAN[displayType ?? ''] ??
+  (isGrayscaleDisplay(displayType) ? CLEAN.gc16! : CARD_COLORS);
+
 // What a card's color looks like: one of those, or any as #rrggbb
 export const cardPaint = (color: string) =>
   CARD_COLORS.find((one) => one.value === color)?.paint ?? color;
-// Those a panel has no ink of its own for
-export const isMixed = (color: string) =>
-  color === 'orange' || color.startsWith('#');
+// How light #rrggbb is in gray, as previews show it
+export const grayOf = (paint: string) => {
+  const [r, g, b] = [1, 3, 5].map((at) =>
+    parseInt(paint.slice(at, at + 2), 16)
+  ) as [number, number, number];
+  return Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b);
+};
+// Those a panel makes of dots
+export const isMixed = (color: string, displayType?: string | null) => {
+  const clean = colorsFor(displayType);
+  if (clean === CLEAN.gc16) return false; // All its grays are as good
+  return color === 'orange' || !clean.some((one) => one.value === color);
+};
 // What can be read on it; the server goes by the same
 export const onPaint = (paint: string) =>
   lightOf(paint) < 0.18 ? '#ffffff' : '#000000';

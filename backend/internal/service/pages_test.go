@@ -890,6 +890,48 @@ func TestPageColorsAreCleanOnAPanel(t *testing.T) {
 	}
 }
 
+// The grays the page editors offer for a panel (colorsFor in both) are each of
+// one shade there.
+func TestGraysOfThePageEditorsAreClean(t *testing.T) {
+	requireCLI(t)
+	processor := NewProcessorService()
+	for levels, grays := range map[ColorModel][]uint8{
+		16: {255, 219, 173, 134, 99, 56, 0},
+		4:  {255, 134, 56, 0},
+		2:  {255, 0},
+	} {
+		page := image.NewRGBA(image.Rect(0, 0, 800, 100))
+		for i, gray := range grays {
+			draw.Draw(page, image.Rect(100*i, 0, 800, 100), image.NewUniform(color.Gray{Y: gray}), image.Point{}, draw.Src)
+		}
+		opts := processor.MapPageSettings(nil, nil, levels)
+		opts["dimension"], opts["format"] = "800x100", "png"
+		out, _, err := processor.ProcessImage(page, opts)
+		require.NoError(t, err)
+		img, err := png.Decode(bytes.NewReader(out))
+		require.NoError(t, err)
+		last := 256
+		for i, gray := range grays {
+			shades := map[int]int{}
+			for y := 10; y < 90; y++ {
+				for x := 100*i + 10; x < 100*i+90; x++ {
+					r, _, _, _ := img.At(x, y).RGBA()
+					shades[int(r>>8)]++
+				}
+			}
+			most := 0
+			for shade, count := range shades {
+				if count > shades[most] {
+					most = shade
+				}
+			}
+			assert.Greater(t, shades[most], 6300, "%d of %d levels: %v", gray, levels, shades)
+			assert.Less(t, most, last, "each another")
+			last = most
+		}
+	}
+}
+
 // A panel without colors shows a card's as the converter makes it of any photo's:
 // a shade, or dots.
 func TestPageIsConvertedLikeAPhoto(t *testing.T) {
@@ -1236,4 +1278,14 @@ func TestForgetWhatCanNoLongerBeChosen(t *testing.T) {
 	assert.Equal(t, chosen(map[string]any{"tone": "Warm"}), setups[3][0].Spots)
 	_, err = checkedSpots(db, page, setups[1][0].Spots)
 	assert.NoError(t, err)
+
+	// Nor comes one back with a setting that was gone
+	for _, html := range []string{`<setting id="tone" type="choice" label="Tone" options="Warm, Cool"></setting>`, "<p>Hi</p>"} {
+		_, err = SavePage(db, page.ID, "Mine", widget.LayoutHTML, html, nil, nil)
+		require.NoError(t, err)
+		setups, err = PageSetupsFor(db, []uint{1, 3})
+		require.NoError(t, err)
+		assert.Empty(t, setups[1][0].Spots)
+		assert.Equal(t, html == "<p>Hi</p>", len(setups[3][0].Spots) == 0)
+	}
 }

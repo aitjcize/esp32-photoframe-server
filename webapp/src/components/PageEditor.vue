@@ -149,17 +149,15 @@
                     <ColorPick
                       label="Card color"
                       :model-value="colorOf(picked)"
-                      :note="
-                        isMixed(colorOf(picked))
-                          ? 'A frame mixes this color from dots of its own, or shows it in gray. Choose yours under Seen on to see how it looks.'
-                          : 'One of the colors of most color frames, which are the clearest.'
-                      "
+                      :display-type="seenType"
+                      :note="cardNote(colorOf(picked))"
                       @update:model-value="(color) => change({ color })"
                     />
                     <ColorPick
                       label="Text color"
                       automatic
                       :model-value="picked.text_color ?? ''"
+                      :display-type="seenType"
                       :note="textNote(picked)"
                       @update:model-value="
                         (text_color) => change({ text_color })
@@ -170,6 +168,7 @@
                       :label="`${pickedWidget.accent} color`"
                       automatic
                       :model-value="picked.accent_color ?? ''"
+                      :display-type="seenType"
                       @update:model-value="
                         (accent_color) => change({ accent_color })
                       "
@@ -455,6 +454,8 @@ import {
   defaultSettings,
   formOf,
   isFaint,
+  CARD_COLORS,
+  colorsFor,
   isMixed,
   isOfFrame,
   itemAbout,
@@ -520,6 +521,7 @@ const edit = (page: Edited) => {
 };
 defineExpose({ edit });
 
+const seenType = computed(() => panel.value?.settings.display_type);
 const panel = computed(
   () => props.panels.find((p) => p.key === panelKey.value) ?? props.panels[0]
 );
@@ -545,13 +547,24 @@ const missingIn = (item: PageItem) => {
 };
 const colorOf = (item: PageItem) =>
   item.color || widgetOf(item)?.color || 'white';
+const cardNote = (color: string) => {
+  const mixed = isMixed(color, seenType.value);
+  if (colorsFor(seenType.value) !== CARD_COLORS) {
+    return mixed
+      ? 'This frame mixes it from dots of its own. All frames that show the page get what you choose.'
+      : 'One of the clearest on this frame. All frames that show the page get what you choose.';
+  }
+  return mixed
+    ? 'A frame mixes this color from dots of its own.'
+    : 'One of the colors of most color frames, which are the clearest.';
+};
 const textNote = (item: PageItem) => {
   const text = item.text_color;
   if (!text) return undefined;
   if (isFaint(cardPaint(text), cardPaint(colorOf(item)))) {
     return 'Hard to read on this card.';
   }
-  return isMixed(text)
+  return isMixed(text, seenType.value)
     ? 'The frame mixes this color from dots of its own, which can make small text hard to read.'
     : undefined;
 };

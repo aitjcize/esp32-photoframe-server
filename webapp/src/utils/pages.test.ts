@@ -7,6 +7,9 @@ import {
   cardPaint,
   defaultSettings,
   isFaint,
+  CARD_COLORS,
+  colorsFor,
+  grayOf,
   isMixed,
   itemAbout,
   missingSettings,
@@ -65,11 +68,28 @@ describe('pages', () => {
     expect(onPaint('#3d004a')).toBe('#ffffff');
     expect(isFaint('#ffffff', '#ffec30')).toBe(true);
     expect(isFaint('#000000', '#ffec30')).toBe(false);
-    expect(['blue', 'orange', '#8ecae6'].map(isMixed)).toEqual([
+    expect(['blue', 'orange', '#8ecae6'].map((one) => isMixed(one))).toEqual([
       false,
       true,
       true,
     ]);
+  });
+
+  it('offers the colors of the panel a page is seen on', () => {
+    const values = (type?: string) => colorsFor(type).map((c) => c.value);
+    expect(values('spectra6')).toEqual(CARD_COLORS.map((c) => c.value));
+    expect(values()).toEqual(values('spectra6'));
+    expect(values('bwry')).toEqual(['white', 'black', 'red', 'yellow']);
+    expect(values('gc16')).toHaveLength(7);
+    expect(values('gc4')).toEqual(['white', '#868686', '#383838', 'black']);
+    expect(values('bw')).toEqual(['white', 'black']);
+    expect(isMixed('#868686', 'gc4')).toBe(false);
+    expect(isMixed('#b2b2b2', 'gc4')).toBe(true);
+    expect(isMixed('#b2b2b2', 'gc16')).toBe(false);
+    expect(isMixed('#868686', 'bw')).toBe(true);
+    expect(isMixed('black', 'bw')).toBe(false);
+    expect(isMixed('blue', 'bwry')).toBe(true);
+    expect(grayOf('#e8954a')).toBe(161);
   });
 
   it('offers the widgets made for a zone', () => {

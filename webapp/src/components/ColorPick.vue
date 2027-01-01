@@ -14,7 +14,7 @@
         A
       </button>
       <button
-        v-for="color in CARD_COLORS"
+        v-for="color in offered"
         :key="color.value"
         type="button"
         class="swatch"
@@ -29,18 +29,31 @@
             v-bind="menu"
             type="button"
             class="swatch other"
-            :style="{ background: shown }"
-            title="Another color"
+            :style="{ background: own ? shown : '#ffffff' }"
+            :title="gray ? 'Another gray' : 'Another color'"
             :aria-pressed="own"
           >
             <v-icon
               icon="mdi-eyedropper-variant"
               size="16"
-              :color="onPaint(shown)"
+              :color="onPaint(own ? shown : '#ffffff')"
             />
           </button>
         </template>
+        <v-card v-if="gray" width="300" class="px-4 pt-4 pb-2">
+          <div class="level" :style="{ background: shown }"></div>
+          <v-slider
+            :model-value="grayOf(paint)"
+            :min="0"
+            :max="255"
+            :step="1"
+            aria-label="How light"
+            hide-details
+            @update:model-value="(level) => pick(grayHex(level))"
+          />
+        </v-card>
         <v-color-picker
+          v-else
           :model-value="paint"
           mode="hex"
           :modes="['hex']"
@@ -56,23 +69,38 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CARD_COLORS, cardPaint, onPaint } from '../utils/pages';
+import { isGrayscaleDisplay } from '../utils/deviceSettings';
+import { cardPaint, colorsFor, grayHex, grayOf, onPaint } from '../utils/pages';
 
 const props = defineProps<{
   label: string;
   // One of CARD_COLORS, any as #rrggbb, or '' where it can be automatic
   modelValue: string;
   automatic?: boolean;
+  // Of the panel it is seen on, which can have only some colors
+  displayType?: string | null;
   note?: string;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [string] }>();
+const gray = computed(() => isGrayscaleDisplay(props.displayType));
+const offered = computed(() => colorsFor(props.displayType));
 const paint = computed(() => cardPaint(props.modelValue || 'white'));
-const own = computed(() => props.modelValue.startsWith('#'));
-const shown = computed(() => (own.value ? paint.value : '#ffffff'));
+const own = computed(
+  () =>
+    !!props.modelValue &&
+    !offered.value.some((one) => one.value === props.modelValue)
+);
+const shown = computed(() => {
+  if (!own.value && !gray.value) return '#ffffff';
+  return gray.value ? grayHex(grayOf(paint.value)) : paint.value;
+});
 // The picker tells of its color when it opens too
 const pick = (color: string) => {
   const hex = color.slice(0, 7).toLowerCase();
-  if (hex !== paint.value) emit('update:modelValue', hex);
+  if (hex === paint.value) return;
+  // The ends of the grays are White and Black themselves
+  const same = gray.value && offered.value.find((one) => one.paint === hex);
+  emit('update:modelValue', same ? same.value : hex);
 };
 </script>
 
@@ -89,6 +117,11 @@ const pick = (color: string) => {
   border: 1px solid rgba(0, 0, 0, 0.35);
   border-radius: 50%;
   cursor: pointer;
+}
+.level {
+  height: 40px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
 }
 .other {
   display: grid;

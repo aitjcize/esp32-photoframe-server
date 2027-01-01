@@ -403,6 +403,38 @@ describe('PageEditor', () => {
     });
   });
 
+  it('gives a card seen on a frame in grays any gray', async () => {
+    const page = { ...morning, items: [date, value] };
+    await mountTab(
+      { 'GET pages': { data: [page] }, 'PUT pages/3': { data: page } },
+      { devices: [{ ...hall, display_type: 'gc4' }] }
+    );
+    await click(labelled('Edit Morning'));
+    await click(row('Value'));
+    const titled = (title: string) =>
+      document.querySelector<HTMLElement>(`[title="${title}"]`);
+    expect(titled('Orange')).toBeNull();
+    expect(titled('Another color')).toBeNull();
+    await click(titled('Gray 22%')!);
+    expect(titled('Gray 22%')!.getAttribute('aria-pressed')).toBe('true');
+    await click(titled('Another gray')!);
+    const slider = wrapper.findComponent({ name: 'VSlider' });
+    expect(slider.props('modelValue')).toBe(56);
+    slider.vm.$emit('update:modelValue', 200);
+    await nextTick();
+    expect(titled('Another gray')!.getAttribute('aria-pressed')).toBe('true');
+    expect(bodyText()).toContain('from dots of its own');
+    slider.vm.$emit('update:modelValue', 0);
+    await nextTick();
+    expect(titled('Black')!.getAttribute('aria-pressed')).toBe('true');
+    expect(bodyText()).not.toContain('from dots of its own');
+    slider.vm.$emit('update:modelValue', 200);
+    await nextTick();
+    await click(findButton('Save page', editor));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body.items[1].color).toBe('#c8c8c8');
+  });
+
   it('gives a card any color', async () => {
     const page = { ...morning, items: [date, value] };
     await mountTab({
