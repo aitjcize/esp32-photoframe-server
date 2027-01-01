@@ -40,6 +40,7 @@ export const rotationSourceItems = (
 export interface ScheduleBindingDraft {
   key: string;
   rotation_order: string;
+  collage: boolean;
   album_ids: number[] | null;
   albums: Record<string, number[] | null>;
   // What AI Generation makes for it; null for what the frame is set to
@@ -119,6 +120,7 @@ function settingFrom(key: keyof ScheduleSettings, ...candidates: any[]): any {
 export const emptyBinding = (): ScheduleBindingDraft => ({
   key: 'gallery',
   rotation_order: 'random',
+  collage: false,
   album_ids: [],
   albums: {},
   ai: null,

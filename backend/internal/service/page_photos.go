@@ -32,6 +32,7 @@ type PhotoChoice struct {
 	ConnectionID  *uint    `json:"connection_id,omitempty"`
 	AlbumIDs      []uint   `json:"album_ids,omitempty"`
 	RotationOrder string   `json:"rotation_order,omitempty"`
+	Collage       bool     `json:"collage,omitempty"` // Two that fill its space together
 	AIProvider    string   `json:"ai_provider,omitempty"`
 	AIModel       string   `json:"ai_model,omitempty"`
 	AIPrompt      string   `json:"ai_prompt,omitempty"`
@@ -120,6 +121,7 @@ const roundPrefix = "page-"
 // round names the round of a photo on a page (DeviceRoundImage.ScheduleID):
 // another choice starts a new one.
 func (c PhotoChoice) round(page uint) string {
+	c.Collage = false // Of the same photos
 	raw, _ := json.Marshal(c)
 	sum := fnv.New32a()
 	_, _ = sum.Write(raw)
@@ -137,6 +139,7 @@ func (c PhotoChoice) frame(of model.Device, page uint) *model.Device {
 	of.PageAlbums, of.ScheduleID = &albums, c.round(page)
 	of.AIProvider, of.AIModel, of.AIPrompt = c.AIProvider, c.AIModel, c.AIPrompt
 	of.ImageURLs = c.ImageURLs
+	of.EnableCollage = c.Collage
 	of.ShowPhotoDate = true
 	return &of
 }
@@ -167,6 +170,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 	}
 	var record []func()
 	exclude := RecentlyServed(p.db, frame.ID)
+	shapeOf := p.shapes(ctx, page, pic)
 	for i := range page.Items {
 		item := &page.Items[i]
 		if item.Widget.ID != widget.Photo {
@@ -182,13 +186,11 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 		choice, err := photoChoiceOf(item.Settings["photos"])
 		var got *imagesource.Response
 		if err == nil {
-			w, h := shapeOf(page, i, pic)
+			w, h := shapeOf(i)
 			if choice.Source == model.SourceFractal || choice.Source == model.SourceDLA {
 				w, h = pic.Width, pic.Height // They go on from the frame's last one
 			}
-			of := choice.frame(frame, stored.ID)
-			of.EnableCollage = of.EnableCollage && item.Zone == widget.ZonePhoto
-			got, err = p.fetchPhoto(choice, of, w, h, exclude)
+			got, err = p.fetchPhoto(choice, choice.frame(frame, stored.ID), w, h, exclude)
 		}
 		if err != nil {
 			if item.Zone == widget.ZonePhoto {
@@ -218,7 +220,41 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 	}}, err
 }
 
-// shapeOf is about the size of the space for a photo.
+// shapes tells about the size of the space for each photo. In HTML that is not
+// known before it is laid out, which is only done for a collage: it is made for
+// its space.
+func (p *PagePainter) shapes(ctx context.Context, page widget.Page, pic PagePicture) func(item int) (int, int) {
+	isCollage := func(i widget.Item) bool {
+		choice, err := photoChoiceOf(i.Settings["photos"])
+		return i.Widget.ID == widget.Photo && err == nil && choice.Collage
+	}
+	measured := map[int]widget.Box{}
+	if page.Layout == widget.LayoutHTML && slices.ContainsFunc(page.Items, isCollage) {
+		example := page
+		example.Items = slices.Clone(page.Items)
+		for i := range example.Items {
+			example.Items[i].Sample = true // Nothing is fetched twice
+		}
+		boxes, err := p.painter.Boxes(ctx, p.scene(ctx, example, pic))
+		if err != nil {
+			log.Printf("page: no space measured for a collage: %v", err)
+		}
+		for _, box := range boxes {
+			if box.Item >= 0 && box.Width >= 1 && box.Height >= 1 && isCollage(page.Items[box.Item]) {
+				measured[box.Item] = box
+			}
+		}
+	}
+	return func(item int) (int, int) {
+		if box, ok := measured[item]; ok {
+			return int(box.Width + 0.5), int(box.Height + 0.5)
+		}
+		return shapeOf(page, item, pic)
+	}
+}
+
+// shapeOf is about the size of the space for a photo, as far as it is known
+// without the page.
 func shapeOf(page widget.Page, item int, pic PagePicture) (int, int) {
 	if page.Items[item].Zone == widget.ZonePhoto {
 		return pic.Width, pic.Height
@@ -247,6 +283,8 @@ func (p *PagePainter) fetchPhoto(choice PhotoChoice, frame *model.Device, w, h i
 		orientation = "portrait"
 	}
 	frame.Width, frame.Height, frame.Orientation = w, h, orientation
+	// Two would each have less of a square than one
+	frame.EnableCollage = frame.EnableCollage && orientation != ""
 	return p.sources.Fetch(choice.Source, &imagesource.Request{
 		Device: frame, Source: choice.Source, Width: w, Height: h, NativeWidth: w, NativeHeight: h,
 		Orientation: orientation, ExcludeIDs: exclude,
@@ -280,6 +318,11 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture, tone 
 		"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg.Bytes()),
 		"width": size.Dx(), "height": size.Dy(),
 	}
+	// A collage has its faces in view, and the shape of its space
+	if len(got.ImageIDs) > 1 {
+		item.Data = map[string]any{"photo": data}
+		return nil
+	}
 	if keep, ok := faces.Subject(faces.Detect(photo), size.Dx(), size.Dy(), pic.Width, pic.Height); ok {
 		data["keep"] = map[string]float64{"x": keep.X, "y": keep.Y, "w": keep.W, "h": keep.H}
 	}
@@ -308,9 +351,10 @@ var samplesOnly = []string{model.SourceAIGeneration, model.SourceFractal, model.
 
 // previewPhotosOf puts photos on a page for a preview, without counting them
 // as shown: an example where there is none to be had.
-func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) (all bool) {
+func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pic *PagePicture) (all bool) {
 	all = true
 	seen := map[string]int{}
+	shapeOf := p.shapes(ctx, *page, *pic)
 	for i := range page.Items {
 		item := &page.Items[i]
 		if item.Widget.ID != widget.Photo {
@@ -318,7 +362,7 @@ func (p *PagePainter) previewPhotosOf(page *widget.Page, pic *PagePicture) (all 
 		}
 		choice, err := photoChoiceOf(item.Settings["photos"])
 		if err == nil && choice.Source != "" && !slices.Contains(samplesOnly, choice.Source) {
-			w, h := shapeOf(*page, i, *pic)
+			w, h := shapeOf(i)
 			raw, _ := json.Marshal(choice)
 			// Two of the same are two photos
 			seen[string(raw)]++

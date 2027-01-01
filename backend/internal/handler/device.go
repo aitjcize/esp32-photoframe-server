@@ -900,9 +900,10 @@ func (h *DeviceHandler) UpdateDeviceAlbums(c echo.Context) error {
 // UpdateScheduleBinding points one schedule of the frame at its own photo
 // source, or back at the frame's settings with source "".
 // PUT /api/devices/:id/schedules/:sid  body: {source, image_connection_id,
-// rotation_order, ai_provider, ai_model, ai_prompt, image_urls, page_id,
-// page_spots}. Without ai_prompt, image_urls, page_id or page_spots the
-// schedule keeps its own, and an empty prompt or list is the frame's.
+// rotation_order, collage, ai_provider, ai_model, ai_prompt, image_urls,
+// page_id, page_spots}. Without collage, ai_prompt, image_urls, page_id or
+// page_spots the schedule keeps its own, and an empty prompt or list is the
+// frame's.
 func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	id, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -916,6 +917,7 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 		Source            string `json:"source"`
 		ImageConnectionID *uint  `json:"image_connection_id"`
 		RotationOrder     string `json:"rotation_order"`
+		Collage           *bool  `json:"collage"`
 
 		AIProvider string  `json:"ai_provider"`
 		AIModel    string  `json:"ai_model"`
@@ -933,7 +935,7 @@ func (h *DeviceHandler) UpdateScheduleBinding(c echo.Context) error {
 	if req.AIPrompt != nil {
 		ai = &service.ScheduleAI{Provider: req.AIProvider, Model: req.AIModel, Prompt: *req.AIPrompt}
 	}
-	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, ai, req.ImageURLs,
+	b, err := service.SetScheduleBinding(h.db, device.ID, c.Param("sid"), req.Source, req.ImageConnectionID, req.RotationOrder, req.Collage, ai, req.ImageURLs,
 		service.PageChoice{ID: req.PageID, Spots: req.Spots})
 	if err != nil {
 		return respondPageError(c, err)

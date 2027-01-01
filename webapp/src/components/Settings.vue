@@ -1359,6 +1359,14 @@
                         hide-details
                         class="mb-2 ml-8"
                       ></v-select>
+                      <CollageField
+                        v-if="
+                          serverSource &&
+                          ORDERED_SOURCES.includes(selectedSource)
+                        "
+                        v-model="editingDevice.enable_collage"
+                        class="mb-2 ml-8"
+                      />
 
                       <WebAddressFields
                         v-if="serverSource && selectedSource === 'url_proxy'"
@@ -1431,33 +1439,30 @@
                 </div>
               </template>
 
-              <v-divider class="my-4" />
-
-              <!-- Display Settings section header -->
-              <div class="text-body-1 font-weight-medium mb-4">
-                Picture style
-              </div>
-              <v-alert
-                v-if="overlayLeft"
-                type="info"
-                variant="tonal"
-                density="compact"
-                class="mb-4"
-              >
-                This frame still puts {{ overlayLeft }} on its photos. Pages do
-                that now: choose one as the source above.
-                <template #append>
-                  <v-btn size="small" variant="text" @click="dropOverlay"
-                    >Remove</v-btn
-                  >
-                </template>
-              </v-alert>
-              <div class="picture-style">
+              <template v-if="overlayLeft">
+                <v-divider class="my-4" />
+                <div class="text-body-1 font-weight-medium mb-4">
+                  Picture style
+                </div>
+                <v-alert
+                  type="info"
+                  variant="tonal"
+                  density="compact"
+                  class="mb-4"
+                >
+                  This frame still puts {{ overlayLeft }} on its photos. Pages
+                  do that now: choose one as the source above.
+                  <template #append>
+                    <v-btn size="small" variant="text" @click="dropOverlay"
+                      >Remove</v-btn
+                    >
+                  </template>
+                </v-alert>
                 <div
                   v-if="
                     editingDevice.id && editingDevice.width && !showsOnlyPages
                   "
-                  class="sticky-preview picture-preview"
+                  class="picture-preview"
                 >
                   <LayoutPreview
                     :settings="layoutSettings"
@@ -1465,24 +1470,14 @@
                     :frame="editingDevice.id"
                   ></LayoutPreview>
                 </div>
-                <div class="ml-sm-10">
-                  <v-checkbox
-                    v-model="editingDevice.enable_collage"
-                    label="Collage"
-                    color="primary"
-                    :hint="`Puts two ${layoutSettings.orientation === 'portrait' ? 'landscape' : 'portrait'} photos together so that they fill the frame. Also for the main photo of a page, but not for photos on cards.`"
-                    persistent-hint
-                    class="mt-2 mb-4"
-                  ></v-checkbox>
-                  <p
-                    v-if="!overlayLeft && !showsOnlyPages"
-                    class="text-body-2 text-medium-emphasis"
-                  >
-                    To have the date, the weather or your calendar with the
-                    photos, choose <b>Page</b> as the source above.
-                  </p>
-                </div>
-              </div>
+              </template>
+              <p
+                v-else-if="!showsOnlyPages"
+                class="text-body-2 text-medium-emphasis mt-4"
+              >
+                To have the date, the weather or your calendar with the photos,
+                choose <b>Page</b> as the source above.
+              </p>
             </v-tabs-window-item>
 
             <!-- Power Tab -->
@@ -2178,6 +2173,7 @@ import LayoutPreview from './LayoutPreview.vue';
 import PagesTab from './PagesTab.vue';
 import ProcessingPreview from './ProcessingPreview.vue';
 import PageSetup from './PageSetup.vue';
+import CollageField from './CollageField.vue';
 import type { Panel } from '../utils/processingPreview';
 import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
 import {
@@ -2687,6 +2683,7 @@ watch(deviceSourceKey, (key, from) => {
       ...emptyBinding(),
       key: from,
       rotation_order: editingDevice.rotation_order || 'random',
+      collage: !!editingDevice.enable_collage,
       album_ids: [...(frameAlbumIds[source]?.value ?? [])],
     },
     source,
@@ -2736,6 +2733,7 @@ const loadScheduleBindings = async (
       s.binding = {
         key: deviceSourceKeyFor(b.source, b.image_connection_id),
         rotation_order: b.rotation_order || 'random',
+        collage: b.collage ?? !!device.enable_collage,
         album_ids: albumIds,
         albums: ORDERED_SOURCES.includes(b.source)
           ? { [b.source]: albumIds }
@@ -2800,6 +2798,7 @@ const prefillUnboundSchedules = () => {
     s.binding = {
       key: deviceSourceKeyFor(source, editingDevice.image_connection_id),
       rotation_order: editingDevice.rotation_order || 'random',
+      collage: !!editingDevice.enable_collage,
       album_ids: ids,
       albums: ordered ? { [source]: ids && [...ids] } : {},
       ai: null,
@@ -2870,7 +2869,8 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
           ? addressesIn(b.addresses)
           : undefined,
         source === 'page' ? b.page_id : undefined,
-        source === 'page' ? changedSpots(s.id, b.page_id, b.setups) : undefined
+        source === 'page' ? changedSpots(s.id, b.page_id, b.setups) : undefined,
+        ORDERED_SOURCES.includes(source) ? b.collage : undefined
       );
       loadedScheduleBindings.add(s.id);
       if (ORDERED_SOURCES.includes(source) && b.album_ids !== null) {
@@ -4883,20 +4883,9 @@ const getImageUrl = (source?: string) =>
   padding-block: 16px 8px;
   background: rgb(var(--v-theme-surface));
 }
-/* The options, and beside them as large a preview as there is room for. Above
-   them on a small screen. */
-@media (min-width: 960px) {
-  .picture-style {
-    display: grid;
-    grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
-    column-gap: 32px;
-  }
-  .picture-preview {
-    --tall: min(520px, 100vh - 300px);
-    order: 1;
-    align-self: start;
-    padding-inline: 12px; /* For its shadow */
-  }
+.picture-preview {
+  --tall: min(520px, 100vh - 300px);
+  max-width: 480px;
 }
 /* One label width, so the processing sliders' tracks line up */
 .proc-slider :deep(.v-input__prepend) {

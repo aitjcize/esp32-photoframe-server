@@ -17,6 +17,7 @@ export const photoChoiceOf = (
       connection_id: connectionIdOfKey(binding.key),
       album_ids: binding.album_ids ?? [],
       rotation_order: binding.rotation_order,
+      collage: binding.collage,
     }),
     ...(source === 'ai_generation' &&
       ai && {

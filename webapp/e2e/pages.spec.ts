@@ -136,6 +136,10 @@ test('a page is made once, and each frame has its own on it', async ({
   await dialog(app).getByTitle('Edit schedule 1').click();
   const schedule = app.locator('.schedule-dialog');
   await choose(app, schedule.getByLabel('Source'), 'This server');
+  // Two photos together is set with the photos, here and on a page
+  await choose(app, schedule.getByLabel('Source on this server'), 'Gallery');
+  await schedule.getByLabel('Collage').check();
+  await look('collage-schedule');
   await choose(app, schedule.getByLabel('Source on this server'), 'Page');
   await choose(app, schedule.getByLabel('Page', { exact: true }), 'Morning');
   const row = (name: string) =>
@@ -145,6 +149,11 @@ test('a page is made once, and each frame has its own on it', async ({
   await expect(row('To-do list')).toContainText('to be chosen');
   const done = schedule.getByRole('button', { name: 'Done' });
   await expect(done).toBeDisabled();
+  await open('Photo');
+  await choose(app, schedule.getByLabel('Photos from'), 'Gallery');
+  await schedule.getByLabel('Collage').check();
+  await look('collage-page');
+  await open('Photo');
   await open('To-do list');
   await schedule.getByLabel('List', { exact: true }).fill('Shopping');
   await menuItem(app, 'Shopping').click();

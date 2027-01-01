@@ -898,11 +898,17 @@ test('a page is previewed as the server lays it out', async ({
 
 test('the picture style is previewed on a photo sent since the page was opened', async ({
   app,
+  server,
   frame,
 }) => {
   const f = await frame({ name: 'Hall' });
   await addFrame(app, f.host);
   const d = dialog(app);
+  await expect(d.locator('.v-card-title')).toHaveText('Hall');
+  // Only for what an older app puts on photos: pages do that now
+  const [added] = await server.api('GET', 'devices');
+  await server.api('PUT', `devices/${added.id}`, { ...added, show_date: true });
+  await app.reload();
   const shown: string[] = [];
   app.on('request', (request) => {
     if (request.url().endsWith('/api/layout-preview')) {
@@ -918,6 +924,7 @@ test('the picture style is previewed on a photo sent since the page was opened',
     );
   });
   const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
+  await frameTile(app, 'Hall').click();
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await expect(preview.locator('.photo > img')).toBeVisible();
   await app.keyboard.press('Escape');

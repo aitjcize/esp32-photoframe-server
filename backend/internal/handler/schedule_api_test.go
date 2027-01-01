@@ -66,6 +66,20 @@ func TestScheduleBindingAPI(t *testing.T) {
 	assert.Empty(t, a.bindings(d), "cleared")
 }
 
+func TestScheduleBindingAPI_Collage(t *testing.T) {
+	a := newTestApp(t)
+	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery})
+	put := func(body map[string]any) *bool {
+		body["source"] = model.SourceGallery
+		require.Equal(t, http.StatusOK, a.admin(http.MethodPut, schedulePath(d, morningID), body).Code)
+		return a.bindings(d)[0].Collage
+	}
+	assert.Nil(t, put(map[string]any{}), "as the frame")
+	on := true
+	assert.Equal(t, &on, put(map[string]any{"collage": true}))
+	assert.Equal(t, &on, put(map[string]any{}), "kept")
+}
+
 func TestScheduleBindingAPI_AIPrompt(t *testing.T) {
 	a := newTestApp(t)
 	d, _ := a.device(model.Device{Name: "Hall", Source: model.SourceGallery})

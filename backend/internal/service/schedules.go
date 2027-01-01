@@ -35,6 +35,9 @@ func ApplyScheduleBinding(db *gorm.DB, device *model.Device, scheduleID string) 
 	device.ImageConnectionID = b.ImageConnectionID
 	device.RotationOrder = b.RotationOrder
 	device.ScheduleID = scheduleID
+	if b.Collage != nil {
+		device.EnableCollage = *b.Collage
+	}
 	if b.AIPrompt != "" {
 		device.AIProvider, device.AIModel, device.AIPrompt = b.AIProvider, b.AIModel, b.AIPrompt
 	}
@@ -85,9 +88,9 @@ func (ai ScheduleAI) checked() (ScheduleAI, error) {
 }
 
 // SetScheduleBinding stores the binding of one schedule, or clears it when
-// source is "" (the schedule then uses the frame's settings again). A nil ai,
-// urls or page keeps what the schedule has.
-func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, ai *ScheduleAI, urls *[]string, page PageChoice) (*model.DeviceScheduleBinding, error) {
+// source is "" (the schedule then uses the frame's settings again). A nil
+// collage, ai, urls or page keeps what the schedule has.
+func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, connID *uint, order string, collage *bool, ai *ScheduleAI, urls *[]string, page PageChoice) (*model.DeviceScheduleBinding, error) {
 	if !model.ValidScheduleID(scheduleID) {
 		return nil, fmt.Errorf("%w: schedule id must be 8 lowercase hex digits", ErrInvalidBinding)
 	}
@@ -110,6 +113,10 @@ func SetScheduleBinding(db *gorm.DB, deviceID uint, scheduleID, source string, c
 	b := model.DeviceScheduleBinding{DeviceID: deviceID, ScheduleID: scheduleID, Source: source,
 		ImageConnectionID: conn, RotationOrder: order, URL: storedScheduleURL(db, deviceID, scheduleID)}
 	columns := []string{"source", "image_connection_id", "rotation_order", "url"}
+	if collage != nil {
+		b.Collage = collage
+		columns = append(columns, "collage")
+	}
 	if ai != nil {
 		own, err := ai.checked()
 		if err != nil {

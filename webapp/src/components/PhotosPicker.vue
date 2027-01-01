@@ -53,6 +53,7 @@ const draftOf = (choice?: PhotoChoice) => ({
       connections.connections
     ),
     rotation_order: choice.rotation_order || 'random',
+    collage: !!choice.collage,
     album_ids: [...(choice.album_ids ?? [])],
     ai: choice.ai_prompt
       ? {

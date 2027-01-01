@@ -186,9 +186,8 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 		return nil, nil, false, err
 	}
 	defer done()
-	boxes = []Box{}
-	if err := call(page, markupJS, "boxes", &boxes); err != nil {
-		return nil, nil, false, fmt.Errorf("failed to read the page: %w", err)
+	if boxes, err = boxesOn(page); err != nil {
+		return nil, nil, false, err
 	}
 	if scene.Layout != LayoutHTML {
 		boxes = slices.DeleteFunc(boxes, func(b Box) bool { return b.Item < 0 })
@@ -211,6 +210,26 @@ func (p *Painter) PreviewJPEG(ctx context.Context, scene Scene) (shot []byte, bo
 	}
 	whole = !slices.ContainsFunc(items, func(d Drawn) bool { return d.Err != nil || d.noData })
 	return shot, boxes, whole, nil
+}
+
+// Boxes is where the items of a scene go, without drawing it.
+func (p *Painter) Boxes(ctx context.Context, scene Scene) ([]Box, error) {
+	ctx, cancel := context.WithTimeout(ctx, pictureLimit)
+	defer cancel()
+	page, _, done, err := p.compose(ctx, &scene)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return boxesOn(page)
+}
+
+func boxesOn(page *rod.Page) ([]Box, error) {
+	boxes := []Box{}
+	if err := call(page, markupJS, "boxes", &boxes); err != nil {
+		return nil, fmt.Errorf("failed to read the page: %w", err)
+	}
+	return boxes, nil
 }
 
 // Box is where an item is on the page, in px.

@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue';
 import AiFields from './AiFields.vue';
 import AlbumPicker from './AlbumPicker.vue';
+import CollageField from './CollageField.vue';
 import PageSetup from './PageSetup.vue';
 import WebAddressFields from './WebAddressFields.vue';
 import type { AiSettings, LayoutSettings, PhotoChoice } from '../api';
@@ -146,6 +147,7 @@ async function setKey(key: string) {
         density="compact"
         hide-details
       />
+      <CollageField v-model="binding.collage" class="mt-2" />
     </div>
     <WebAddressFields
       v-if="source === 'url_proxy'"

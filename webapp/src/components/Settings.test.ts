@@ -637,18 +637,6 @@ describe('Settings device dialog', () => {
     });
   });
 
-  it('says what a collage is for, by how the frame hangs', async () => {
-    await mountSettings();
-    await click(editButton(0));
-    await click(tab('Auto rotate')!);
-    expect(bodyText()).toContain('Puts two portrait photos together');
-    expect(bodyText()).toContain('the main photo of a page, but not');
-    const vm = (wrapper.vm as any).$.setupState;
-    vm.deviceConfig.display_orientation = 'portrait';
-    await flushPromises();
-    expect(bodyText()).toContain('Puts two landscape photos together');
-  });
-
   it('leads from a page to what a frame shows', async () => {
     await mountSettings();
     const vm = (wrapper.vm as any).$.setupState;
@@ -682,10 +670,12 @@ describe('Settings device dialog', () => {
     vm.$.setupState.editingDevice.rotation_order = 'random';
     await flushPromises();
     expect(shown()).toBe('Random');
+    await click(inputByLabel('Collage'));
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1')[0].body).toMatchObject({
       source: 'gallery',
       rotation_order: 'random',
+      enable_collage: true,
     });
   });
 
@@ -1364,12 +1354,36 @@ describe('Settings frame schedules', () => {
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('fractal');
   });
 
+  it.each([
+    [undefined, true],
+    [false, false],
+  ])(
+    'has the collage of the frame until a schedule has its own: %s',
+    async (own, shown) => {
+      const bound = {
+        ...boundFrame.schedule_bindings[0],
+        collage: own ?? null,
+      };
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET devices': {
+          data: [
+            { ...boundFrame, enable_collage: true, schedule_bindings: [bound] },
+          ],
+        },
+      });
+      await click(editButton(0));
+      expect(schedules()[0].binding.collage).toBe(shown);
+    }
+  );
+
   it("loads a schedule's photo source and saves it after the config", async () => {
     await mountSettings(scheduleRoutes());
     await click(editButton(0));
     expect(schedules()[0].binding).toEqual({
       key: 'gallery',
       rotation_order: 'newest_first',
+      collage: false,
       album_ids: [7],
       albums: { gallery: [7] },
       ai: null,
@@ -1387,6 +1401,7 @@ describe('Settings frame schedules', () => {
       source: 'gallery',
       image_connection_id: null,
       rotation_order: 'newest_first',
+      collage: false,
     });
     expect(
       backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
@@ -1591,6 +1606,7 @@ describe('Settings frame schedules', () => {
         connection_id: null,
         album_ids: [7],
         rotation_order: 'oldest_first',
+        collage: false,
       });
       await save();
       expect(snackbar.message).toBe('Choose a page');

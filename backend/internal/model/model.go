@@ -411,6 +411,8 @@ type DeviceScheduleBinding struct {
 	ImageURLs URLList `gorm:"column:image_urls;not null;default:'[]'" json:"image_urls"`
 	// The page it shows with the source page; remembered on another source
 	PageID *uint `json:"page_id"`
+	// Whether two photos go together; nil for what the frame is set to
+	Collage *bool `json:"collage"`
 }
 
 // Page is a layout with widgets that any frame can show.

@@ -135,6 +135,7 @@ describe('schedules', () => {
     from.binding = {
       key: 'gallery',
       rotation_order: 'newest_first',
+      collage: true,
       album_ids: [7],
       albums: { gallery: [7], immich: null },
       ai: { provider: 'openai', model: 'm', prompt: 'A fox' },
@@ -156,6 +157,7 @@ describe('schedules', () => {
     expect(added.binding).toEqual({
       key: 'gallery',
       rotation_order: 'random',
+      collage: false,
       album_ids: [],
       albums: {},
       ai: null,

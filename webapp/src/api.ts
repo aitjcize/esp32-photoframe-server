@@ -368,6 +368,8 @@ export interface PhotoChoice {
   connection_id?: number | null;
   album_ids?: number[];
   rotation_order?: string;
+  // Two photos that fill the space together
+  collage?: boolean;
   ai_provider?: string;
   ai_model?: string;
   ai_prompt?: string;
@@ -474,6 +476,8 @@ export interface ScheduleBinding {
   source: string;
   image_connection_id: number | null;
   rotation_order: string;
+  // null for what the frame is set to
+  collage?: boolean | null;
   // What AI Generation makes for it; all '' when that is the frame's
   ai_provider?: string;
   ai_model?: string;
@@ -485,8 +489,8 @@ export interface ScheduleBinding {
 }
 
 // Binds a schedule to a source, or back to the frame's settings with ''.
-// Without ai or imageUrls it keeps what it has of its own; an empty one clears
-// that.
+// Without ai, imageUrls or collage it keeps what it has of its own; an empty
+// one clears that.
 export const setScheduleBinding = async (
   deviceId: number,
   scheduleId: string,
@@ -496,7 +500,8 @@ export const setScheduleBinding = async (
   ai?: AiSettings,
   imageUrls?: string[],
   pageId?: number | null,
-  spots?: Spots
+  spots?: Spots,
+  collage?: boolean
 ) => {
   const response = await api.put(
     `/devices/${deviceId}/schedules/${scheduleId}`,
@@ -512,6 +517,7 @@ export const setScheduleBinding = async (
       ...(imageUrls && { image_urls: imageUrls }),
       ...(pageId !== undefined && { page_id: pageId }),
       ...(spots && { page_spots: spots }),
+      ...(collage !== undefined && { collage }),
     }
   );
   return response.data;

@@ -1,10 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -210,7 +212,7 @@ func TestPageAsSource(t *testing.T) {
 		return &map[string]model.Spot{"a": {Settings: map[string]any{"entity": entity}}}
 	}
 	bind := func(source string, page *uint, spots *map[string]model.Spot) (*model.DeviceScheduleBinding, error) {
-		return SetScheduleBinding(db, study.ID, "00000001", source, nil, "", nil, nil, PageChoice{page, spots})
+		return SetScheduleBinding(db, study.ID, "00000001", source, nil, "", nil, nil, nil, PageChoice{page, spots})
 	}
 	showing := func() []string {
 		frames, err := FramesShowingPage(db, page.ID)
@@ -316,7 +318,7 @@ func TestFramesKeepWhatIsOnTheirPage(t *testing.T) {
 	}, &spots))
 	hall := &model.Device{Name: "Hall", Source: model.SourceGallery}
 	require.NoError(t, db.Create(hall).Error)
-	_, err := SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
+	_, err := SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &spots})
 	require.NoError(t, err)
 	using := func(c model.Connection) []string {
 		frames, err := FramesUsingConnection(db, c)
@@ -332,11 +334,11 @@ func TestFramesKeepWhatIsOnTheirPage(t *testing.T) {
 	config := db.Model(hall).Select("device_config")
 	require.NoError(t, config.Updates(model.Device{DeviceConfig: `{"rotate_schedules":[{"id":"00000001","source":"storage"}]}`}).Error)
 	assert.NoError(t, refuseIfAlbumsUsed(db, []model.Album{trips}))
-	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
+	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &spots})
 	require.NoError(t, err)
 	require.NoError(t, config.Updates(model.Device{DeviceConfig: `{}`}).Error)
 	assert.Equal(t, []string{"Hall"}, using(family))
-	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourceFractal, nil, "", nil, nil, PageChoice{})
+	_, err = SetScheduleBinding(db, hall.ID, "00000001", model.SourceFractal, nil, "", nil, nil, nil, PageChoice{})
 	require.NoError(t, err)
 	assert.Empty(t, using(family))
 	assert.NoError(t, refuseIfAlbumsUsed(db, []model.Album{trips}))
@@ -497,7 +499,7 @@ func TestRoundsGoWithTheirPhotos(t *testing.T) {
 			_, err := SetDevicePage(db, frame.ID, model.SourcePage, PageChoice{&page.ID, &spots})
 			require.NoError(t, err)
 		} else {
-			_, err := SetScheduleBinding(db, frame.ID, schedule, model.SourcePage, nil, "", nil, nil, PageChoice{&page.ID, &spots})
+			_, err := SetScheduleBinding(db, frame.ID, schedule, model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &spots})
 			require.NoError(t, err)
 		}
 		choice := PhotoChoice{Source: source}
@@ -543,6 +545,63 @@ func TestPhotosFitTheirSpace(t *testing.T) {
 		require.NoError(t, db.Where("1 = 1").Delete(&model.DeviceHistory{}).Error)
 		assert.Equal(t, ids, shownOnce(t, p, page, model.Device{ID: 1}))
 	}
+}
+
+// Two photos together fill the space of one, whatever the page is made of.
+func TestCollageOnAPage(t *testing.T) {
+	ctx, panel := context.Background(), PagePicture{Width: 800, Height: 480}
+	// The photos shown, and whether the two places differ
+	show := func(p *PagePainter, page *model.Page, a, b image.Point) (int, bool) {
+		painted, err := p.PaintPage(ctx, page, model.Device{ID: 1}, panel)
+		require.NoError(t, err)
+		painted.Record()
+		var ids int64
+		require.NoError(t, p.db.Model(&model.DeviceHistory{}).Count(&ids).Error)
+		require.NoError(t, p.db.Where("1 = 1").Delete(&model.DeviceHistory{}).Error)
+		require.NoError(t, p.db.Where("1 = 1").Delete(&model.DeviceRoundImage{}).Error)
+		gray := func(at image.Point) int {
+			r, _, _, _ := painted.Image.At(at.X, at.Y).RGBA()
+			return int(r >> 8)
+		}
+		return int(ids), max(gray(a), gray(b))-min(gray(a), gray(b)) > 20
+	}
+	gallery := func(collage bool) map[string]any { return map[string]any{"source": "gallery", "collage": collage} }
+
+	upright, db, _ := pagePhotos(t, [2]int{60, 80}, [2]int{60, 80})
+	left, right := image.Pt(200, 240), image.Pt(600, 240)
+	for _, layout := range []struct{ name, zone string }{{widget.LayoutDashboard, "cards"}, {widget.LayoutOverlay, "photo"}} {
+		for _, collage := range []bool{true, false} {
+			count, differ := show(upright, whole(t, db, layout.name, photoItem(layout.zone, gallery(collage))), left, right)
+			assert.Equal(t, collage, differ, "%s %v", layout.name, collage)
+			assert.Equal(t, map[bool]int{true: 2, false: 1}[collage], count, "%s %v", layout.name, collage)
+		}
+	}
+
+	// In HTML the space is as it turns out: a tall one on a wide frame
+	lying, db, _ := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60})
+	in := func(width int) *model.Page {
+		page, err := CheckedPage(db, widget.LayoutHTML, fmt.Sprintf(
+			`<widget type="core/photo" id="photo" style="display: block; width: %dpx; height: 480px"></widget>`, width), nil)
+		require.NoError(t, err)
+		page.ID = 7
+		page.Items[0].Settings = map[string]any{"photos": gallery(true)}
+		return page
+	}
+	top, bottom := image.Pt(100, 120), image.Pt(100, 360)
+	count, differ := show(lying, in(240), top, bottom)
+	assert.True(t, differ)
+	assert.Equal(t, 2, count)
+	// One fills a square better
+	count, _ = show(lying, in(480), top, bottom)
+	assert.Equal(t, 1, count)
+
+	// The preview has two as well, and turning it off and on shows no photo again
+	shot, err := lying.PreviewPage(ctx, WidgetPage(in(240)), panel, true)
+	require.NoError(t, err)
+	img, err := jpeg.Decode(bytes.NewReader(shot.JPEG))
+	require.NoError(t, err)
+	assert.NotEqual(t, img.At(top.X, top.Y), img.At(bottom.X, bottom.Y))
+	assert.Equal(t, PhotoChoice{Source: "gallery"}.round(7), PhotoChoice{Source: "gallery", Collage: true}.round(7))
 }
 
 // A preview takes real photos, always the same, and counts none as shown.
@@ -693,7 +752,7 @@ func TestPushPage(t *testing.T) {
 	assert.NotEmpty(t, s.LargePicturePath(dev.ID))
 	assert.ErrorIs(t, s.PushPage(context.Background(), dev.ID, panel.ID), ErrNoPhotoChosen)
 	spots := map[string]model.Spot{"a": {Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}}
-	_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, PageChoice{&panel.ID, &spots})
+	_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&panel.ID, &spots})
 	require.NoError(t, err)
 	require.NoError(t, s.PushPage(context.Background(), dev.ID, panel.ID), "as its schedule has it")
 	var shown int64
@@ -709,7 +768,7 @@ func TestPushPage(t *testing.T) {
 		return pushed[len(pushed)-1]
 	}
 	onPanel := send()
-	_, err = SetScheduleBinding(db, dev.ID, "00000001", "", nil, "", nil, nil, PageChoice{})
+	_, err = SetScheduleBinding(db, dev.ID, "00000001", "", nil, "", nil, nil, nil, PageChoice{})
 	require.NoError(t, err)
 	alone := send()
 	assert.NotEqual(t, onPanel, alone)

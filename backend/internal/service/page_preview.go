@@ -92,7 +92,7 @@ func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic Pag
 			return one, nil
 		}
 	}
-	photos := p.previewPhotosOf(&page, &pic)
+	photos := p.previewPhotosOf(ctx, &page, &pic)
 	for i := range page.Items {
 		item := &page.Items[i]
 		for _, setting := range item.Widget.Settings {

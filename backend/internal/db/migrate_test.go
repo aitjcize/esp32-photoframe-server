@@ -197,6 +197,38 @@ func TestSharedPagesMigrationBackAndForth(t *testing.T) {
 	assert.Equal(t, "0", read(`SELECT count(*) FROM page_setups`))
 }
 
+// Two photos go together where they did: around the photo of a page, and on
+// schedules without a choice of their own.
+func TestCollageMovesToThePhotos(t *testing.T) {
+	db, m := migratedTo(t, 59)
+	for _, sql := range []string{
+		`INSERT INTO pages(id,name,layout,items) VALUES(3,'Cards','dashboard','[{"id":"a","zone":"cards","widget":"core/photo"}]')`,
+		`INSERT INTO devices(id,name,host,source,page_id,enable_collage) VALUES(1,'A','a.local','page',1,1),(2,'B','b.local','page',1,0)`,
+		`INSERT INTO device_schedule_bindings(device_id,schedule_id,source) VALUES(1,'aaaaaaaa','gallery')`,
+		`INSERT INTO page_setups(device_id,schedule_id,page_id,spots) VALUES
+			(1,'',1,'{"photo":{"settings":{"photos":{"source":"gallery"}}},"date":{"widget":"none"}}'),
+			(1,'',2,'{"date":{"widget":"none"}}'),
+			(1,'',3,'{"a":{"settings":{"photos":{"source":"gallery"}}}}'),
+			(2,'',1,'{"photo":{"settings":{"photos":{"source":"gallery"}}}}')`,
+	} {
+		require.NoError(t, db.Exec(sql).Error, sql)
+	}
+	setup := func(device, page int) (spots string) {
+		require.NoError(t, db.Raw(`SELECT spots FROM page_setups WHERE device_id = ? AND page_id = ?`, device, page).Scan(&spots).Error)
+		return spots
+	}
+	require.NoError(t, m.Migrate(60))
+	assert.JSONEq(t, `{"photo":{"settings":{"photos":{"source":"gallery","collage":true}}},"date":{"widget":"none"}}`, setup(1, 1))
+	assert.JSONEq(t, `{"date":{"widget":"none"}}`, setup(1, 2))
+	assert.JSONEq(t, `{"a":{"settings":{"photos":{"source":"gallery"}}}}`, setup(1, 3))
+	assert.JSONEq(t, `{"photo":{"settings":{"photos":{"source":"gallery"}}}}`, setup(2, 1))
+	var own int
+	require.NoError(t, db.Raw(`SELECT count(*) FROM device_schedule_bindings WHERE collage IS NULL`).Scan(&own).Error)
+	assert.Equal(t, 1, own)
+	require.NoError(t, m.Migrate(59))
+	assert.False(t, db.Migrator().HasColumn("device_schedule_bindings", "collage"))
+}
+
 // An older server can't show pages of HTML; all else stays.
 func TestPagesOfHTMLGoWithTheirLayout(t *testing.T) {
 	db, m := migratedTo(t, 59)

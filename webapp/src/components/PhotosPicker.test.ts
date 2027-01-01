@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { useConnectionsStore } from '../stores/connections';
 import {
   bodyText,
+  click,
   fakeBackend,
   flushPromises,
   freshPinia,
+  inputByLabel,
   mountWithVuetify,
 } from '../test/helpers';
 import PhotosPicker from './PhotosPicker.vue';
@@ -56,7 +58,15 @@ describe('PhotosPicker', () => {
       connection_id: 5,
       album_ids: [],
       rotation_order: 'random',
+      collage: false,
     });
+    await click(inputByLabel('Collage'));
+    expect(last()).toMatchObject({ source: 'immich', collage: true });
+    // Only photos of an album go together
+    binding.key = 'fractal';
+    await flushPromises();
+    expect(last()).toEqual({ source: 'fractal' });
+    expect(bodyText()).not.toContain('Collage');
   });
 
   it('has a prompt or addresses of its own', async () => {
