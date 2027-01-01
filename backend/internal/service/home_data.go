@@ -49,8 +49,8 @@ type homeData struct {
 }
 
 type keptData struct {
-	at    time.Time
-	value map[string]any
+	at time.Time
+	as homeValue
 }
 
 func (h *homeData) sources() map[string]widget.Source {
@@ -74,7 +74,11 @@ func (h *homeData) connected() (*homeassistant.Client, error) {
 	return nil, errNoHomeAssistant
 }
 
-type homeSource func(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error)
+// homeValue is what was read, in the words of the day it is shown: what was
+// "Tomorrow" when it was read can be "Today" by then.
+type homeValue func(now time.Time) map[string]any
+
+type homeSource func(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error)
 
 // kept is a source that falls back to what it gave last. "stale" says when
 // that was, and is "" for what is up to date.
@@ -89,22 +93,20 @@ func (h *homeData) kept(from string, read homeSource) widget.Source {
 			return nil, err
 		}
 		key := string(asked)
-		value, err := read(ctx, client, args, now)
+		as, err := read(ctx, client, args, now)
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if err == nil {
+			h.keep(key, keptData{at: now, as: as})
+			value := as(now)
 			value["stale"] = ""
-			h.keep(key, keptData{at: now, value: value})
 			return value, nil
 		}
 		last, ok := h.last[key]
 		if !ok || now.Sub(last.at) > keepHomeData || errors.Is(err, homeassistant.ErrNotFound) {
 			return nil, err
 		}
-		old := map[string]any{}
-		for name, v := range last.value {
-			old[name] = v
-		}
+		old := last.as(now)
 		old["stale"] = timeText(last.at.In(now.Location()), now)
 		return old, nil
 	}
@@ -170,17 +172,17 @@ func numberArg(args map[string]any, name string, low, high, fallback float64) fl
 	return min(max(n, low), high)
 }
 
-func (h *homeData) state(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error) {
+func (h *homeData) state(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error) {
 	state, err := client.State(ctx, entityArg(args))
 	if err != nil {
 		return nil, err
 	}
-	return stateData(&state, now), nil
+	return func(now time.Time) map[string]any { return stateData(&state, now) }, nil
 }
 
-func (h *homeData) states(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error) {
+func (h *homeData) states(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error) {
 	ids, _ := args["entities"].([]any)
-	items := make([]map[string]any, len(ids))
+	states := make([]homeassistant.State, len(ids))
 	errs := make([]error, len(ids))
 	var wg sync.WaitGroup
 	for i, one := range ids {
@@ -192,7 +194,7 @@ func (h *homeData) states(ctx context.Context, client *homeassistant.Client, arg
 			if err != nil {
 				state = homeassistant.State{EntityID: id, State: "unavailable"}
 			}
-			items[i], errs[i] = stateData(&state, now), err
+			states[i], errs[i] = state, err
 		}()
 	}
 	wg.Wait()
@@ -202,7 +204,13 @@ func (h *homeData) states(ctx context.Context, client *homeassistant.Client, arg
 			return nil, err
 		}
 	}
-	return map[string]any{"items": items}, nil
+	return func(now time.Time) map[string]any {
+		items := make([]map[string]any, len(states))
+		for i := range states {
+			items[i] = stateData(&states[i], now)
+		}
+		return map[string]any{"items": items}
+	}, nil
 }
 
 func stateData(s *homeassistant.State, now time.Time) map[string]any {
@@ -360,7 +368,7 @@ func stateIcon(s *homeassistant.State) string {
 
 // history is a number over the last hours: points of [time in ms, value], null
 // where there was none.
-func (h *homeData) history(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error) {
+func (h *homeData) history(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error) {
 	id := entityArg(args)
 	state, err := client.State(ctx, id)
 	if err != nil {
@@ -371,10 +379,13 @@ func (h *homeData) history(ctx context.Context, client *homeassistant.Client, ar
 	if err != nil {
 		return nil, err
 	}
-	text, unit := stateText(&state, now)
-	return map[string]any{
-		"name": state.Name(), "text": text, "unit": unit, "from": from.UnixMilli(), "to": now.UnixMilli(),
-		"points": historyPoints(past, from, now),
+	points, to := historyPoints(past, from, now), now
+	return func(now time.Time) map[string]any {
+		text, unit := stateText(&state, now)
+		return map[string]any{
+			"name": state.Name(), "text": text, "unit": unit, "from": from.UnixMilli(), "to": to.UnixMilli(),
+			"points": points,
+		}
 	}, nil
 }
 
@@ -427,7 +438,7 @@ func historyPoints(past []homeassistant.Point, from, to time.Time) [][2]any {
 }
 
 // events are what is coming up in a calendar, today first.
-func (h *homeData) events(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error) {
+func (h *homeData) events(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error) {
 	id := entityArg(args)
 	state, err := client.State(ctx, id)
 	if err != nil {
@@ -439,6 +450,13 @@ func (h *homeData) events(ctx context.Context, client *homeassistant.Client, arg
 	if err != nil {
 		return nil, err
 	}
+	return func(now time.Time) map[string]any {
+		return map[string]any{"name": state.Name(), "events": comingEvents(events, now, end)}
+	}, nil
+}
+
+// comingEvents are those that aren't over and begin before end.
+func comingEvents(events []homeassistant.Event, now, end time.Time) []map[string]any {
 	type one struct {
 		start time.Time
 		data  map[string]any
@@ -488,11 +506,11 @@ func (h *homeData) events(ctx context.Context, client *homeassistant.Client, arg
 	for _, e := range coming[:min(len(coming), maxListed)] {
 		out = append(out, e.data)
 	}
-	return map[string]any{"name": state.Name(), "events": out}, nil
+	return out
 }
 
 // todo is what is left on a list.
-func (h *homeData) todo(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (map[string]any, error) {
+func (h *homeData) todo(ctx context.Context, client *homeassistant.Client, args map[string]any, now time.Time) (homeValue, error) {
 	id := entityArg(args)
 	state, err := client.State(ctx, id)
 	if err != nil {
@@ -502,17 +520,19 @@ func (h *homeData) todo(ctx context.Context, client *homeassistant.Client, args 
 	if err != nil {
 		return nil, err
 	}
-	out := []map[string]any{}
-	for _, item := range items[:min(len(items), maxListed)] {
-		due := ""
-		if at, err := time.Parse(time.RFC3339, item.Due); err == nil {
-			due = timeText(at.In(now.Location()), now)
-		} else if day, err := time.ParseInLocation(time.DateOnly, item.Due, now.Location()); err == nil {
-			due = dayText(day, now)
+	return func(now time.Time) map[string]any {
+		out := []map[string]any{}
+		for _, item := range items[:min(len(items), maxListed)] {
+			due := ""
+			if at, err := time.Parse(time.RFC3339, item.Due); err == nil {
+				due = timeText(at.In(now.Location()), now)
+			} else if day, err := time.ParseInLocation(time.DateOnly, item.Due, now.Location()); err == nil {
+				due = dayText(day, now)
+			}
+			out = append(out, map[string]any{"title": item.Summary, "due": due})
 		}
-		out = append(out, map[string]any{"title": item.Summary, "due": due})
-	}
-	return map[string]any{"name": state.Name(), "items": out}, nil
+		return map[string]any{"name": state.Name(), "items": out}
+	}, nil
 }
 
 // camera is what a camera sees now, as a data URL: a widget can load nothing.

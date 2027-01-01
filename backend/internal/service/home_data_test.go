@@ -166,6 +166,17 @@ func TestHomeLists(t *testing.T) {
 	got, err = read(widget.FromTodo, map[string]any{"entity": "todo.shop"}, newYearsEve)
 	require.NoError(t, err)
 	assert.Equal(t, []any{map[string]any{"title": "Milk", "due": ""}, map[string]any{"title": "Card", "due": "Tomorrow"}}, got["items"])
+
+	// Without an answer on the next day, what was tomorrow is today
+	home.Down(true)
+	next := newYearsEve.Add(23 * time.Hour)
+	got, err = read(widget.FromTodo, map[string]any{"entity": "todo.shop"}, next)
+	require.NoError(t, err)
+	assert.Equal(t, "Today", got["items"].([]any)[1].(map[string]any)["due"])
+	assert.Equal(t, "Thu, Dec 31, 09:30", got["stale"])
+	got, err = read(widget.FromEvents, map[string]any{"entity": "calendar.home", "days": 7}, next)
+	require.NoError(t, err)
+	assert.Len(t, got["events"], 2, "and what is over is gone")
 }
 
 func TestHomeCamera(t *testing.T) {
