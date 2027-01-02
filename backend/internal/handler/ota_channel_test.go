@@ -107,6 +107,12 @@ func TestOTAChannelRequiresSameHostAndIdentity(t *testing.T) {
 	a.request("GET", "/image", nil, token, "X-OTA-Channel", "stable")
 	require.Eventually(t, func() bool { return a.reload(d).PendingOTAChannel == "" }, 2*time.Second, 10*time.Millisecond)
 	a.request("GET", "/image", nil, token, "X-OTA-Channel", "dev")
+	// Its work for the pictures goes on in the background: a worker still
+	// there would deliver the change that is made below
+	require.Eventually(t, func() bool {
+		_, running := a.images.otaDeliveries.Load(channelTarget{d.ID, d.Host})
+		return !running
+	}, 5*time.Second, 5*time.Millisecond)
 	assert.Equal(t, "original", a.reload(d).OTADeviceID)
 	assert.Empty(t, a.reload(d).OTAChannel)
 	assert.Equal(t, "changed", decodeJSON[service.OTAChannel](t, a.admin("GET", url+"?host="+d.Host, nil)).State)
