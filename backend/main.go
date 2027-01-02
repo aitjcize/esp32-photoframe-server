@@ -36,7 +36,7 @@ func migrateDatabase(database *gorm.DB, dbPath string) error {
 	if err := db.Migrate(database, dbPath); err != nil {
 		return err
 	}
-	if before < db.WithSharedPages {
+	if before < db.WithPages {
 		// Without it, photos come again early: no reason not to start
 		if err := service.KeepRounds(database); err != nil {
 			log.Printf("Frames start over with their photos: %v", err)

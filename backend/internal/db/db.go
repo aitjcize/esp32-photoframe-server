@@ -49,9 +49,9 @@ func Init(dbPath string) (*gorm.DB, error) {
 	return db, nil
 }
 
-// WithSharedPages is the version in which what frames put on their photos moved
+// WithPages is the version in which what frames put on their photos moved
 // to pages.
-const WithSharedPages = 58
+const WithPages = 57
 
 // Version is that of the last migration that ran, 0 for a new database.
 func Version(db *gorm.DB) (version int, err error) {
