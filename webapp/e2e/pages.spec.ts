@@ -405,11 +405,66 @@ test('a page of HTML has placeholders that each frame fills', async ({
   // What is wrong is said with its line, and the last picture stays
   const good = await html.inputValue();
   await html.fill(`${good}<widget type="core/clock"></widget>`);
-  await expect(editor.getByText(/^Line \d+: there is no widget/)).toBeVisible();
+  const wrong = editor.getByRole('button', {
+    name: /^Line \d+: there is no widget/,
+  });
+  await expect(wrong).toHaveCount(2); // With the preview, and by the HTML
   await expect(previewIn(editor)).toBeVisible();
+  await wrong.last().click();
+  expect(await selected()).toContain('<widget type="core/clock"></widget>');
+  // Its number and the band behind it are beside the line, also scrolled there
+  const sideBySide = async () => {
+    const number = (await editor.locator('.lines b').boundingBox())!;
+    const band = (await editor.locator('.band').boundingBox())!;
+    const area = (await html.boundingBox())!;
+    const line = await html.evaluate((field: HTMLTextAreaElement) => {
+      const style = getComputedStyle(field);
+      const tall =
+        field.scrollHeight -
+        parseFloat(style.paddingTop) -
+        parseFloat(style.paddingBottom);
+      const lines = field.value.split('\n').length;
+      return { tall: tall / lines, scrolled: field.scrollTop, lines };
+    });
+    const top = area.y + 12 + (line.lines - 1) * 20 - line.scrolled;
+    expect(band.y).toBeCloseTo(top, 0);
+    expect(number.y + number.height / 2).toBeCloseTo(top + 10, -0.5);
+    return line;
+  };
   await look('html-problem');
+  await expect(sideBySide).toPass({ timeout: 5_000 });
+  await html.fill(
+    `${good}${'<p></p>\n'.repeat(60)}<widget type="core/clock"></widget>`
+  );
+  const last = good.split('\n').length + 60;
+  await expect(wrong.last()).toContainText(`Line ${last}:`);
+  await wrong.last().click();
+  await expect(sideBySide).toPass({ timeout: 5_000 });
+  const line = await sideBySide();
+  expect(line.tall).toBeCloseTo(20, 1);
+  expect(line.scrolled).toBeGreaterThan(0);
+  await look('html-problem-far');
+  // On a small screen it is with the preview, which stays in view
+  const large = app.viewportSize()!;
+  await app.setViewportSize({ width: 390, height: 800 });
+  await expect(wrong.filter({ visible: true })).toHaveCount(1);
+  await wrong.filter({ visible: true }).click();
+  // Between the preview and the buttons
+  await expect(async () => {
+    const band = (await editor.locator('.band').boundingBox())!;
+    const stage = (await editor.locator('.stage').boundingBox())!;
+    const save = (await editor
+      .getByRole('button', { name: 'Save page' })
+      .boundingBox())!;
+    expect(band.y).toBeGreaterThan(stage.y + stage.height);
+    expect(band.y + band.height).toBeLessThan(save.y);
+  }).toPass({ timeout: 5_000 });
+  await look('html-problem-small');
+  await app.setViewportSize(large);
   await html.fill(good.replace('Hello', 'Good morning'));
-  await expect(editor.getByText(/^Line \d+:/)).toBeHidden({ timeout: 30_000 });
+  await expect(editor.getByText(/^Line \d+:/)).toHaveCount(0, {
+    timeout: 30_000,
+  });
   // A setting of the page itself goes in where the cursor is
   await html.evaluate((field: HTMLTextAreaElement) =>
     field.setSelectionRange(0, 0)

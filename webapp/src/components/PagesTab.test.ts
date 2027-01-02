@@ -874,6 +874,29 @@ describe('PageEditor', () => {
     expect(preview().props('typing')).toBe(false);
   });
 
+  it('leads from what is wrong with the HTML to its line', async () => {
+    await mountTab({ 'GET pages': { data: [ownPage(ownHtml)] } });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const wrong = () =>
+      document.querySelector<HTMLElement>(`${editor} .stage button.text-error`);
+    preview().vm.$emit('problem', 'Line 2: not so');
+    await flushPromises();
+    // There is no line to go to where the widgets are listed
+    expect(wrong()).toBeNull();
+    expect(bodyText()).toContain('Line 2: not so');
+    await click(findButton('Edit as HTML'));
+    await flushPromises();
+    await click(wrong()!);
+    expect(code().value.slice(code().selectionStart, code().selectionEnd)).toBe(
+      ownHtml.split('\n')[1]
+    );
+    preview().vm.$emit('problem', 'No answer');
+    await flushPromises();
+    expect(wrong()).toBeNull();
+    expect(bodyText()).toContain('No answer');
+  });
+
   it('says what can not be seen on a page of HTML', async () => {
     const own = { ...morning, layout: 'html', html: '<p></p>' };
     await mountTab({ 'GET pages': { data: [own] } });

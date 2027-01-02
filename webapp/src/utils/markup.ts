@@ -230,3 +230,7 @@ export const withDefaults = (html: string, values: Record<string, any>) => {
   }
   return html;
 };
+
+// The line that something wrong with the HTML is in, as the server says it, or 0
+export const lineIn = (problem: string) =>
+  Number(/^line (\d+):/i.exec(problem)?.[1] ?? 0);

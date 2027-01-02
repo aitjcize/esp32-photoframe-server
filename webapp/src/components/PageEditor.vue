@@ -59,7 +59,16 @@
               </LayoutPreview>
             </div>
             <div class="text-body-2 text-medium-emphasis text-center">
-              <span v-if="previewProblem" class="text-error">{{
+              <button
+                v-if="previewProblem && inCode && lineIn(previewProblem)"
+                type="button"
+                class="text-error"
+                title="Go to the line"
+                @click="code?.toProblem()"
+              >
+                {{ previewProblem }}
+              </button>
+              <span v-else-if="previewProblem" class="text-error">{{
                 previewProblem
               }}</span>
               <template v-else-if="unseen.length"
@@ -326,13 +335,13 @@
                         prepend-icon="mdi-plus-box-outline"
                         title="Placeholder"
                         subtitle="Each frame with the page chooses what is there"
-                        @click="insert(tagFor())"
+                        @click="code!.insert(tagFor())"
                       />
                       <v-list-item
                         prepend-icon="mdi-tune"
                         title="Setting"
                         subtitle="Each frame with the page chooses it, and your CSS goes by it"
-                        @click="insert(SETTING_TAG)"
+                        @click="code!.insert(SETTING_TAG)"
                       />
                       <v-divider class="my-1" />
                       <v-list-item
@@ -341,7 +350,7 @@
                         :prepend-icon="widgetIcon(widget)"
                         :title="widget.name"
                         :subtitle="widget.description"
-                        @click="insert(tagFor(widget))"
+                        @click="code!.insert(tagFor(widget))"
                       />
                       <v-list-item
                         v-if="!widgets.every(offered)"
@@ -353,16 +362,13 @@
                     </v-list>
                   </v-menu>
                 </div>
-                <textarea
+                <HtmlField
                   ref="code"
-                  v-model="draft.html"
-                  class="html"
-                  aria-label="HTML of the page"
-                  spellcheck="false"
-                  autocapitalize="off"
-                  autocomplete="off"
-                  wrap="off"
-                ></textarea>
+                  :model-value="draft.html ?? ''"
+                  @update:model-value="draft.html = $event"
+                  class="code-field"
+                  :problem="previewProblem"
+                />
                 <p class="text-body-2 text-medium-emphasis mt-2">
                   Any HTML and CSS, without scripts.
                   <a
@@ -529,9 +535,9 @@ import {
 import { usePagesStore } from '../stores/pages';
 import { getApiError } from '../utils/errors';
 import {
+  lineIn,
   placesIn,
   settingsIn,
-  tagAt,
   withDefaults,
   withPlace,
 } from '../utils/markup';
@@ -567,6 +573,7 @@ import {
 } from '../utils/pages';
 import ColorPick from './ColorPick.vue';
 import HomeAssistantDialog from './HomeAssistantDialog.vue';
+import HtmlField from './HtmlField.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import WidgetForm from './WidgetForm.vue';
 
@@ -707,7 +714,7 @@ const keyOf = (item: PageItem) => {
   return inHtml.value && there && !there.id ? there.key : 0;
 };
 const press = (item: PageItem) =>
-  inCode.value ? find(keyOf(item) - 1) : pick(keyOf(item));
+  inCode.value ? code.value?.find(keyOf(item) - 1) : pick(keyOf(item));
 
 const picked = computed(() =>
   placed.value.find((item) => item.key === pickedKey.value)
@@ -764,9 +771,9 @@ const write = async (at = -1) => {
   pickedKey.value = 0;
   writing.value = true;
   await nextTick();
-  find(at);
+  code.value?.find(at);
 };
-const code = ref<HTMLTextAreaElement>();
+const code = ref<InstanceType<typeof HtmlField>>();
 // The page before it was made HTML, until that is saved
 const asLayout = ref<Draft>();
 const pagesStore = usePagesStore();
@@ -815,28 +822,6 @@ const inPage = ref<PageItem[]>([]);
 const unseen = ref<PageItem[]>([]);
 // And those that have too little of it
 const cramped = ref<PageItem[]>([]);
-const find = (n: number) => {
-  const html = draft.value?.html ?? '';
-  const at = tagAt(html, n);
-  const field = code.value;
-  if (!at || !field) return;
-  field.focus();
-  field.setSelectionRange(...at);
-  // Browsers don't scroll to a selection
-  const line = html.slice(0, at[0]).split('\n').length - 1;
-  const lines = html.split('\n').length;
-  field.scrollTop =
-    (field.scrollHeight * line) / lines - field.clientHeight / 2;
-};
-const insert = async (tag: string) => {
-  const field = code.value!;
-  const html = draft.value!.html ?? '';
-  const at = field.selectionStart;
-  draft.value!.html = html.slice(0, at) + tag + html.slice(field.selectionEnd);
-  await nextTick();
-  field.focus();
-  field.setSelectionRange(at + tag.length, at + tag.length);
-};
 
 const setItems = (next: Item[]) => {
   draft.value!.items = next;
@@ -1012,7 +997,7 @@ const save = async () => {
   .code > .options > * {
     flex: none;
   }
-  .code > .options > .html {
+  .code > .options > .code-field {
     flex: 1;
   }
   /* On the right, as where a frame is set up */
@@ -1026,24 +1011,6 @@ const save = async () => {
     overflow-y: auto;
     padding: 20px 24px;
   }
-}
-.html {
-  width: 100%;
-  min-height: 280px;
-  padding: 12px;
-  border: 1px solid rgba(var(--v-border-color), 0.4);
-  border-radius: 4px;
-  font:
-    13px / 1.5 ui-monospace,
-    Menlo,
-    Consolas,
-    monospace;
-  resize: none;
-  tab-size: 2;
-}
-.html:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: -1px;
 }
 /* A widget on the preview */
 .spot {
