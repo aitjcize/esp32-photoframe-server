@@ -246,5 +246,7 @@ test('the tabs are at the bottom of a phone', async ({
     await openTab(app, 'Frames');
   }
   await app.setViewportSize({ width: 1280, height: 900 });
-  expect((await bar.boundingBox())!.y).toBeLessThan(200);
+  await expect
+    .poll(async () => (await bar.boundingBox())?.y ?? Infinity)
+    .toBeLessThan(200);
 });
