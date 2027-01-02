@@ -29,8 +29,8 @@ const (
 	// After a preview: the next one follows when the user has thought about it
 	previewIdleTimeout = 5 * time.Minute
 	startLimit         = 30 * time.Second
-	// The page and the widgets worked on at once, see atOnce. Each takes 16 MB.
-	sparePages = 5
+	// For a page with five widgets. Each takes 16 MB.
+	sparePages = 6
 )
 
 // maxScenes is how many pictures are drawn at once, each with a browser page
@@ -115,12 +115,12 @@ type chrome struct {
 	open error
 
 	mu    sync.Mutex
-	spare *spares // For the next picture, if there are any
+	spare []*spares // For the next pictures, one each
 }
 
-// spares are pages opened before they are needed, in a session of their own:
-// opening one takes as long as drawing a widget. One picture has them at a time
-// and hands back those it didn't use.
+// spares are pages there before they are needed, in a session of their own:
+// opening one takes longer than drawing a widget. One picture has them at a
+// time and hands them back.
 type spares struct {
 	own   *rod.Browser
 	leave func()
@@ -186,8 +186,8 @@ func (s *spares) next(ctx context.Context, width, height int) (*rod.Page, error)
 	}
 }
 
-// clear closes the pages a picture used, and tells whether the others can
-// still be used.
+// clear empties the pages a picture used for the next one, or closes those that
+// are too many. It tells whether the set can still be used.
 func (s *spares) clear() bool {
 	s.mu.Lock()
 	used := s.used
@@ -198,7 +198,20 @@ func (s *spares) clear() bool {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := (proto.TargetCloseTarget{TargetID: page.TargetID}).Call(s.own.Timeout(5 * time.Second)); err != nil {
+			s.mu.Lock()
+			keep := !s.bad && s.owed < sparePages
+			if keep {
+				s.owed++
+			}
+			s.mu.Unlock()
+			var err error
+			if keep {
+				err = empty(page.Timeout(5 * time.Second))
+				s.pages <- opened{page, err}
+			} else {
+				_, err = proto.TargetCloseTarget{TargetID: page.TargetID}.Call(s.own.Timeout(5 * time.Second))
+			}
+			if err != nil {
 				s.mu.Lock()
 				s.bad = true
 				s.mu.Unlock()
@@ -209,6 +222,20 @@ func (s *spares) clear() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return !s.bad
+}
+
+// empty leaves nothing on a page of what was drawn there. A new document also
+// has new scripts.
+func empty(page *rod.Page) error {
+	done := page.EachEvent(func(e *proto.PageFrameNavigated) bool { return e.Frame.ID == page.FrameID })
+	if err := page.Navigate("about:blank"); err != nil {
+		return err
+	}
+	done() // Or it could still replace the next picture
+	if err := page.GetContext().Err(); err != nil {
+		return err
+	}
+	return proto.EmulationSetDefaultBackgroundColorOverride{}.Call(page)
 }
 
 // close ends the session, not while a page is being opened in it: Chrome never
@@ -250,15 +277,35 @@ func (s *spares) fill() {
 	}
 }
 
+// fullest takes the set with the most pages, if there is any. Call it with the
+// lock.
+func (c *chrome) fullest() *spares {
+	best, most := -1, -1
+	for i, s := range c.spare {
+		s.mu.Lock()
+		owed := s.owed
+		s.mu.Unlock()
+		if owed > most {
+			best, most = i, owed
+		}
+	}
+	if best < 0 {
+		return nil
+	}
+	s := c.spare[best]
+	c.spare = slices.Delete(c.spare, best, best+1)
+	return s
+}
+
 // pages is how to open pages for a picture: spares if there are any. Call done
 // after, with whether another picture is to be expected.
 func (c *chrome) pages(ctx context.Context) (next func(width, height int) (*rod.Page, error), done func(another bool), err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
+	var s *spares
 	c.mu.Lock()
-	s := c.spare
-	c.spare = nil
+	s = c.fullest()
 	c.mu.Unlock()
 	had := s != nil
 	if !had {
@@ -268,29 +315,30 @@ func (c *chrome) pages(ctx context.Context) (next func(width, height int) (*rod.
 	}
 	return func(width, height int) (*rod.Page, error) { return s.next(ctx, width, height) },
 		func(another bool) {
-			if !s.clear() {
+			if !had && !another {
 				s.close()
-				if s = nil; another {
-					s, _ = c.newSpares()
-				}
-			} else if !had && !another {
-				s.close()
-				s = nil
-			}
-			if s == nil {
 				return
 			}
+			if !s.clear() {
+				s.close()
+				if !another {
+					return
+				}
+				if s, err = c.newSpares(); err != nil {
+					return
+				}
+			}
 			c.mu.Lock()
-			extra := s
-			if c.spare == nil {
-				c.spare, extra = s, nil
-				if another {
+			room := len(c.spare) < maxScenes
+			if room {
+				c.spare = append(c.spare, s)
+				if another && len(c.spare) == 1 {
 					s.fill()
 				}
 			}
 			c.mu.Unlock()
-			if extra != nil {
-				extra.close() // One set is enough
+			if !room {
+				s.close()
 			}
 		}, nil
 }

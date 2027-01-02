@@ -786,7 +786,10 @@ func TestPreviewsHavePagesOpenedAhead(t *testing.T) {
 	spare := func() *spares {
 		p.browser.chrome.mu.Lock()
 		defer p.browser.chrome.mu.Unlock()
-		return p.browser.chrome.spare
+		if n := len(p.browser.chrome.spare); n > 0 {
+			return p.browser.chrome.spare[n-1]
+		}
+		return nil
 	}
 	full := func() *spares {
 		s := spare()
@@ -809,10 +812,10 @@ func TestPreviewsHavePagesOpenedAhead(t *testing.T) {
 		preview(fmt.Sprint("Garden ", i))
 	}
 	assert.Same(t, first, full())
-	assert.Equal(t, before+sparePages, open(), "those used are closed")
+	assert.Equal(t, before+sparePages, open(), "those used are used again")
 	paint(t, p, s("Attic"))
 	assert.Same(t, first, spare())
-	assert.Len(t, first.pages, sparePages-2, "one for the page, one for the widget")
+	assert.Len(t, first.pages, sparePages, "also those a frame's picture used")
 
 	// Another picture at the same time has pages of its own
 	next, done, err := p.browser.chrome.pages(context.Background())
@@ -823,8 +826,19 @@ func TestPreviewsHavePagesOpenedAhead(t *testing.T) {
 	second := full()
 	assert.NotSame(t, first, second)
 	done(true)
-	assert.Same(t, second, spare())
-	assert.Equal(t, before+sparePages, open(), "one set is enough")
+	assert.Same(t, first, spare())
+	assert.Equal(t, before+2*sparePages, open(), "a set for each picture drawn at once")
+	_, third, err := p.browser.chrome.pages(context.Background())
+	require.NoError(t, err)
+	_, fourth, err := p.browser.chrome.pages(context.Background())
+	require.NoError(t, err)
+	_, fifth, err := p.browser.chrome.pages(context.Background())
+	require.NoError(t, err)
+	fourth(true)
+	third(true)
+	fifth(true)
+	assert.Equal(t, before+2*sparePages, open(), "and not more")
+	p.browser.chrome.spare = []*spares{second}
 
 	// Those that are gone by then are no loss
 	for range sparePages {
@@ -836,6 +850,37 @@ func TestPreviewsHavePagesOpenedAhead(t *testing.T) {
 	full().leave() // Its session too
 	_, _, _, _ = p.PreviewJPEG(context.Background(), s("Hall"))
 	preview("Hall")
+}
+
+func TestTheSetWithTheMostPagesGoesFirst(t *testing.T) {
+	few, many := &spares{owed: 1}, &spares{owed: 5}
+	c := &chrome{spare: []*spares{many, few}}
+	assert.Same(t, many, c.fullest())
+	assert.Same(t, few, c.fullest())
+	assert.Nil(t, c.fullest())
+}
+
+// A page that had something else on it before, as a widget or as the whole
+// picture, draws the same as a new one.
+func TestPagesUsedAgainDrawTheSame(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	draw := func(s Scene) []byte {
+		p.memo = memo{} // Or it isn't drawn again
+		shot, _, _, err := p.PreviewJPEG(context.Background(), s)
+		require.NoError(t, err)
+		return shot
+	}
+	cards := scene(LayoutDashboard, 800, 480,
+		Item{Zone: ZoneCards, Widget: Find(Weather), Sample: true, Color: "#cce4fb"},
+		Item{Zone: ZoneCards, Widget: Find(HAChart), Sample: true})
+	first := draw(cards)
+	gray := scene(LayoutDashboard, 480, 800, Item{Zone: ZoneCards, Widget: Find(Date), Sample: true, Color: "black"})
+	gray.Gray = true
+	for range 2 * sparePages { // Each page has been each
+		draw(gray)
+	}
+	assert.True(t, bytes.Equal(first, draw(cards)))
 }
 
 // Given up while its page is being opened, a picture leaves Chrome usable: a
