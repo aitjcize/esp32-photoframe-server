@@ -42,7 +42,7 @@
           :note="viewNote"
           :photos="viewPhotos"
           :on-page="viewSource === 'page'"
-          :can-save="viewChanged && viewReady"
+          :can-save="viewReady"
           :saving="savingView"
           @close="closeView"
           @edit="editShown"
@@ -3810,6 +3810,7 @@ const devicesFailed = ref(false);
 const isAddingDevice = ref(false);
 
 const openAddDeviceDialog = () => {
+  editLoadGeneration++; // What is still read of another frame isn't for this one
   deviceAddresses.value = '';
   Object.assign(editingDevice, {
     id: undefined,
@@ -4105,34 +4106,56 @@ const viewPhotos = computed<PhotoChoice | undefined>(() => {
 });
 
 const viewSaved = ref<string[]>([]);
-const viewChanged = computed(
-  () =>
-    viewState.value === 'ready' &&
-    viewServed.value &&
-    formText(bindingForm(viewed.value!.binding)) !==
-      viewSaved.value[viewIndex.value]
+// Of any of its schedules, each with its place among them
+const viewChanged = computed(() =>
+  viewState.value !== 'ready'
+    ? []
+    : (deviceConfig.rotate_schedules as ScheduleItem[])
+        .map((schedule, index) => ({
+          schedule,
+          index,
+          form: formText(bindingForm(schedule.binding)),
+        }))
+        .filter(
+          ({ schedule, index, form }) =>
+            !!schedule.id &&
+            scheduleFromServer(schedule) &&
+            form !== viewSaved.value[index]
+        )
 );
+const bindingComplete = ({ id, binding }: ScheduleItem) =>
+  scheduleBindingReady(binding) &&
+  !(
+    ORDERED_SOURCES.includes(scheduleSourceOf(binding.key)) &&
+    binding.album_ids === null &&
+    !loadedScheduleBindings.has(id)
+  );
+// Not with the one looked at half done. Another is shown when saving.
 const viewReady = computed(
   () =>
-    viewServed.value &&
-    scheduleBindingReady(viewed.value!.binding) &&
-    !(
-      ORDERED_SOURCES.includes(viewSource.value) &&
-      viewed.value!.binding.album_ids === null &&
-      !loadedScheduleBindings.has(viewed.value!.id)
+    viewChanged.value.length > 0 &&
+    !viewChanged.value.some(
+      ({ schedule, index }) =>
+        index === viewIndex.value && !bindingComplete(schedule)
     )
 );
 const savingView = ref(false);
 const saveView = async () => {
   const device = openDevice.value;
-  const schedule = viewed.value;
-  if (!device || !schedule || savingView.value) return;
-  const index = viewIndex.value;
-  const saved = formText(bindingForm(schedule.binding));
+  if (!device || savingView.value) return;
+  const changed = viewChanged.value;
+  const missing = changed.find(({ schedule }) => !bindingComplete(schedule));
+  if (missing) {
+    viewIndex.value = missing.index;
+    showMessage('This schedule is missing something to show', true);
+    return;
+  }
   savingView.value = true;
   try {
-    if (!(await saveScheduleBindings(device.id, schedule.id))) return;
-    if (openFrame.value === device.id) viewSaved.value[index] = saved;
+    for (const { schedule, index, form } of changed) {
+      if (!(await saveScheduleBindings(device.id, schedule.id))) return;
+      if (openFrame.value === device.id) viewSaved.value[index] = form;
+    }
     showMessage(`${device.name} shows it from its next picture on`);
     await loadDevices();
     const now = openDevice.value;

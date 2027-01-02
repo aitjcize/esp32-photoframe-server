@@ -65,7 +65,7 @@
             </h3>
             <v-spacer />
             <v-btn
-              v-if="state === 'ready' && served"
+              v-if="state === 'ready' && (served || canSave)"
               color="primary"
               variant="flat"
               :disabled="!canSave"

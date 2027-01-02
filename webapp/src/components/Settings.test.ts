@@ -1961,6 +1961,73 @@ describe('Settings frame schedules', () => {
       expect(bodyText()).not.toContain('What this frame shows');
     });
 
+    it('saves what was changed on every schedule', async () => {
+      const evening = { ...morning, id: 'e4f5a6b7', cron: ['0 18 *'] };
+      const bindings = boundFrame.schedule_bindings;
+      const frame = {
+        ...boundFrame,
+        schedule_bindings: [
+          ...bindings,
+          { ...bindings[0], schedule_id: evening.id },
+        ],
+      };
+      await open({
+        ...scheduleRoutes({ rotate_schedules: [morning, evening, rest] }),
+        'GET devices': { data: [frame] },
+        'GET gallery/photos': photos,
+        'GET devices/1/schedules/e4f5a6b7/albums': { data: { album_ids: [7] } },
+      });
+      const look = (i: number) =>
+        click(
+          document.querySelectorAll<HTMLElement>(
+            '[aria-label="Schedules"] .v-chip'
+          )[i]
+        );
+      await click(chip('All photos'));
+      await look(1);
+      await click(chip('All photos'));
+      await look(2); // On the frame's storage
+      await click(save());
+      for (const id of [morning.id, evening.id]) {
+        expect(
+          backend.calls(`PUT devices/1/schedules/${id}/albums`)[0].body
+        ).toEqual({ source: 'gallery', album_ids: [] });
+      }
+      expect(() => save()).toThrow();
+
+      // One that is half done is shown rather than saved
+      await look(1);
+      schedules()[1].binding.key = 'ai_generation';
+      schedules()[1].binding.ai = { provider: 'openai', model: '', prompt: '' };
+      await flushPromises();
+      expect(save().disabled).toBe(true);
+      await look(0);
+      await click(save());
+      expect(snackbar.message).toContain('missing something to show');
+      expect((wrapper.vm as any).$.setupState.viewIndex).toBe(1);
+      expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toHaveLength(1);
+    });
+
+    it('keeps a late answer out of a frame being added', async () => {
+      let answer = () => {};
+      const pending = new Promise<void>((r) => (answer = r));
+      const { data } = scheduleRoutes()['GET devices/1/config'];
+      await open({
+        'GET devices/1/config': async () => {
+          await pending;
+          return { data };
+        },
+      });
+      await click(findButton('All frames'));
+      await click(findButton('Add frame'));
+      answer();
+      await flushPromises();
+      const vm = (wrapper.vm as any).$.setupState;
+      expect(vm.editingDevice.id).toBeUndefined();
+      expect(vm.editingDevice.name).toBe('');
+      expect(vm.deviceConfig.auto_rotate).toBe(false);
+    });
+
     it('follows a change made elsewhere, but not over one here', async () => {
       let frame: any = boundFrame;
       await open({ 'GET devices': () => ({ data: [frame] }) });
