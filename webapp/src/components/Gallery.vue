@@ -341,6 +341,7 @@
         v-model="showing"
         :src="shownUrl"
         :photo="() => shownId"
+        :image="shownId"
         @shown="galleryStore.importMessage = 'The frame shows the photo'"
       />
 

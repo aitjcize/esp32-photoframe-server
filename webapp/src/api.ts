@@ -777,6 +777,17 @@ export const previewPage = async (
   old: boolean;
 }> => (await api.post('layout-preview', { ...settings, page, fresh })).data;
 
+// What a photo sent to a frame that shows a page would look like there; page is
+// '' if the frame would show it by itself. The photo is one on the server, or a
+// JPEG in base64.
+export const previewPush = async (
+  deviceID: number,
+  photo: { image_id: number } | { photo: string },
+  fresh: boolean
+): Promise<{ page: string; image?: string; old?: boolean }> =>
+  (await api.post(`devices/${deviceID}/push/preview`, { ...photo, fresh }))
+    .data;
+
 // Has the server make a picture with its API key. It keeps none.
 export const createPicture = async (request: {
   provider: string;

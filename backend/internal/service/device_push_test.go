@@ -126,7 +126,7 @@ func TestPushToDeviceFormatsForTheFirmware(t *testing.T) {
 			}
 			require.NoError(t, db.Create(&dev).Error)
 
-			require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, writePNG(t, 80, 50), PhotoTaken{}))
+			require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, nil, writePNG(t, 80, 50), PhotoTaken{}))
 			pushed := frame.pushed()
 			require.Len(t, pushed, 1)
 			_, err := png.Decode(bytes.NewReader(pushed[0]))
@@ -142,7 +142,7 @@ func TestPushToDeviceToleratesBadStoredSettings(t *testing.T) {
 	dev := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"),
 		DeviceProcessingSettings: `{oops`, DeviceColorPalette: `[`}
 	require.NoError(t, db.Create(&dev).Error)
-	require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, writePNG(t, 40, 24), PhotoTaken{}))
+	require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, nil, writePNG(t, 40, 24), PhotoTaken{}))
 	require.Len(t, frame.pushed(), 1)
 	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 	require.NoError(t, err)
@@ -174,7 +174,7 @@ func TestPushToDeviceErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.ErrorContains(t, svc.PushToDevice(context.Background(), tc.id, tc.path, PhotoTaken{}), tc.msg)
+			assert.ErrorContains(t, svc.PushToDevice(context.Background(), tc.id, nil, tc.path, PhotoTaken{}), tc.msg)
 		})
 	}
 	assert.Empty(t, refusing.pushed(), "nothing is rendered or sent to a frame that refused")
@@ -185,7 +185,7 @@ func TestPushToUnreachableDevice(t *testing.T) {
 	svc, db := pushService(t, nil)
 	d := model.Device{Name: "F", Host: "127.0.0.1:1", Width: 64, Height: 40}
 	require.NoError(t, db.Create(&d).Error)
-	assert.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40), PhotoTaken{}), "not reachable")
+	assert.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 64, 40), PhotoTaken{}), "not reachable")
 }
 
 // "Show on frame" shows the photo's date, as a photo the frame fetches does.
@@ -206,7 +206,7 @@ func TestPushToDeviceShowsThePhotoDate(t *testing.T) {
 	at := time.Date(2024, 5, 6, 23, 30, 0, 0, time.UTC)
 	other := at.AddDate(0, 0, 1)
 	for _, taken := range []PhotoTaken{{}, {At: &at, Local: true}, {At: &other, Local: true}} {
-		require.NoError(t, svc.PushToDevice(context.Background(), d.ID, path, taken))
+		require.NoError(t, svc.PushToDevice(context.Background(), d.ID, nil, path, taken))
 	}
 	sent := frame.pushed()
 	require.Len(t, sent, 3)
@@ -234,7 +234,7 @@ func TestPushToDeviceRendersTheOverlay(t *testing.T) {
 		ShowDate: true, ShowWeather: true, WeatherLat: 25, WeatherLon: 121, Layout: model.LayoutSidePanel}
 	require.NoError(t, db.Create(&d).Error)
 
-	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 80, 48), PhotoTaken{}))
+	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 80, 48), PhotoTaken{}))
 	require.Len(t, frame.pushed(), 1)
 	img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 	require.NoError(t, err)
@@ -267,7 +267,7 @@ func TestPushToDeviceKeepsTheFace(t *testing.T) {
 		svc, db := pushService(t, nil)
 		dev := model.Device{Name: "F", Host: strings.TrimPrefix(frame.srv.URL, "http://"), Width: 160, Height: 96, DisplayMode: mode}
 		require.NoError(t, db.Create(&dev).Error)
-		require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, path, PhotoTaken{}))
+		require.NoError(t, svc.PushToDevice(context.Background(), dev.ID, nil, path, PhotoTaken{}))
 		require.Len(t, frame.pushed(), 1)
 		img, err := png.Decode(bytes.NewReader(frame.pushed()[0]))
 		require.NoError(t, err)

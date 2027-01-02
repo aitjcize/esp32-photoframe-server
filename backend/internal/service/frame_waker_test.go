@@ -98,10 +98,10 @@ func TestPushWakesASleepingFrame(t *testing.T) {
 	d := wakeable(0, s.host)
 	require.NoError(t, db.Create(d).Error)
 
-	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40), PhotoTaken{}))
+	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 64, 40), PhotoTaken{}))
 	require.Len(t, frame.pushed(), 1)
 	assert.False(t, strings.HasPrefix(string(frame.pushed()[0]), "\x89PNG"), "asked for its format once awake")
-	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40), PhotoTaken{}))
+	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 64, 40), PhotoTaken{}))
 	assert.EqualValues(t, 1, signals.Load(), "an awake frame is not signalled")
 }
 
@@ -124,7 +124,7 @@ func TestPushWakesAFrameThatFellAsleepDuringTheRender(t *testing.T) {
 	}))
 	d := wakeable(0, s.host)
 	require.NoError(t, db.Create(d).Error)
-	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40), PhotoTaken{}))
+	require.NoError(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 64, 40), PhotoTaken{}))
 	assert.Len(t, frame.pushed(), 1)
 	assert.EqualValues(t, 1, signals.Load())
 }
@@ -137,7 +137,7 @@ func TestPushWithoutBluetoothWakeIsAsBefore(t *testing.T) {
 	}))
 	d := model.Device{Name: "F", Host: "127.0.0.1:1", Width: 64, Height: 40}
 	require.NoError(t, db.Create(&d).Error)
-	assert.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, writePNG(t, 64, 40), PhotoTaken{}), "not reachable")
+	assert.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 64, 40), PhotoTaken{}), "not reachable")
 }
 
 func TestFailedWakeSaysWhy(t *testing.T) {
@@ -153,7 +153,7 @@ func TestFailedWakeSaysWhy(t *testing.T) {
 			d := wakeable(0, "127.0.0.1:1")
 			require.NoError(t, db.Create(d).Error)
 			start := time.Now()
-			err := svc.PushToDevice(context.Background(), d.ID, writePNG(t, 4, 4), PhotoTaken{})
+			err := svc.PushToDevice(context.Background(), d.ID, nil, writePNG(t, 4, 4), PhotoTaken{})
 			require.ErrorIs(t, err, tc.want)
 			var asleep *btwake.AsleepError
 			require.ErrorAs(t, err, &asleep)
@@ -328,7 +328,7 @@ func TestPushRefreshesTheWakeTarget(t *testing.T) {
 			}
 			require.NoError(t, db.Create(d).Error)
 			// The picture is missing: only what the push learned first matters
-			require.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, "/nonexistent.png", PhotoTaken{}), "failed to open image")
+			require.ErrorContains(t, svc.PushToDevice(context.Background(), d.ID, nil, "/nonexistent.png", PhotoTaken{}), "failed to open image")
 			var got model.Device
 			require.NoError(t, db.First(&got, d.ID).Error)
 			assert.Equal(t, tc.want, got.BTWakeMAC)

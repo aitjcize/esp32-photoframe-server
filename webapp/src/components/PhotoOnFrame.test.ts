@@ -85,4 +85,97 @@ describe('PhotoOnFrame', () => {
     });
     expect(image().style.objectPosition).toBe('90% 50%');
   });
+
+  describe('on a frame that shows a page', () => {
+    const PREVIEW = 'POST devices/7/push/preview';
+    const shows = { schedule_bindings: [{ source: 'page' }] as any };
+    async function openPage(props: object, answer: any) {
+      backend = fakeBackend({
+        'POST crop-position': { data: { x: 0.5, y: 0.5 } },
+        [PREVIEW]: answer,
+      });
+      wrapper = mountWithVuetify(PhotoOnFrame, {
+        pinia: freshPinia(),
+        props: { src: 'a.jpg', device: { ...device, ...shows }, ...props },
+      });
+      await flushPromises();
+    }
+
+    it('is on that page, drawn anew if that was a while ago', async () => {
+      let old = true;
+      await openPage({ image: 9 }, () => {
+        const data = { page: 'Day', image: old ? 'T0xE' : 'TkVX', old };
+        old = false;
+        return { data };
+      });
+      expect(backend.calls(PREVIEW).map((c) => c.body)).toEqual([
+        { image_id: 9, fresh: false },
+        { image_id: 9, fresh: true },
+      ]);
+      expect(image().src).toBe('data:image/jpeg;base64,TkVX');
+      expect(image().style.objectFit).toBe('');
+      expect(wrapper.text()).toContain('On its page “Day”');
+      // The page isn't looked at for faces, nor drawn again
+      image().dispatchEvent(new Event('load'));
+      await flushPromises();
+      expect(backend.calls(PREVIEW)).toHaveLength(2);
+      expect(backend.calls('POST crop-position')).toHaveLength(0);
+    });
+
+    it('sends one that is not on the server', async () => {
+      await openPage({}, { data: { page: 'Day', image: 'TkVX' } });
+      expect(backend.calls(PREVIEW)).toHaveLength(0);
+      image().dispatchEvent(new Event('load'));
+      await flushPromises();
+      expect(backend.calls(PREVIEW)[0]!.body).toEqual({
+        photo: 'UEhPVE8=',
+        fresh: false,
+      });
+      expect(image().src).toContain('TkVX');
+    });
+
+    it('sends the photo to the next frame, not the page before', async () => {
+      const drew = vi.fn();
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+        drawImage: drew,
+      } as any);
+      await openPage({}, { data: { page: 'Day', image: 'TkVX' } });
+      const photo = image();
+      photo.dispatchEvent(new Event('load'));
+      await flushPromises();
+      expect(image()).not.toBe(photo);
+      backend.routes['POST devices/8/push/preview'] = { data: { page: '' } };
+      await wrapper.setProps({ device: { ...device, ...shows, id: 8 } as any });
+      await flushPromises();
+      image().dispatchEvent(new Event('load'));
+      await flushPromises();
+      expect(backend.calls('POST devices/8/push/preview')).toHaveLength(1);
+      expect(drew.mock.calls.every(([drawn]) => drawn === photo)).toBe(true);
+      expect(image().getAttribute('src')).toBe('a.jpg');
+    });
+
+    it('asks no more once closed', async () => {
+      let answer: (reply: any) => void = () => {};
+      await openPage({ image: 9 }, () => new Promise((to) => (answer = to)));
+      wrapper.unmount();
+      answer({ data: { page: 'Day', image: 'T0xE', old: true } });
+      await flushPromises();
+      expect(backend.calls(PREVIEW)).toHaveLength(1);
+    });
+
+    it('is by itself without a place there, or a preview', async () => {
+      for (const answer of [{ data: { page: '' } }, { status: 500 }]) {
+        await openPage({ image: 9 }, answer);
+        expect(image().getAttribute('src')).toBe('a.jpg');
+        expect(wrapper.text()).not.toContain('page');
+        wrapper.unmount();
+        backend.restore();
+      }
+    });
+  });
+
+  it('asks for no page where none is shown', async () => {
+    await open();
+    expect(backend.calls('POST devices/7/push/preview')).toHaveLength(0);
+  });
 });

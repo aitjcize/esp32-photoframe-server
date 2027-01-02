@@ -48,9 +48,9 @@ func previewKey(page widget.Page, pic PagePicture) ([sha256.Size]byte, error) {
 	for _, one := range page.Items {
 		items = append(items, item{one.ID, one.Zone, one.Card, one.Color, one.Text, one.Accent, one.Widget.ID, one.Scale, one.Settings, one.Widget.Made})
 	}
-	var chosen uint
+	chosen := ""
 	if pic.Chosen != nil {
-		chosen = pic.Chosen.ID
+		chosen = pic.Chosen.Key
 	}
 	asked, err := json.Marshal([]any{page.Layout, page.HTML, page.Vacant, items, pic.Width, pic.Height, pic.DisplayMode, pic.Colors, pic.Examples, pic.Item, chosen, page.Settings})
 	return sha256.Sum256(asked), err

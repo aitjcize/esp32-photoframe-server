@@ -339,17 +339,40 @@ func pageToPush(db *gorm.DB, deviceID, pageID uint) (*model.Page, error) {
 	return shown, nil
 }
 
-// pageAround is the page to put a photo on that is sent to the frame: the one
-// it shows its photos on, nil without one.
-func pageAround(db *gorm.DB, d model.Device) (*model.Page, error) {
-	shows := []model.Device{d}
-	bindings, err := ScheduleBindingsFor(db, []uint{d.ID})
-	if err != nil {
-		return nil, err
+// pagesShown are the pages a frame shows: on that schedule if given, or else on
+// any. What is kept for a schedule that gets its pictures elsewhere isn't shown.
+func pagesShown(db *gorm.DB, d model.Device, schedule *string) ([]*model.Page, error) {
+	serving, known := servingSchedules(d.DeviceConfig)
+	var shows []model.Device
+	if schedule != nil {
+		if known && *schedule != "" && !serving[*schedule] {
+			return nil, nil
+		}
+		ApplyScheduleBinding(db, &d, *schedule)
+		shows = append(shows, d)
+	} else {
+		bindings, err := ScheduleBindingsFor(db, []uint{d.ID})
+		if err != nil {
+			return nil, err
+		}
+		bound := map[string]bool{}
+		for _, b := range bindings[d.ID] {
+			if known && !serving[b.ScheduleID] {
+				continue
+			}
+			bound[b.ScheduleID] = true
+			shows = append(shows, model.Device{ID: d.ID, ScheduleID: b.ScheduleID, Source: b.Source, PageID: b.PageID})
+		}
+		// The frame's own is what schedules without one of theirs show
+		own := !known
+		for id := range serving {
+			own = own || !bound[id]
+		}
+		if own {
+			shows = append([]model.Device{d}, shows...)
+		}
 	}
-	for _, b := range bindings[d.ID] {
-		shows = append(shows, model.Device{ID: d.ID, ScheduleID: b.ScheduleID, Source: b.Source, PageID: b.PageID})
-	}
+	var pages []*model.Page
 	for _, one := range shows {
 		if one.Source != model.SourcePage {
 			continue
@@ -358,11 +381,11 @@ func pageAround(db *gorm.DB, d model.Device) (*model.Page, error) {
 		if err != nil && !errors.Is(err, ErrPageNotFound) {
 			return nil, err
 		}
-		if err == nil && widget.HasPhoto(page.Layout) {
-			return page, nil
+		if err == nil {
+			pages = append(pages, page)
 		}
 	}
-	return nil, nil
+	return pages, nil
 }
 
 // setupKey is a frame's own source, or that of one of its schedules.

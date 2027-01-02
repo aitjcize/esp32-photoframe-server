@@ -246,6 +246,64 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 	}}, err
 }
 
+// mainPhoto is the item a photo sent to a page is shown as: the one the page is
+// around, or else the largest. False without any.
+func (p *PagePainter) mainPhoto(ctx context.Context, stored *model.Page, pic PagePicture) (string, bool) {
+	page := WidgetPage(stored)
+	if widget.HasPhoto(page.Layout) {
+		for _, item := range page.Items {
+			if item.Zone == widget.ZonePhoto {
+				return item.ID, true
+			}
+		}
+		return "", true
+	}
+	var photos []int
+	for i, item := range page.Items {
+		if item.Widget.ID == widget.Photo {
+			photos = append(photos, i)
+		}
+	}
+	if len(photos) == 0 {
+		return "", false
+	}
+	spaces := map[int]widget.Box{}
+	if page.Layout == widget.LayoutHTML && len(photos) > 1 {
+		spaces = p.spaces(ctx, page, pic)
+	}
+	main, largest := photos[0], 0.0
+	for _, i := range photos {
+		area := spaces[i].Width * spaces[i].Height
+		if page.Layout != widget.LayoutHTML {
+			w, h := shapeOf(page, i, pic)
+			area = float64(w * h)
+		}
+		if area > largest {
+			main, largest = i, area
+		}
+	}
+	return page.Items[main].ID, true
+}
+
+// spaces are what the items of a page of HTML get, laid out with examples.
+func (p *PagePainter) spaces(ctx context.Context, page widget.Page, pic PagePicture) map[int]widget.Box {
+	page.Items = slices.Clone(page.Items)
+	for i := range page.Items {
+		page.Items[i].Sample = true // Nothing is fetched twice
+	}
+	boxes, err := p.painter.Boxes(ctx, p.scene(ctx, page, pic))
+	if err != nil {
+		log.Printf("page: no space measured for its photos: %v", err)
+	}
+	out := map[int]widget.Box{}
+	for _, box := range boxes {
+		if box.Item >= 0 && box.Width >= 1 && box.Height >= 1 {
+			out[box.Item] = box
+		}
+	}
+	return out
+}
+
 // shapes tells about the size of the space for each photo. In HTML that is not
 // known before it is laid out, which is only done for a collage: it is made for
 // its space.
@@ -256,18 +314,9 @@ func (p *PagePainter) shapes(ctx context.Context, page widget.Page, pic PagePict
 	}
 	measured := map[int]widget.Box{}
 	if page.Layout == widget.LayoutHTML && slices.ContainsFunc(page.Items, isCollage) {
-		example := page
-		example.Items = slices.Clone(page.Items)
-		for i := range example.Items {
-			example.Items[i].Sample = true // Nothing is fetched twice
-		}
-		boxes, err := p.painter.Boxes(ctx, p.scene(ctx, example, pic))
-		if err != nil {
-			log.Printf("page: no space measured for a collage: %v", err)
-		}
-		for _, box := range boxes {
-			if box.Item >= 0 && box.Width >= 1 && box.Height >= 1 && isCollage(page.Items[box.Item]) {
-				measured[box.Item] = box
+		for i, box := range p.spaces(ctx, page, pic) {
+			if isCollage(page.Items[i]) {
+				measured[i] = box
 			}
 		}
 	}
@@ -378,6 +427,22 @@ var samplesOnly = []string{model.SourceAIGeneration, model.SourceFractal, model.
 func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pic *PagePicture) (all bool, err error) {
 	all = true
 	seen := map[string]int{}
+	chosen := func() (*imagesource.Response, error) {
+		return p.previewPhotos.get(fmt.Sprint("chosen ", pic.Chosen.Key, " ", pic.Width, pic.Height), func() (*imagesource.Response, error) {
+			photo, taken, err := pic.Chosen.Load()
+			if err != nil {
+				return nil, err
+			}
+			return &imagesource.Response{Image: widget.Prepare(covering(photo, pic.Width, pic.Height)), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
+		})
+	}
+	if pic.Chosen != nil && pic.Item == "" {
+		got, err := chosen()
+		if err != nil {
+			return false, err
+		}
+		pic.Photo, pic.Taken = got.Image, PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal}
+	}
 	shapeOf := p.shapes(ctx, *page, *pic)
 	for i := range page.Items {
 		item := &page.Items[i]
@@ -385,13 +450,7 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 			continue
 		}
 		if pic.Chosen != nil && item.ID == pic.Item {
-			got, err := p.previewPhotos.get(fmt.Sprint("chosen ", pic.Chosen.ID, pic.Width, pic.Height), func() (*imagesource.Response, error) {
-				photo, taken, err := pic.Chosen.Load()
-				if err != nil {
-					return nil, err
-				}
-				return &imagesource.Response{Image: widget.Prepare(covering(photo, pic.Width, pic.Height)), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
-			})
+			got, err := chosen()
 			if err == nil {
 				err = place(item, got, pic)
 			}

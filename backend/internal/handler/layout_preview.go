@@ -3,6 +3,7 @@ package handler
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"image"
 	"net/http"
 	"slices"
@@ -105,7 +106,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 			if err := h.db.First(&img, req.ImageID).Error; err != nil {
 				return respondError(c, http.StatusNotFound, "image not found")
 			}
-			pic.Item, pic.Chosen = req.Item, h.chosenPhoto(img)
+			pic.Item, pic.Chosen = req.Item, chosenPhoto(h.conns, img)
 		}
 		drawn, err := h.pages.PreviewPage(c.Request().Context(), service.WidgetPage(checked), pic, req.Fresh)
 		if errors.Is(err, service.ErrPhotoMissing) {
@@ -152,10 +153,10 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"html": html, "width": w, "height": hgt})
 }
 
-func (h *ImageHandler) chosenPhoto(img model.Image) *service.ChosenPhoto {
-	return &service.ChosenPhoto{ID: img.ID, Load: func() (image.Image, service.PhotoTaken, error) {
+func chosenPhoto(conns *service.ConnectionManager, img model.Image) *service.ChosenPhoto {
+	return &service.ChosenPhoto{Key: fmt.Sprint(img.ID), Load: func() (image.Image, service.PhotoTaken, error) {
 		taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
-		photo, err := h.conns.PreviewPhoto(img)
+		photo, err := conns.PreviewPhoto(img)
 		return photo, taken, err
 	}}
 }

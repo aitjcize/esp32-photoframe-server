@@ -667,7 +667,7 @@ func TestPreviewWithAChosenPhoto(t *testing.T) {
 	isRed := func(item int, x int) bool {
 		got, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{
 			Width: 800, Height: 480, Item: page.Items[item].ID,
-			Chosen: &ChosenPhoto{ID: ids[0], Load: func() (image.Image, PhotoTaken, error) {
+			Chosen: &ChosenPhoto{Key: fmt.Sprint(ids[0]), Load: func() (image.Image, PhotoTaken, error) {
 				loads++
 				return red, PhotoTaken{}, nil
 			}},
@@ -686,7 +686,7 @@ func TestPreviewWithAChosenPhoto(t *testing.T) {
 
 	_, err = p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{
 		Width: 800, Height: 480, Item: page.Items[0].ID,
-		Chosen: &ChosenPhoto{ID: 99, Load: func() (image.Image, PhotoTaken, error) { return nil, PhotoTaken{}, ErrPhotoMissing }},
+		Chosen: &ChosenPhoto{Key: "99", Load: func() (image.Image, PhotoTaken, error) { return nil, PhotoTaken{}, ErrPhotoMissing }},
 	}, false)
 	assert.ErrorIs(t, err, ErrPhotoMissing, "not an example in its place")
 }
@@ -1110,7 +1110,7 @@ func TestPushPage(t *testing.T) {
 
 	// A photo sent to the frame is on the page it shows its photos on
 	send := func() []byte {
-		require.NoError(t, s.PushToDevice(context.Background(), dev.ID, writePNG(t, 80, 48), PhotoTaken{}))
+		require.NoError(t, s.PushToDevice(context.Background(), dev.ID, nil, writePNG(t, 80, 48), PhotoTaken{}))
 		pushed := frame.pushed()
 		return pushed[len(pushed)-1]
 	}
@@ -1184,6 +1184,144 @@ func TestPushPhotoToItsPlace(t *testing.T) {
 	assert.ErrorIs(t, s.PushPhotoTo(context.Background(), dev.ID, at, path, PhotoTaken{}), ErrPageNotFound)
 	assert.ErrorIs(t, s.PushPhotoTo(context.Background(), 99, at, path, PhotoTaken{}), ErrDeviceNotFound)
 	assert.Len(t, frame.pushed(), 3)
+}
+
+// A photo sent to a frame takes the place of the main photo of the page it
+// shows, whatever that is made of, also one sent with Telegram.
+func TestSentPhotoTakesTheMainPlace(t *testing.T) {
+	requireCLI(t)
+	painter := widget.NewPainter()
+	defer painter.Close()
+	s, db := pushService(t, painter)
+	gray, _, _ := pagePhotos(t, [2]int{80, 60})
+	s.pages.UsePhotos(gray.db, gray.sources)
+	frame := newPushFrame(t, `{"width":800,"height":480,"display_type":"spectra6","version":"2.28.0","image_accept":"image/png"}`)
+	host := strings.TrimPrefix(frame.srv.URL, "http://")
+	red := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	draw.Draw(red, red.Bounds(), image.NewUniform(color.RGBA{255, 0, 0, 255}), image.Point{}, draw.Src)
+	path := filepath.Join(t.TempDir(), "red.png")
+	f, err := os.Create(path)
+	require.NoError(t, err)
+	require.NoError(t, png.Encode(f, red))
+	require.NoError(t, f.Close())
+	// The share of the picture that is red, at the left and at the right
+	reds := func(img image.Image) (left, right float64) {
+		for x := 0; x < 800; x += 2 {
+			for y := 0; y < 480; y += 2 {
+				if r, g, _, _ := img.At(x, y).RGBA(); r > 0x7000 && g < 0x6000 {
+					if x < 400 {
+						left += 1.0 / (200 * 240)
+					} else {
+						right += 1.0 / (200 * 240)
+					}
+				}
+			}
+		}
+		return left, right
+	}
+	last := func() image.Image {
+		pushed := frame.pushed()
+		img, err := png.Decode(bytes.NewReader(pushed[len(pushed)-1]))
+		require.NoError(t, err)
+		return img
+	}
+	small, large := photoItem("cards", nil), photoItem("cards", nil)
+	large.Size = widget.CardLarge
+	cards := namedPage(t, db, widget.LayoutDashboard, small, model.PageItem{Zone: "cards", Widget: widget.Date, Color: widget.White}, large)
+	html, err := SavePage(db, 0, "Mine", widget.LayoutHTML, `<div style="display:flex;position:absolute;inset:0">
+<widget id="one" type="core/photo" style="flex:1;height:100%"></widget>
+<widget id="two" type="core/photo" style="flex:3;height:100%"></widget></div>`, nil, nil)
+	require.NoError(t, err)
+	none := namedPage(t, db, widget.LayoutDashboard, model.PageItem{Zone: "cards", Widget: widget.Date})
+	filled := func(page *model.Page) map[string]model.Spot {
+		spots := map[string]model.Spot{}
+		for _, item := range page.Items {
+			if item.Widget == widget.Photo {
+				spots[item.ID] = model.Spot{Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}
+			}
+		}
+		return spots
+	}
+	show := func(page *model.Page) *model.Device {
+		spots := filled(page)
+		dev := &model.Device{Name: "Hall", Host: host, Width: 800, Height: 480, Source: model.SourceGallery,
+			DeviceConfig: `{"rotate_schedules":[{"id":"00000001","source":"url","url":"http://server/image/gallery","access_token":"x"}]}`}
+		require.NoError(t, db.Create(dev).Error)
+		_, err := SetScheduleBinding(db, dev.ID, "00000001", model.SourcePage, nil, "", nil, nil, nil, PageChoice{&page.ID, &spots})
+		require.NoError(t, err)
+		return dev
+	}
+	for name, dev := range map[string]*model.Device{"cards": show(cards), "html": show(html)} {
+		for how, send := range map[string]func() error{
+			"gallery":  func() error { return s.PushToDevice(context.Background(), dev.ID, nil, path, PhotoTaken{}) },
+			"telegram": func() error { return s.PushToHost(context.Background(), dev, path, nil) },
+		} {
+			require.NoError(t, send())
+			left, right := reds(last())
+			assert.Greater(t, left+right, 0.6, "%s %s: in the larger", name, how)
+			assert.Less(t, left+right, 1.7, "%s %s: with the rest of the page", name, how)
+		}
+		// As the preview has it
+		photo := &ChosenPhoto{Key: "red", Load: func() (image.Image, PhotoTaken, error) { return red, PhotoTaken{}, nil }}
+		page, drawn, err := s.PreviewPush(context.Background(), dev.ID, nil, photo, false)
+		require.NoError(t, err)
+		assert.NotEmpty(t, page)
+		preview, err := jpeg.Decode(bytes.NewReader(drawn.JPEG))
+		require.NoError(t, err)
+		left, right := reds(last())
+		previewLeft, previewRight := reds(preview)
+		assert.InDelta(t, left, previewLeft, 0.1, name)
+		assert.InDelta(t, right, previewRight, 0.1, name)
+	}
+
+	alone := func(dev *model.Device, schedule *string) {
+		t.Helper()
+		require.NoError(t, s.PushToDevice(context.Background(), dev.ID, schedule, path, PhotoTaken{}))
+		left, right := reds(last())
+		assert.Greater(t, left+right, 1.9)
+		page, drawn, err := s.PreviewPush(context.Background(), dev.ID, schedule, &ChosenPhoto{}, false)
+		require.NoError(t, err)
+		assert.Empty(t, page)
+		assert.Nil(t, drawn.JPEG)
+	}
+	alone(show(none), nil)
+	// What none of its schedules shows any more doesn't count, nor what another
+	// shows than the one asked for
+	dev := show(cards)
+	require.NoError(t, db.Model(dev).Update("device_config", `{"rotate_schedules":[
+		{"id":"00000001","source":"url","url":"http://server/image/gallery","access_token":"x"},
+		{"id":"00000002","source":"url","url":"http://server/image/gallery","access_token":"x"}]}`).Error)
+	second := "00000002"
+	alone(dev, &second)
+	_, err = SetScheduleBinding(db, dev.ID, "00000001", model.SourceGallery, nil, "", nil, nil, nil, PageChoice{})
+	require.NoError(t, err)
+	_, err = SetScheduleBinding(db, dev.ID, second, model.SourceGallery, nil, "", nil, nil, nil, PageChoice{})
+	require.NoError(t, err)
+	require.NoError(t, db.Model(dev).Updates(map[string]any{"source": model.SourcePage, "page_id": cards.ID}).Error)
+	alone(dev, nil)
+	// Nor what is kept for a schedule that is on the frame's storage by now
+	dev = show(cards)
+	require.NoError(t, db.Model(dev).Update("device_config", `{"rotate_schedules":[{"id":"00000001","source":"storage"}]}`).Error)
+	first := "00000001"
+	alone(dev, nil)
+	alone(dev, &first)
+
+	// Around a photo also while the page lacks its source
+	dev = show(namedPage(t, db, widget.LayoutPanel, photoItem("photo", nil), model.PageItem{Zone: widget.ZoneBody, Widget: widget.Date}))
+	require.NoError(t, db.Where("device_id = ?", dev.ID).Delete(&model.PageSetup{}).Error)
+	require.NoError(t, s.PushToDevice(context.Background(), dev.ID, nil, path, PhotoTaken{}))
+	left, right := reds(last())
+	page, drawn, err := s.PreviewPush(context.Background(), dev.ID, nil, &ChosenPhoto{Key: "panel", Load: func() (image.Image, PhotoTaken, error) { return red, PhotoTaken{}, nil }}, false)
+	require.NoError(t, err)
+	assert.NotEmpty(t, page)
+	preview, err := jpeg.Decode(bytes.NewReader(drawn.JPEG))
+	require.NoError(t, err)
+	previewLeft, previewRight := reds(preview)
+	assert.Less(t, left+right, 1.9)
+	assert.InDelta(t, left, previewLeft, 0.1)
+	assert.InDelta(t, right, previewRight, 0.1)
+	_, _, err = s.PreviewPush(context.Background(), 99, nil, &ChosenPhoto{}, false)
+	assert.ErrorIs(t, err, ErrDeviceNotFound)
 }
 
 const ownHTML = `<widget id="when" type="core/date" format="2006-01-02"></widget>

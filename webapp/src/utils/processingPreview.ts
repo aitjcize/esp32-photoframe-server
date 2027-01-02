@@ -112,24 +112,30 @@ export const decodePhoto = async (file: Blob): Promise<HTMLCanvasElement> => {
   return canvas;
 };
 
+// A JPEG in base64 of a photo, no larger than that.
+export const jpegOf = (
+  photo: HTMLCanvasElement | HTMLImageElement,
+  largest: number
+): string => {
+  const [w, h] =
+    photo instanceof HTMLImageElement
+      ? [photo.naturalWidth, photo.naturalHeight]
+      : [photo.width, photo.height];
+  const scale = Math.min(1, largest / Math.max(w, h));
+  const small = document.createElement('canvas');
+  small.width = Math.max(1, Math.round(w * scale));
+  small.height = Math.max(1, Math.round(h * scale));
+  small.getContext('2d')?.drawImage(photo, 0, 0, small.width, small.height);
+  return small.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
+};
+
 // Where cover crops a photo to the shape of width × height: the server finds
 // the faces, in a small copy it doesn't keep.
 export const cropAround = (
   photo: HTMLCanvasElement | HTMLImageElement,
   { width, height }: { width: number; height: number }
-): Promise<{ x: number; y: number }> => {
-  const [w, h] =
-    photo instanceof HTMLImageElement
-      ? [photo.naturalWidth, photo.naturalHeight]
-      : [photo.width, photo.height];
-  const scale = Math.min(1, 640 / Math.max(w, h));
-  const small = document.createElement('canvas');
-  small.width = Math.max(1, Math.round(w * scale));
-  small.height = Math.max(1, Math.round(h * scale));
-  small.getContext('2d')?.drawImage(photo, 0, 0, small.width, small.height);
-  const data = small.toDataURL('image/jpeg', 0.9).split(',')[1] ?? '';
-  return cropPosition(data, width, height);
-};
+): Promise<{ x: number; y: number }> =>
+  cropPosition(jpegOf(photo, 640), width, height);
 
 // A photo cropped to the shape of width × height at position: the share of
 // what is cut off that is cut off at the left and at the top.

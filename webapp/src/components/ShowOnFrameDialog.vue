@@ -10,7 +10,12 @@
           No frames yet. Add one in the Frames tab.
         </div>
         <div v-else>
-          <PhotoOnFrame v-if="device" :src="src" :device="device" />
+          <PhotoOnFrame
+            v-if="device"
+            :src="src"
+            :device="device"
+            :image="image"
+          />
           <v-radio-group v-model="chosen" hide-details :disabled="pushing">
             <v-radio v-for="dev in devices" :key="dev.id" :value="dev.id">
               <template #label>
@@ -73,6 +78,8 @@ const props = defineProps<{
   src: string;
   // The server's number for the photo, once it is to be shown
   photo: () => number | Promise<number>;
+  // That number, if it has one already
+  image?: number;
   // The frame it is meant for, else the one last used
   frame?: number | null;
 }>();

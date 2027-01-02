@@ -596,14 +596,87 @@ type PhotoTaken struct {
 	Local bool
 }
 
-// PushToDevice resolves a device ID to a host and pushes the image
-func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, imagePath string, taken PhotoTaken) error {
+// PushToDevice shows a photo on a frame: in place of the main one of the page it
+// shows, on the schedule if given, or by itself without one.
+func (s *DeviceService) PushToDevice(ctx context.Context, deviceID uint, schedule *string, imagePath string, taken PhotoTaken) error {
 	var device model.Device
 	if err := s.db.First(&device, deviceID).Error; err != nil {
 		return errors.New("device not found")
 	}
+	return s.push(ctx, &device, imagePath, taken, nil, pushTo{schedule: schedule})
+}
 
-	return s.push(ctx, &device, imagePath, taken, nil, nil, "")
+// pageFor is the page a photo sent to a frame is shown on, and as which item.
+// Nil: it is shown by itself.
+func (s *DeviceService) pageFor(ctx context.Context, device model.Device, schedule *string) (*model.Page, string, error) {
+	pages, err := pagesShown(s.db, device, schedule)
+	if err != nil {
+		return nil, "", err
+	}
+	w, h := hungSize(&device)
+	for _, page := range pages {
+		if item, ok := s.pages.mainPhoto(ctx, page, PagePicture{Width: w, Height: h}); ok {
+			return page, item, nil
+		}
+	}
+	return nil, "", nil
+}
+
+// PreviewPush is the page a photo sent to a frame would be shown on, with it.
+// The name is that of the page, "" if the photo would be by itself.
+func (s *DeviceService) PreviewPush(ctx context.Context, deviceID uint, schedule *string, photo *ChosenPhoto, fresh bool) (string, PagePreview, error) {
+	var device model.Device
+	if err := s.db.First(&device, deviceID).Error; err != nil {
+		return "", PagePreview{}, ErrDeviceNotFound
+	}
+	page, item, err := s.pageFor(ctx, device, schedule)
+	if err != nil || page == nil {
+		return "", PagePreview{}, err
+	}
+	w, h := hungSize(&device)
+	drawn, err := s.pages.PreviewPage(ctx, WidgetPage(page), PagePicture{
+		Chosen: photo, Item: item, DisplayMode: displayModeOf(&device, processingOf(&device)),
+		Width: w, Height: h, Colors: ColorModelFor(&device),
+	}, fresh)
+	return page.Name, drawn, err
+}
+
+// hungSize is a frame's panel as it hangs.
+func hungSize(d *model.Device) (w, h int) {
+	w, h = d.Width, d.Height
+	if w == 0 || h == 0 {
+		w, h = 800, 480
+	}
+	if (d.Orientation == "portrait" && w > h) || (d.Orientation == "landscape" && w < h) {
+		w, h = h, w
+	}
+	return w, h
+}
+
+// processingOf are the processing settings synced from a frame, nil without.
+func processingOf(d *model.Device) *photoframe.ProcessingSettings {
+	raw := strings.TrimSpace(d.DeviceProcessingSettings)
+	if raw == "" || raw == "{}" {
+		return nil
+	}
+	var ps photoframe.ProcessingSettings
+	if err := json.Unmarshal([]byte(raw), &ps); err != nil {
+		log.Printf("Failed to parse stored processing settings for %s: %v", d.Name, err)
+		return nil
+	}
+	return &ps
+}
+
+// displayModeOf is how a photo fills a frame. What the frame has set wins over
+// the legacy column.
+func displayModeOf(d *model.Device, synced *photoframe.ProcessingSettings) string {
+	if synced != nil && synced.ScaleMode != "" {
+		return synced.ScaleMode
+	}
+	if d.DisplayMode != "" {
+		return d.DisplayMode
+	}
+	return "cover"
 }
 
 // PhotoPlace is a photo on a page, as a frame or one of its schedules has it.
@@ -626,7 +699,7 @@ func (s *DeviceService) PushPhotoTo(ctx context.Context, deviceID uint, at Photo
 	if !slices.ContainsFunc(page.Items, func(i model.PageItem) bool { return i.ID == at.Item && i.Widget == widget.Photo }) {
 		return invalidPage("this frame has no such photo on the page")
 	}
-	return s.push(ctx, &device, imagePath, taken, nil, page, at.Item)
+	return s.push(ctx, &device, imagePath, taken, nil, pushTo{page: page, item: at.Item})
 }
 
 // PushPage shows a page on a frame, whatever the frame's source is.
@@ -639,18 +712,26 @@ func (s *DeviceService) PushPage(ctx context.Context, deviceID, pageID uint) err
 	if err != nil {
 		return err
 	}
-	return s.push(ctx, &device, "", PhotoTaken{}, nil, page, "")
+	return s.push(ctx, &device, "", PhotoTaken{}, nil, pushTo{page: page})
 }
 
 // PushToHost processes an image file and pushes it to a target host
 // This encapsulates the logic previously in Telegram bot
 // Now includes fetching device parameters if configured
 func (s *DeviceService) PushToHost(ctx context.Context, device *model.Device, imagePath string, extraOpts map[string]string) error {
-	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, nil, "")
+	return s.push(ctx, device, imagePath, PhotoTaken{}, extraOpts, pushTo{})
 }
 
-// push shows a photo on a frame, or a page, or a photo as the item of a page.
-func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, page *model.Page, item string) error {
+// pushTo is where a photo goes on a frame: as that item of the page, "" for the
+// one it is around. Without a page, on the one shown on the schedule, see pageFor.
+type pushTo struct {
+	page     *model.Page
+	item     string
+	schedule *string
+}
+
+// push shows a photo on a frame, or a page, or both.
+func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePath string, taken PhotoTaken, extraOpts map[string]string, to pushTo) error {
 	// 0. Fetch system info to determine firmware version and optionally device parameters
 	processingOpts := make(map[string]string)
 	for k, v := range extraOpts {
@@ -711,7 +792,6 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	if nativeW == 0 || nativeH == 0 {
 		nativeW, nativeH = 800, 480
 	}
-	logicalW, logicalH := nativeW, nativeH
 
 	// 2. Open and decode the photo
 	var srcImg image.Image
@@ -723,21 +803,18 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 		}
 		smallPhoto = SmallPhoto(srcImg)
 	}
+
+	page, item := to.page, to.item
 	if page == nil {
-		// In the place of the photo there, when it shows its photos on a page
 		var err error
-		if page, err = pageAround(s.db, *device); err != nil {
+		if page, item, err = s.pageFor(ctx, *device, to.schedule); err != nil {
 			return err
 		}
 	}
 
 	// 4. Apply device orientation to logical dimensions (for overlay rendering)
 	orientation := device.Orientation
-	if orientation == "portrait" && logicalW > logicalH {
-		logicalW, logicalH = logicalH, logicalW
-	} else if orientation == "landscape" && logicalW < logicalH {
-		logicalW, logicalH = logicalH, logicalW
-	}
+	logicalW, logicalH := hungSize(device)
 
 	// Parse the device's stored processing settings once; nil if absent or
 	// empty. The synced scaleMode decides the overlay layout below, and
@@ -745,24 +822,8 @@ func (s *DeviceService) push(ctx context.Context, device *model.Device, imagePat
 	// still emits the grayscale palette for nil settings and leaves
 	// tone/dither to the CLI's defaults, so no zero-valued fallback is
 	// needed -- that would have forced exposure/contrast to 0).
-	var pushSettings *photoframe.ProcessingSettings
-	if raw := strings.TrimSpace(device.DeviceProcessingSettings); raw != "" && raw != "{}" {
-		var ps photoframe.ProcessingSettings
-		if err := json.Unmarshal([]byte(raw), &ps); err == nil {
-			pushSettings = &ps
-		} else {
-			log.Printf("Failed to parse stored processing settings for %s: %v", device.Name, err)
-		}
-	}
-
-	displayMode := device.DisplayMode
-	if pushSettings != nil && pushSettings.ScaleMode != "" {
-		// The device-synced scale mode wins over the legacy column
-		displayMode = pushSettings.ScaleMode
-	}
-	if displayMode == "" {
-		displayMode = "cover"
-	}
+	pushSettings := processingOf(device)
+	displayMode := displayModeOf(device, pushSettings)
 
 	colors := ColorModelFor(device)
 

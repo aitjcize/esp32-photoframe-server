@@ -18,6 +18,13 @@ A frame can require a password on its own web interface and API (firmware newer 
 
 When a frame starts refusing the server's password — it was turned on or changed from the frame itself — the frame shows a **Password required** button and the dashboard asks for the password. Enter it (or choose **Not now**) and syncing and pushing resume; until then, settings saved in the dashboard reach the frame only with its next image fetch.
 
+## Show a photo right away
+
+**Show on a frame** in the gallery, and a photo sent to the Telegram bot, put
+that photo on a frame until its next picture. On a frame that shows a page it
+takes the place of the page's photo, the largest if there are several, and the
+rest of the page stays around it. A page without a photo makes way for it.
+
 ## Wake a sleeping frame over Bluetooth
 
 The server wakes a sleeping frame through its Bluetooth adapter before it

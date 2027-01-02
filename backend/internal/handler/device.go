@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"net/http"
 	"strconv"
@@ -626,9 +628,10 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 		ImageID uint `json:"image_id"`
 		// Or a page, or the image as one of its photos: the one with this ID,
 		// as the frame or the schedule has the page
-		PageID     uint   `json:"page_id"`
-		Item       string `json:"item"`
-		ScheduleID string `json:"schedule_id"`
+		PageID uint   `json:"page_id"`
+		Item   string `json:"item"`
+		// Without a page: on what the frame shows then, or else on any schedule
+		ScheduleID *string `json:"schedule_id"`
 	}
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -657,10 +660,60 @@ func (h *DeviceHandler) PushToDevice(c echo.Context) error {
 	// Push
 	taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
 	if req.PageID != 0 {
-		at := service.PhotoPlace{PageID: req.PageID, ScheduleID: req.ScheduleID, Item: req.Item}
+		at := service.PhotoPlace{PageID: req.PageID, Item: req.Item}
+		if req.ScheduleID != nil {
+			at.ScheduleID = *req.ScheduleID
+		}
 		return respondPushedPage(c, h.deviceService.PushPhotoTo(c.Request().Context(), uint(deviceID), at, imagePath, taken), "photo")
 	}
-	return respondPushed(c, h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), imagePath, taken), "photo")
+	return respondPushed(c, h.deviceService.PushToDevice(c.Request().Context(), uint(deviceID), req.ScheduleID, imagePath, taken), "photo")
+}
+
+// PreviewPush shows what a push of a photo would put on a frame that shows a
+// page: {page: its name, image (JPEG in base64), old}, old as for a layout
+// preview. Page is "" if the frame would show the photo by itself.
+// POST /api/devices/:id/push/preview  body: {image_id or photo (base64),
+// schedule_id, fresh}
+func (h *DeviceHandler) PreviewPush(c echo.Context) error {
+	deviceID, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid device id")
+	}
+	var req struct {
+		ImageID    uint    `json:"image_id"`
+		Photo      []byte  `json:"photo"`
+		ScheduleID *string `json:"schedule_id"`
+		Fresh      bool    `json:"fresh"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	var chosen *service.ChosenPhoto
+	if req.ImageID != 0 {
+		var img model.Image
+		if err := h.db.First(&img, req.ImageID).Error; err != nil {
+			return respondError(c, http.StatusNotFound, "image not found")
+		}
+		chosen = chosenPhoto(h.conns, img)
+	} else {
+		photo, err := bindPhoto(req.Photo)
+		if err != nil || photo == nil {
+			return respondError(c, http.StatusBadRequest, "image_id or photo required")
+		}
+		chosen = &service.ChosenPhoto{Key: fmt.Sprintf("%x", sha256.Sum256(req.Photo)), Load: func() (image.Image, service.PhotoTaken, error) {
+			return photo, service.PhotoTaken{}, nil
+		}}
+	}
+	page, drawn, err := h.deviceService.PreviewPush(c.Request().Context(), uint(deviceID), req.ScheduleID, chosen, req.Fresh)
+	switch {
+	case errors.Is(err, service.ErrDeviceNotFound):
+		return respondError(c, http.StatusNotFound, "device not found")
+	case err != nil:
+		return respondPhotoError(c, err)
+	case drawn.JPEG == nil:
+		return c.JSON(http.StatusOK, map[string]any{"page": ""})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"page": page, "image": drawn.JPEG, "old": drawn.Old})
 }
 
 // respondPhotoError answers for a photo that couldn't be had.

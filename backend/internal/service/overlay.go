@@ -107,9 +107,9 @@ type PagePicture struct {
 	Examples bool
 }
 
-// ChosenPhoto is one of the photos of the server.
+// ChosenPhoto is a photo to show in a preview.
 type ChosenPhoto struct {
-	ID   uint
+	Key  string // Tells it from others
 	Load func() (image.Image, PhotoTaken, error)
 }
 

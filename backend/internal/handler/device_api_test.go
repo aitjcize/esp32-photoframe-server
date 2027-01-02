@@ -21,6 +21,7 @@ import (
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/service"
+	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
 )
 
 // fakeFrame is a frame's HTTP API: system info, its settings, and the image
@@ -422,6 +423,58 @@ func TestPushToDeviceFetchesRemotePhotos(t *testing.T) {
 	rec = a.admin(http.MethodPost, fmt.Sprintf("/api/devices/%d/push", d.ID), map[string]any{"image_id": missing.ID})
 	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	assert.Contains(t, rec.Body.String(), "status 404")
+}
+
+// What a push would show can be seen before it, also of a photo that isn't on
+// the server.
+func TestPreviewPush(t *testing.T) {
+	needsChrome(t)
+	a := newTestApp(t)
+	page, err := service.SavePage(a.db, 0, "Mine", widget.LayoutDashboard, "", nil, []model.PageItem{
+		{ID: "a", Zone: "cards", Widget: widget.Photo},
+		{ID: "b", Zone: "cards", Widget: widget.Date},
+	})
+	require.NoError(t, err)
+	d, _ := a.device(model.Device{Width: 800, Height: 480, Source: model.SourcePage, PageID: &page.ID})
+	require.NoError(t, a.db.Create(&model.PageSetup{DeviceID: d.ID, PageID: page.ID, Spots: map[string]model.Spot{
+		"a": {Settings: map[string]any{"photos": map[string]any{"source": "gallery"}}}}}).Error)
+	photo := a.uploadPhoto(80, 48)
+	ask := func(path string, body map[string]any) (int, string, string) {
+		rec := a.admin(http.MethodPost, path, body)
+		got := decodeJSON[struct {
+			Page  string
+			Image []byte
+		}](t, rec)
+		return rec.Code, got.Page, http.DetectContentType(got.Image)
+	}
+	of := func(id uint) string { return fmt.Sprintf("/api/devices/%d/push/preview", id) }
+	var file bytes.Buffer
+	require.NoError(t, jpeg.Encode(&file, image.NewGray(image.Rect(0, 0, 60, 40)), nil))
+	for _, body := range []map[string]any{{"image_id": photo}, {"image_id": photo, "schedule_id": ""}, {"photo": file.Bytes()}} {
+		code, name, kind := ask(of(d.ID), body)
+		assert.Equal(t, http.StatusOK, code)
+		assert.Equal(t, "Mine", name)
+		assert.Equal(t, "image/jpeg", kind)
+	}
+	plain, _ := a.device(model.Device{Name: "Plain", Host: "plain.local", Width: 800, Height: 480, Source: model.SourceGallery})
+	code, name, _ := ask(of(plain.ID), map[string]any{"image_id": photo})
+	assert.Equal(t, http.StatusOK, code)
+	assert.Empty(t, name)
+
+	for _, bad := range []struct {
+		path string
+		body map[string]any
+		want int
+	}{
+		{"/api/devices/x/push/preview", map[string]any{"image_id": photo}, http.StatusBadRequest},
+		{of(99), map[string]any{"image_id": photo}, http.StatusNotFound},
+		{of(d.ID), map[string]any{"image_id": 99}, http.StatusNotFound},
+		{of(d.ID), map[string]any{}, http.StatusBadRequest},
+		{of(d.ID), map[string]any{"photo": []byte("no")}, http.StatusBadRequest},
+	} {
+		code, _, _ := ask(bad.path, bad.body)
+		assert.Equal(t, bad.want, code, bad.path)
+	}
 }
 
 func TestPushToDeviceErrors(t *testing.T) {
