@@ -143,6 +143,8 @@ type Device struct {
 	// The albums a photo on a page is picked from, in place of the frame's
 	// own selection; set per request
 	PageAlbums *[]uint `json:"-" gorm:"-"`
+	// The photos already on that page
+	PageShown []uint `json:"-" gorm:"-"`
 	// What it has on the pages it showed so far, for its schedules too; filled
 	// by ListDevices
 	PageSetups []PageSetup `json:"page_setups" gorm:"-"`

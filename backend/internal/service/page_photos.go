@@ -196,7 +196,8 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 		return PagePainted{}, ErrNoPhotoChosen
 	}
 	var record []func()
-	exclude := RecentlyServed(p.db, frame.ID)
+	recent := RecentlyServed(p.db, frame.ID)
+	var shown []uint // On this page
 	shapeOf := p.shapes(ctx, page, pic)
 	for i := range page.Items {
 		item := &page.Items[i]
@@ -216,7 +217,9 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 			if choice.Source == model.SourceFractal || choice.Source == model.SourceDLA {
 				w, h = pic.Width, pic.Height // They go on from the frame's last one
 			}
-			got, err = p.fetchPhoto(choice, choice.frame(frame, stored.ID), w, h, exclude, false)
+			of := choice.frame(frame, stored.ID)
+			of.PageShown = shown
+			got, err = p.fetchPhoto(choice, of, w, h, slices.Concat(recent, shown), false)
 		}
 		if err != nil {
 			if item.Zone == widget.ZonePhoto {
@@ -226,7 +229,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 			item.Data = map[string]any{"photo": map[string]string{"error": "not available"}}
 			continue
 		}
-		exclude = append(exclude, got.ImageIDs...)
+		shown = append(shown, got.ImageIDs...)
 		if ids := got.ImageIDs; len(ids) > 0 {
 			record = append(record, func() {
 				if err := RecordServedWithCursor(p.db, frame.ID, choice.round(stored.ID), ids, got.CursorID); err != nil {
@@ -427,6 +430,7 @@ var samplesOnly = []string{model.SourceAIGeneration, model.SourceFractal, model.
 func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pic *PagePicture) (all bool, err error) {
 	all = true
 	seen := map[string]int{}
+	var shown []uint // On this page
 	chosen := func() (*imagesource.Response, error) {
 		return p.previewPhotos.get(fmt.Sprint("chosen ", pic.Chosen.Key, " ", pic.Width, pic.Height), func() (*imagesource.Response, error) {
 			photo, taken, err := pic.Chosen.Load()
@@ -469,7 +473,9 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 			var got *imagesource.Response
 			// Kept: a preview is drawn again for each change to a page
 			got, err = p.previewPhotos.get(key, func() (*imagesource.Response, error) {
-				got, err := p.fetchPhoto(choice, choice.frame(model.Device{}, 0), w, h, nil, true)
+				of := choice.frame(model.Device{}, 0)
+				of.PageShown = shown
+				got, err := p.fetchPhoto(choice, of, w, h, nil, true)
 				if err != nil {
 					return nil, err
 				}
@@ -477,6 +483,7 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 				return got, nil
 			})
 			if err == nil {
+				shown = append(shown, got.ImageIDs...)
 				err = place(item, got, pic)
 			}
 			if err == nil {

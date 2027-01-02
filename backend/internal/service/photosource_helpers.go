@@ -105,6 +105,9 @@ type rotation struct {
 	pool *gorm.DB
 	// The photo of this pool the frame showed last
 	last uint
+	// Those already on the same page, not recorded yet: only again if there is
+	// no other
+	shown []uint
 }
 
 func newRotation(db *gorm.DB, device *model.Device, source string) rotation {
@@ -115,7 +118,7 @@ func newRotation(db *gorm.DB, device *model.Device, source string) rotation {
 	if device.ImageConnectionID != nil {
 		pool = pool.Where("connection_id = ?", *device.ImageConnectionID)
 	}
-	r := rotation{db: db, deviceID: device.ID, schedule: device.ScheduleID, order: device.RotationOrder, pool: pool}
+	r := rotation{db: db, deviceID: device.ID, schedule: device.ScheduleID, order: device.RotationOrder, pool: pool, shown: device.PageShown}
 	var last []uint
 	db.Model(&model.DeviceRoundImage{}).
 		Where("device_id = ? AND schedule_id = ? AND image_id IN (?)", device.ID, device.ScheduleID, pool).
@@ -136,25 +139,26 @@ func (r rotation) dateOrder() bool {
 // while it can; once the round has shown them all, a new round starts if
 // newRound allows it. failed photos are never picked.
 func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed []uint, newRound bool) (model.Image, error) {
-	both := append(append([]uint(nil), recent...), failed...)
+	gone := append(append([]uint(nil), r.shown...), failed...)
+	both := append(append([]uint(nil), recent...), gone...)
 	item, err := model.Image{}, gorm.ErrRecordNotFound
 	for _, o := range orientations {
 		var tries []PickQuery
 		switch {
 		case r.dateOrder():
 			tries = []PickQuery{
-				{Orientation: o, ExcludeIDs: failed, After: r.last},
-				{Orientation: o, ExcludeIDs: failed},
+				{Orientation: o, ExcludeIDs: gone, After: r.last},
+				{Orientation: o, ExcludeIDs: gone},
 			}
 		case r.deviceID == 0:
 			tries = []PickQuery{{Orientation: o, ExcludeIDs: both}}
 			if len(recent) > 0 {
-				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed})
+				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: gone})
 			}
 		default:
 			tries = []PickQuery{{Orientation: o, ExcludeIDs: both, SkipShownBy: r.deviceID, Schedule: r.schedule}}
 			if len(recent) > 0 {
-				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: failed, SkipShownBy: r.deviceID, Schedule: r.schedule})
+				tries = append(tries, PickQuery{Orientation: o, ExcludeIDs: gone, SkipShownBy: r.deviceID, Schedule: r.schedule})
 			}
 		}
 		for _, q := range tries {
@@ -166,8 +170,8 @@ func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed [
 			continue
 		}
 		// The round has shown every photo: not the last one again straight away
-		if item, err = pick(PickQuery{Orientation: o, ExcludeIDs: append(append([]uint(nil), failed...), r.last)}); err != nil {
-			item, err = pick(PickQuery{Orientation: o, ExcludeIDs: failed})
+		if item, err = pick(PickQuery{Orientation: o, ExcludeIDs: append(append([]uint(nil), gone...), r.last)}); err != nil {
+			item, err = pick(PickQuery{Orientation: o, ExcludeIDs: gone})
 		}
 		if err == nil {
 			if newRound {
@@ -175,6 +179,10 @@ func (r rotation) next(pick PhotoPicker, orientations []string, recent, failed [
 			}
 			return item, nil
 		}
+	}
+	if len(r.shown) > 0 {
+		r.shown = nil
+		return r.next(pick, orientations, recent, failed, newRound)
 	}
 	return item, err
 }

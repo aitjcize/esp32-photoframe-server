@@ -494,6 +494,49 @@ func TestPaintPageWithPhotos(t *testing.T) {
 	assert.Equal(t, ids[1:2], shownOnce(t, p, page, frame))
 }
 
+// Two photos of the same albums are two, in every order, as long as there are
+// two.
+func TestPhotosOfAPageDiffer(t *testing.T) {
+	for _, order := range []string{model.RotationOldestFirst, model.RotationRandom} {
+		p, db, ids := pagePhotos(t, [2]int{80, 60}, [2]int{80, 60}, [2]int{80, 60})
+		frame := model.Device{Name: "Hall"}
+		require.NoError(t, db.Create(&frame).Error)
+		photos := map[string]any{"source": "gallery", "rotation_order": order}
+		page := whole(t, db, widget.LayoutDashboard, photoItem("cards", photos), photoItem("cards", photos))
+		for turn := range 6 {
+			both := shownOnce(t, p, page, frame)
+			require.Len(t, both, 2)
+			assert.NotEqual(t, both[0], both[1], "%s, turn %d", order, turn)
+			if order == model.RotationOldestFirst {
+				assert.Equal(t, []uint{ids[turn*2%3], ids[(turn*2+1)%3]}, both, "turn %d", turn)
+			}
+		}
+		// As in a preview, which has no frame
+		for range 5 {
+			item, err := rotation{order: order, shown: ids[:2]}.next(func(q PickQuery) (model.Image, error) {
+				return pickDBPhoto(db, "gallery", nil, order, q)
+			}, []string{""}, nil, nil, false)
+			require.NoError(t, err)
+			assert.Equal(t, ids[2], item.ID, order)
+		}
+		preview, err := p.PreviewPage(context.Background(), WidgetPage(page), PagePicture{Width: 800, Height: 480}, true)
+		require.NoError(t, err)
+		previewed := map[uint]bool{}
+		for _, one := range p.previewPhotos.kept {
+			previewed[one.got.ImageIDs[0]] = true
+		}
+		assert.Len(t, previewed, 2, order)
+		assert.NotEmpty(t, preview.JPEG)
+
+		// One that lies the other way is better than the same again
+		require.NoError(t, db.Model(&model.Image{}).Where("id = ?", ids[1]).Update("orientation", "portrait").Error)
+		require.NoError(t, db.Where("id = ?", ids[2]).Delete(&model.Image{}).Error)
+		assert.ElementsMatch(t, ids[:2], shownOnce(t, p, page, frame), order)
+		require.NoError(t, db.Where("id <> ?", ids[0]).Delete(&model.Image{}).Error)
+		assert.Equal(t, []uint{ids[0], ids[0]}, shownOnce(t, p, page, frame), order)
+	}
+}
+
 // How far a frame got with the photos on a page is forgotten with the choice
 // of them.
 func TestRoundsGoWithTheirPhotos(t *testing.T) {
