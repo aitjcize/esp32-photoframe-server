@@ -1,16 +1,13 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"image"
 	"image/draw"
-	"image/jpeg"
 	"log"
 	"slices"
 	"strings"
@@ -219,7 +216,7 @@ func (p *PagePainter) PaintPage(ctx context.Context, stored *model.Page, frame m
 			if choice.Source == model.SourceFractal || choice.Source == model.SourceDLA {
 				w, h = pic.Width, pic.Height // They go on from the frame's last one
 			}
-			got, err = p.fetchPhoto(choice, choice.frame(frame, stored.ID), w, h, exclude)
+			got, err = p.fetchPhoto(choice, choice.frame(frame, stored.ID), w, h, exclude, false)
 		}
 		if err != nil {
 			if item.Zone == widget.ZonePhoto {
@@ -301,7 +298,7 @@ func shapeOf(page widget.Page, item int, pic PagePicture) (int, int) {
 	return scene.CardShape(item)
 }
 
-func (p *PagePainter) fetchPhoto(choice PhotoChoice, frame *model.Device, w, h int, exclude []uint) (*imagesource.Response, error) {
+func (p *PagePainter) fetchPhoto(choice PhotoChoice, frame *model.Device, w, h int, exclude []uint, preview bool) (*imagesource.Response, error) {
 	if p.sources == nil || !p.sources.Has(choice.Source) {
 		return nil, fmt.Errorf("no source %q", choice.Source)
 	}
@@ -316,7 +313,7 @@ func (p *PagePainter) fetchPhoto(choice PhotoChoice, frame *model.Device, w, h i
 	frame.EnableCollage = frame.EnableCollage && orientation != ""
 	return p.sources.Fetch(choice.Source, &imagesource.Request{
 		Device: frame, Source: choice.Source, Width: w, Height: h, NativeWidth: w, NativeHeight: h,
-		Orientation: orientation, ExcludeIDs: exclude,
+		Orientation: orientation, ExcludeIDs: exclude, Preview: preview,
 	})
 }
 
@@ -332,13 +329,13 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture) error
 	if pic.Taken.At == nil {
 		pic.Taken = PhotoTaken{At: got.PhotoTakenAt, Local: got.PhotoDateLocal} // Of the first
 	}
-	var jpg bytes.Buffer
-	if err := jpeg.Encode(&jpg, photo, &jpeg.Options{Quality: 92}); err != nil {
+	jpeg, err := widget.JPEGOf(photo)
+	if err != nil {
 		return err
 	}
 	size := photo.Bounds()
 	data := map[string]any{
-		"image": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpg.Bytes()),
+		"image": "data:image/jpeg;base64," + jpeg,
 		"width": size.Dx(), "height": size.Dy(),
 	}
 	// A collage has its faces in view, and the shape of its space
@@ -346,7 +343,7 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture) error
 		item.Data = map[string]any{"photo": data}
 		return nil
 	}
-	if keep, ok := faces.Subject(faces.Detect(photo), size.Dx(), size.Dy(), pic.Width, pic.Height); ok {
+	if keep, ok := faces.Subject(widget.FacesIn(photo), size.Dx(), size.Dy(), pic.Width, pic.Height); ok {
 		data["keep"] = map[string]float64{"x": keep.X, "y": keep.Y, "w": keep.W, "h": keep.H}
 	}
 	item.Data = map[string]any{"photo": data}
@@ -355,6 +352,9 @@ func place(item *widget.Item, got *imagesource.Response, pic *PagePicture) error
 
 // covering is the photo no larger than it has to be to fill w × h.
 func covering(photo image.Image, w, h int) image.Image {
+	if _, done := photo.(*widget.Prepared); done {
+		return photo
+	}
 	size := photo.Bounds()
 	if size.Empty() {
 		return photo
@@ -390,7 +390,7 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 				if err != nil {
 					return nil, err
 				}
-				return &imagesource.Response{Image: covering(photo, pic.Width, pic.Height), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
+				return &imagesource.Response{Image: widget.Prepare(covering(photo, pic.Width, pic.Height)), PhotoTakenAt: taken.At, PhotoDateLocal: taken.Local}, nil
 			})
 			if err == nil {
 				err = place(item, got, pic)
@@ -406,15 +406,15 @@ func (p *PagePainter) previewPhotosOf(ctx context.Context, page *widget.Page, pi
 			raw, _ := json.Marshal(choice)
 			// Two of the same are two photos
 			seen[string(raw)]++
-			key := strings.Join([]string{string(raw), fmt.Sprint(w, h, seen[string(raw)])}, "|")
+			key := strings.Join([]string{string(raw), fmt.Sprint(w, h, pic.Width, pic.Height, seen[string(raw)])}, "|")
 			var got *imagesource.Response
 			// Kept: a preview is drawn again for each change to a page
 			got, err = p.previewPhotos.get(key, func() (*imagesource.Response, error) {
-				got, err := p.fetchPhoto(choice, choice.frame(model.Device{}, 0), w, h, nil)
+				got, err := p.fetchPhoto(choice, choice.frame(model.Device{}, 0), w, h, nil, true)
 				if err != nil {
 					return nil, err
 				}
-				got.Image, got.First = covering(got.Image, pic.Width, pic.Height), nil
+				got.Image, got.First = widget.Prepare(covering(got.Image, pic.Width, pic.Height)), nil
 				return got, nil
 			})
 			if err == nil {

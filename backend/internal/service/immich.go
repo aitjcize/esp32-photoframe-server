@@ -1,13 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"sync"
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/immich"
 	"gorm.io/gorm"
 )
@@ -332,6 +335,17 @@ func (s *ImmichService) GetPhoto(assetID, size string) ([]byte, error) {
 		return nil, err
 	}
 	return client.GetThumbnail(assetID, size)
+}
+
+// PreviewImage is the smaller copy Immich has of a photo, for a look at it. The
+// original takes seconds: a HEIC has to be converted.
+func (s *ImmichService) PreviewImage(assetID string) (image.Image, error) {
+	data, err := s.GetPhoto(assetID, "preview")
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := imageops.Decode(bytes.NewReader(data))
+	return img, err
 }
 
 // DownloadOriginal fetches the full-resolution original image for an asset.

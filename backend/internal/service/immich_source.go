@@ -37,6 +37,11 @@ func (s *immichSource) Fetch(req *imagesource.Request) (*imagesource.Response, e
 		if err != nil {
 			return nil, err
 		}
+		if req.Preview {
+			if img, err := svc.PreviewImage(item.ExternalID); err == nil {
+				return img, nil
+			}
+		}
 		data, err := svc.DownloadPhoto(item.ExternalID)
 		if err != nil {
 			return nil, err

@@ -43,6 +43,9 @@ type Request struct {
 	NativeHeight int
 	Orientation  string
 	ExcludeIDs   []uint
+	// Preview is for a look at it on a screen: the smaller copy a service has
+	// will do, which is there much sooner than the original.
+	Preview bool
 }
 
 // Response is what a Source produces.

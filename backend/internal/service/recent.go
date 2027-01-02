@@ -49,6 +49,14 @@ func (r *recent[T]) get(key string, fetch func() (T, error)) (T, error) {
 	return one.got, one.err
 }
 
+// renew fetches it also if there is one.
+func (r *recent[T]) renew(key string, fetch func() (T, error)) (T, error) {
+	r.mu.Lock()
+	delete(r.kept, key)
+	r.mu.Unlock()
+	return r.get(key, fetch)
+}
+
 func oldest[T any](kept map[string]T, at func(T) time.Time) string {
 	first := ""
 	for key, one := range kept {

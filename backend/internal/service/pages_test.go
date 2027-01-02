@@ -14,7 +14,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/imagesource"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/widget"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/homeassistant/hatest"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/photoframe"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/weather"
 )
@@ -721,6 +724,105 @@ func TestPhotoFile(t *testing.T) {
 	assert.ErrorContains(t, err, "failed to download pexels photo: status 404")
 	_, _, err = m.PhotoFile(model.Image{Source: model.SourceSynologyPhotos, ExternalID: "x"})
 	assert.ErrorContains(t, err, "invalid synology photo id")
+}
+
+// A look at a photo takes the smaller copy that Immich or Nextcloud has, and a
+// frame gets the original.
+func TestPreviewsTakeTheSmallerCopy(t *testing.T) {
+	var original atomic.Int32
+	var broken atomic.Bool
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/original"):
+			original.Add(1)
+			w.Write(ncJPEG(t, 800, 600))
+		case strings.HasSuffix(r.URL.Path, "/thumbnail") && r.URL.Query().Get("size") == "preview":
+			if broken.Load() {
+				w.Write([]byte("not a picture"))
+				return
+			}
+			w.Write(ncJPEG(t, 80, 60))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer web.Close()
+	_, db, conn, conns := immichService(t, model.ImmichConfig{URL: web.URL, APIKey: "key"})
+	img := model.Image{Source: model.SourceImmich, ExternalID: "a", ConnectionID: &conn.ID, Orientation: "landscape"}
+	require.NoError(t, db.Create(&img).Error)
+
+	photo, err := conns.PreviewPhoto(img)
+	require.NoError(t, err)
+	assert.Equal(t, 80, photo.Bounds().Dx())
+	source := NewImmichSource(db, conns)
+	got, err := source.Fetch(&imagesource.Request{Device: &model.Device{}, Width: 800, Height: 480, Preview: true})
+	require.NoError(t, err)
+	assert.Equal(t, 80, got.Image.Bounds().Dx())
+	assert.Zero(t, original.Load())
+	_, err = source.Fetch(&imagesource.Request{Device: &model.Device{}, Width: 800, Height: 480})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, original.Load(), "for a frame")
+
+	// Without one that can be read, the original. Without ImageMagick here that
+	// can't be read either.
+	broken.Store(true)
+	_, _ = conns.PreviewPhoto(img)
+	_, _ = source.Fetch(&imagesource.Request{Device: &model.Device{}, Width: 800, Height: 480, Preview: true})
+	assert.EqualValues(t, 3, original.Load())
+}
+
+func TestPreviewsOfNextcloudTakeTheSmallerCopy(t *testing.T) {
+	stubConverter(t, false)
+	f := newFakeNextcloud(t)
+	_, db, conn, conns := nextcloudManaged(t, f.srv.URL)
+	f.preview.Store(ncJPEG(t, 80, 60))
+	img := model.Image{Source: model.SourceNextcloudMemories, ExternalID: "11", ConnectionID: &conn.ID, Orientation: "landscape"}
+	require.NoError(t, db.Create(&img).Error)
+	photo, err := conns.PreviewPhoto(img)
+	require.NoError(t, err)
+	assert.Equal(t, 80, photo.Bounds().Dx())
+	got, err := NewNextcloudSource(db, conns).Fetch(&imagesource.Request{Device: &model.Device{}, Width: 800, Height: 480, Preview: true})
+	require.NoError(t, err)
+	assert.Equal(t, 80, got.Image.Bounds().Dx())
+}
+
+// Another color has nothing read again: not the photo, its faces, nor what
+// Home Assistant says.
+func TestPreviewsReadOnce(t *testing.T) {
+	p, db, _ := pagePhotos(t, [2]int{80, 60})
+	home := hatest.New(t, map[string]string{
+		"/api/states/sensor.kitchen": `{"entity_id":"sensor.kitchen","state":"21.4","attributes":{"friendly_name":"Kitchen"}}`,
+	})
+	p.home.client = home.Client
+	page := whole(t, db, widget.LayoutDashboard, photoItem("cards", map[string]any{"source": "gallery"}),
+		model.PageItem{Zone: "cards", Widget: widget.HAValue, Settings: map[string]any{"entity": "sensor.kitchen"}})
+	pic := PagePicture{Width: 800, Height: 480}
+	for _, color := range []string{"", "blue", "red"} {
+		page.Items[1].Color = color
+		got, err := p.PreviewPage(context.Background(), WidgetPage(page), pic, false)
+		require.NoError(t, err)
+		assert.Contains(t, got.Boxes[1].Text, "21.4")
+	}
+	asked := func(h *hatest.Home) int {
+		return len(slices.DeleteFunc(h.Asked(), func(one string) bool { return one != "GET /api/states/sensor.kitchen" }))
+	}
+	assert.Equal(t, 1, asked(home))
+	_, err := p.PreviewPage(context.Background(), WidgetPage(page), pic, true)
+	require.NoError(t, err)
+	assert.Equal(t, 2, asked(home), "as it is now, when that is asked for")
+	other := hatest.New(t, map[string]string{
+		"/api/states/sensor.kitchen": `{"entity_id":"sensor.kitchen","state":"9.5","attributes":{"friendly_name":"Kitchen"}}`,
+	})
+	p.home.client = other.Client
+	page.Items[1].Color = "green"
+	got, err := p.PreviewPage(context.Background(), WidgetPage(page), pic, false)
+	require.NoError(t, err)
+	assert.Contains(t, got.Boxes[1].Text, "9.5", "of the one connected now")
+	require.Len(t, p.previewPhotos.kept, 1)
+	for _, one := range p.previewPhotos.kept {
+		assert.IsType(t, &widget.Prepared{}, one.got.Image)
+		assert.Same(t, one.got.Image, covering(one.got.Image, 40, 30), "as it was prepared")
+	}
 }
 
 func TestPreviewOfAPageNotSetUp(t *testing.T) {

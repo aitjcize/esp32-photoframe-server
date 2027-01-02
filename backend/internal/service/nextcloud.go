@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"log"
 	"net/http"
 	"net/url"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aitjcize/esp32-photoframe-server/backend/internal/model"
+	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/imageops"
 	"github.com/aitjcize/esp32-photoframe-server/backend/pkg/nextcloud"
 	"gorm.io/gorm"
 )
@@ -615,6 +618,16 @@ func (s *NextcloudService) GetThumbnail(externalID string, size int) ([]byte, er
 		return nil, err
 	}
 	return client.GetPreview(id, size)
+}
+
+// PreviewImage is a smaller copy of a photo, for a look at it.
+func (s *NextcloudService) PreviewImage(externalID string) (image.Image, error) {
+	data, err := s.GetThumbnail(externalID, 2048)
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := imageops.Decode(bytes.NewReader(data))
+	return img, err
 }
 
 // DownloadPhoto returns the full image as an upright JPEG: Memories'

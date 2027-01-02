@@ -68,6 +68,7 @@ type PagePainter struct {
 	weathers      recent[*weather.CurrentWeather]
 	previewPhotos recent[*imagesource.Response]
 	previewEvents recent[any]
+	previewHome   recent[any]
 	drawn         pagePreviews
 	trying        chan struct{} // Full while a widget is tried: see TryWidget
 }
@@ -82,6 +83,8 @@ func NewPagePainter(painter *widget.Painter, forecast *weather.Client, connectio
 		weathers:      recent[*weather.CurrentWeather]{keep: 5 * time.Minute, most: 50},
 		previewPhotos: recent[*imagesource.Response]{keep: 10 * time.Minute, most: 24},
 		previewEvents: recent[any]{keep: 5 * time.Minute, most: 50},
+		// Not longer: a preview kept as long is drawn again with what is there now
+		previewHome: recent[any]{keep: previewFresh, most: 100},
 	}
 }
 

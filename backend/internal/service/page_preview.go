@@ -133,6 +133,25 @@ func (p *PagePainter) PreviewPage(ctx context.Context, page widget.Page, pic Pag
 		}
 		return p.previewEvents.get(string(asked), func() (any, error) { return p.events(ctx, args, now) })
 	}
+	// Nor does a color have Home Assistant read a day's history again
+	for from := range p.home.sources() {
+		read := scene.Sources[from]
+		scene.Sources[from] = func(ctx context.Context, args map[string]any, now time.Time) (any, error) {
+			client, err := p.home.connected()
+			if err != nil {
+				return nil, err
+			}
+			asked, err := json.Marshal([]any{client.URL, from, args, now})
+			if err != nil {
+				return nil, err
+			}
+			get := p.previewHome.get
+			if fresh {
+				get = p.previewHome.renew
+			}
+			return get(string(asked), func() (any, error) { return read(ctx, args, now) })
+		}
+	}
 	var one PagePreview
 	var whole bool
 	if one.JPEG, one.Boxes, whole, err = p.painter.PreviewJPEG(ctx, scene); err != nil {

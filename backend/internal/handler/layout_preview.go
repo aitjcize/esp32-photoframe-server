@@ -155,7 +155,7 @@ func (h *ImageHandler) LayoutPreview(c echo.Context) error {
 func (h *ImageHandler) chosenPhoto(img model.Image) *service.ChosenPhoto {
 	return &service.ChosenPhoto{ID: img.ID, Load: func() (image.Image, service.PhotoTaken, error) {
 		taken := service.PhotoTaken{At: img.PhotoTakenAt, Local: img.PhotoDateLocal}
-		photo, err := h.conns.Photo(img)
+		photo, err := h.conns.PreviewPhoto(img)
 		return photo, taken, err
 	}}
 }

@@ -77,6 +77,28 @@ func (m *ConnectionManager) Photo(img model.Image) (image.Image, error) {
 	return decodeFile(file)
 }
 
+// PreviewPhoto is Photo for a look at it on a screen: it can be a smaller copy.
+func (m *ConnectionManager) PreviewPhoto(img model.Image) (image.Image, error) {
+	var photo image.Image
+	err := errors.New("no smaller copy")
+	switch img.Source {
+	case model.SourceImmich:
+		var from *ImmichService
+		if from, err = m.ImmichForImage(img); err == nil {
+			photo, err = from.PreviewImage(img.ExternalID)
+		}
+	case model.SourceNextcloudMemories:
+		var from *NextcloudService
+		if from, err = m.NextcloudForImage(img); err == nil {
+			photo, err = from.PreviewImage(img.ExternalID)
+		}
+	}
+	if err != nil {
+		return m.Photo(img)
+	}
+	return photo, nil
+}
+
 func downloadPhoto(url string) ([]byte, error) {
 	resp, err := imageops.Download.Get(url)
 	if err != nil {
