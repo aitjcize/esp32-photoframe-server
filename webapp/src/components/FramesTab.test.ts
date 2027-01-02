@@ -93,14 +93,14 @@ describe('FramesTab', () => {
     await click(hall.querySelector('.open')!);
     expect(wrapper.emitted('wake')).toEqual([[devices[0]]]);
     expect(wrapper.emitted('password')).toEqual([[devices[0]]]);
-    expect(wrapper.emitted('edit')).toEqual([[devices[0]]]);
+    expect(wrapper.emitted('open')).toEqual([[devices[0]]]);
 
     await click(study.querySelector('[aria-label="More for Study"]')!);
     const items = Array.from(
       document.querySelectorAll<HTMLElement>('.v-overlay--active .v-list-item')
     );
     expect(items.map((i) => i.textContent?.trim())).toEqual([
-      'Edit',
+      'Settings',
       "Open the frame's own page",
       'Remove',
     ]);

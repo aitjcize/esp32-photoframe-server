@@ -72,13 +72,19 @@ func (h *GalleryHandler) ListPhotos(c echo.Context) error {
 		}
 		query = query.Where("connection_id = ?", cid)
 	}
-	// Optional album filter (internal album row id) — group the gallery by album.
-	if albumStr := c.QueryParam("album"); albumStr != "" {
-		if aid, err := strconv.Atoi(albumStr); err == nil {
-			query = query.
-				Joins("JOIN image_album_memberships m ON m.image_id = images.id").
-				Where("m.album_id = ?", aid)
+	// Optional album filter (internal album row ids, separated by commas). A
+	// photo in several of them is listed once.
+	var albums []int
+	if album := c.QueryParam("album"); album != "" {
+		for _, one := range strings.Split(album, ",") {
+			id, err := strconv.Atoi(one)
+			if err != nil {
+				return respondError(c, http.StatusBadRequest, "invalid album")
+			}
+			albums = append(albums, id)
 		}
+		query = query.Where("images.id IN (?)",
+			h.db.Table("image_album_memberships").Select("image_id").Where("album_id IN ?", albums))
 	}
 
 	var total int64

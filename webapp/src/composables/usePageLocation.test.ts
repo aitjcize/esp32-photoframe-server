@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, nextTick } from 'vue';
 import { pageHash, parsePageHash, usePageLocation } from './usePageLocation';
 
@@ -27,6 +27,12 @@ describe('parsePageHash', () => {
     ] as const) {
       expect(parsePageHash(pageHash(tab, source))).toEqual({ tab, source });
     }
+    expect(pageHash('frames', 'gallery', 7)).toBe('#frames/7');
+    expect(parsePageHash('#frames/7')).toEqual({
+      tab: 'frames',
+      source: '',
+      frame: 7,
+    });
   });
 
   it('starts on the frames for anything else', () => {
@@ -51,6 +57,36 @@ describe('parsePageHash', () => {
 
 describe('usePageLocation', () => {
   afterEach(() => window.history.replaceState({}, '', '/'));
+
+  it('asks before the browser leads out of an open frame', async () => {
+    window.history.replaceState({}, '', '/#frames/7');
+    let may = false;
+    let page!: ReturnType<typeof usePageLocation>;
+    const wrapper = mount(
+      defineComponent(() => {
+        page = usePageLocation(async () => may);
+        return () => null;
+      })
+    );
+    const go = async (hash: string) => {
+      window.history.replaceState({}, '', `/${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await flushPromises();
+    };
+    await go('#frames');
+    expect(page.frame.value).toBe(7);
+    expect(window.location.hash).toBe('#frames/7');
+    // The frame stays open behind another tab
+    await go('#pages');
+    expect(page.tab.value).toBe('pages');
+    await go('#frames/8');
+    expect(page.tab.value).toBe('frames');
+    expect(page.frame.value).toBe(7);
+    may = true;
+    await go('#frames/8');
+    expect(page.frame.value).toBe(8);
+    wrapper.unmount();
+  });
 
   const run = () => {
     let page!: ReturnType<typeof usePageLocation>;

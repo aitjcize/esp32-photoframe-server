@@ -110,8 +110,19 @@ async function mountSettings(over: Record<string, any> = {}) {
   await flushPromises();
 }
 
-const editButton = (row: number) =>
+const openButton = (row: number) =>
   document.querySelectorAll('.frame-tile .open')[row] as HTMLElement;
+// Opens the settings of the frame in that row
+const edit = async (row: number) => {
+  // A dialog that is still closing takes the focus back from the menu
+  await vi.waitFor(async () => {
+    await click(
+      document.querySelectorAll('.frame-tile [aria-label^="More for"]')[row]!
+    );
+    expect(menuItem('Settings')).toBeTruthy();
+  });
+  await click(menuItem('Settings'));
+};
 const tab = (name: string) =>
   Array.from(document.querySelectorAll('.v-tab')).find(
     (t) => (t.textContent || '').trim() === name
@@ -220,7 +231,7 @@ describe('The page', () => {
     await click(tab('Frames')!);
     expect(backend.calls('GET devices')).toHaveLength(2);
     // Not under the dialog, where a frame is being edited
-    await click(editButton(0));
+    await edit(0);
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();
     expect(backend.calls('GET devices')).toHaveLength(2);
@@ -267,7 +278,7 @@ describe('Settings device list', () => {
       await flushPromises();
       expect(asked()).toBe(before + 1);
       // Not while a frame is edited
-      await click(editButton(0));
+      await edit(0);
       const calls = backend.calls('GET devices').length;
       vi.advanceTimersByTime(10000);
       await flushPromises();
@@ -333,7 +344,7 @@ describe('Settings device list', () => {
 describe('Settings device dialog', () => {
   it('warns about power only while deep sleep is off', async () => {
     await mountSettings();
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Power')!);
     expect(document.body.textContent).not.toContain('Power consumption notice');
     (wrapper.vm as any).$.setupState.deviceConfig.deep_sleep_enabled = false;
@@ -343,7 +354,7 @@ describe('Settings device dialog', () => {
 
   it('a color frame offers the palette and saves the six colors', async () => {
     await mountSettings();
-    await click(editButton(0));
+    await edit(0);
     expect(tab('Palette')).toBeTruthy();
     expect(tab('Grayscale')).toBeUndefined();
     await click(findButton('Save', '.v-dialog'));
@@ -373,7 +384,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, display_type: 'bwry' }] },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Palette')!);
     expect(document.body.querySelectorAll('.color-swatch')).toHaveLength(4);
     await click(findButton('Save', '.v-dialog'));
@@ -384,7 +395,7 @@ describe('Settings device dialog', () => {
 
   it('a grayscale frame offers calibration and saves the luminance endpoints', async () => {
     await mountSettings();
-    await click(editButton(1));
+    await edit(1);
     expect(tab('Grayscale')).toBeTruthy();
     expect(tab('Palette')).toBeUndefined();
     await click(tab('Grayscale')!);
@@ -411,7 +422,7 @@ describe('Settings device dialog', () => {
         data: [colorFrame, { ...grayFrame, display_type: 'bw' }],
       },
     });
-    await click(editButton(1));
+    await edit(1);
     expect(tab('Grayscale')).toBeTruthy();
     expect(tab('Palette')).toBeUndefined();
   });
@@ -422,7 +433,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ rotate_cron: ['0 */6 *'], wifi_mode: 'hotspot' }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     expect(document.body.textContent).toContain(
       "runs its own WiFi hotspot and can't reach this server"
     );
@@ -434,7 +445,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ rotate_cron: ['0 */6 *'], auto_rotate: false }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(document.body.textContent).not.toContain('Schedule 1');
     expect(document.body.textContent).not.toContain('Pictures');
@@ -450,7 +461,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ rotate_cron: ['0 */6 *'] }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     const field = inputByLabel('Time zone').closest('.v-field') as HTMLElement;
     expect(
       field.querySelector('[aria-label="Advanced: POSIX TZ rule"]')
@@ -482,7 +493,7 @@ describe('Settings device dialog', () => {
         data: { channel: '', pending: '', state: 'unverified' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Firmware')!);
     expect(document.body.textContent).toContain(
       'Reopen these settings while the original frame is awake'
@@ -505,7 +516,7 @@ describe('Settings device dialog', () => {
         data: { ...status, state: 'cancelled' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Firmware')!);
     const selector = wrapper
       .findComponent({ name: 'ReleaseChannel' })
@@ -542,7 +553,7 @@ describe('Settings device dialog', () => {
         data: { channel: '', pending: '', state: 'unsupported' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Firmware')!);
     expect(document.body.textContent).toContain('Current version: v2.21.0');
     expect(document.body.textContent).toContain(
@@ -563,7 +574,7 @@ describe('Settings device dialog', () => {
         data: { device_id: '', channel: '', pending: '', state: 'offline' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Firmware')!);
     expect(document.body.textContent).toContain('Frame unreachable.');
     expect(document.body.textContent).not.toContain('no release channels');
@@ -579,7 +590,7 @@ describe('Settings device dialog', () => {
         }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Firmware')!);
     // The switch is there as the firmware reports auto_update
     expect(document.body.textContent).toContain(
@@ -604,7 +615,7 @@ describe('Settings device dialog', () => {
         }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Save', '.v-dialog'));
     const config = backend.calls('PUT devices/1/config')[0].body.config;
     expect(config.rotate_interval).toBe(3600);
@@ -621,7 +632,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, ...left }] },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(bodyText()).toContain(
       'still puts the date, the weather and events on its photos'
@@ -643,8 +654,9 @@ describe('Settings device dialog', () => {
     await vm.openRotation(1);
     await flushPromises();
     expect(vm.activeMainTab).toBe('frames');
-    expect(vm.showEditDeviceDialog).toBe(true);
-    expect(vm.deviceDialogTab).toBe('autoRotate');
+    expect(window.location.hash).toBe('#frames/1');
+    expect(bodyText()).toContain('What this frame shows');
+    expect(vm.showEditDeviceDialog).toBe(false);
   });
 
   it('asks for the rotation order of a synced photo source and saves it', async () => {
@@ -658,7 +670,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     const shown = () =>
       inputByLabel('Order')
@@ -689,7 +701,7 @@ describe('Settings device dialog', () => {
         }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     const vm = (wrapper.vm as any).$.setupState;
     expect(vm.deviceRotationSource).toBe('url');
@@ -715,7 +727,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ auto_rotate: true, rotation_mode: 'url' }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(() => inputByLabel('Order')).toThrow();
   });
@@ -726,7 +738,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ ha_url: 'http://old.local:8123' }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     expect(inputByLabel('Home Assistant URL').value).toBe(
       'http://old.local:8123'
@@ -746,7 +758,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices/1/config': { data: deviceConfig({}) },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     expect(() => inputByLabel('Home Assistant URL')).toThrow();
     await click(findButton('Save', '.v-dialog'));
@@ -764,14 +776,14 @@ describe('Settings device dialog', () => {
       await click(findButton('Save', '.v-dialog'));
       return backend.calls('PUT devices/1/config').at(-1)!.body.config;
     };
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     expect(inputByLabel('Status update URL').value).toBe('http://old/x');
     await typeInto(inputByLabel('Status update URL'), ' http://nas/x ');
     expect(await saved()).toHaveProperty('status_url', 'http://nas/x');
 
     // Refused before anything is saved
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     await typeInto(inputByLabel('Status update URL'), 'nas/x');
     const puts = () =>
@@ -787,7 +799,7 @@ describe('Settings device dialog', () => {
     expect(await saved()).not.toHaveProperty('status_url');
 
     config = {};
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     expect(() => inputByLabel('Status update URL')).toThrow();
     expect(await saved()).not.toHaveProperty('status_url');
@@ -799,7 +811,7 @@ describe('Settings device dialog', () => {
         data: deviceConfig({ bt_wake_enabled: true }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Power')!);
     expect(inputByLabel('Bluetooth wake').checked).toBe(true);
     await click(inputByLabel('Bluetooth wake'));
@@ -814,7 +826,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices/1/config': { data: deviceConfig({}) },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Power')!);
     expect(() => inputByLabel('Bluetooth wake')).toThrow();
     await click(findButton('Save', '.v-dialog'));
@@ -837,9 +849,9 @@ describe('Settings device dialog', () => {
           ? { status: 500, data: { error: 'boom' } }
           : { data: deviceConfig({ ha_url: 'http://two.local:8123' }) },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     expect(document.body.textContent).toContain(
       "Couldn't load this frame's settings"
     );
@@ -874,9 +886,9 @@ describe('Settings device dialog', () => {
       },
       'GET devices/2/config': { data: { undelivered: true } },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     await click(findButton('Save', '.v-dialog'));
     const body = backend.calls('PUT devices/2/config')[0].body;
     expect(body.processing_settings.exposure).toBe(1);
@@ -888,13 +900,13 @@ describe('Settings device dialog', () => {
       'GET devices': { data: [{ ...colorFrame, display_type: '' }] },
       'GET devices/1/config': { data: { undelivered: true } },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Save', '.v-dialog'));
     const put = () => backend.calls('PUT devices/1/config').at(-1)!.body;
     expect(put()).not.toHaveProperty('color_palette');
 
     // Colors set by hand are kept
-    await click(editButton(0));
+    await edit(0);
     (wrapper.vm as any).$.setupState.devicePalette.red = { r: 9, g: 8, b: 7 };
     await click(findButton('Save', '.v-dialog'));
     expect(put().color_palette.red).toEqual({ r: 9, g: 8, b: 7 });
@@ -920,7 +932,7 @@ describe('Settings device dialog', () => {
       await mountSettings(
         delivered({ rotate_cron: ['0 */6 *'], auto_update: false })
       );
-      await click(editButton(0));
+      await edit(0);
       const tabs = Array.from(
         document.querySelectorAll('.v-dialog .v-tab')
       ) as HTMLElement[];
@@ -951,18 +963,18 @@ describe('Settings device dialog', () => {
       ['a color', (s) => (s.devicePalette.red.r = 7)],
       ['the albums', (s) => (s.deviceGalleryAlbumIds = [3])],
       ['the source', (s) => (s.deviceSourceKey = 'ai_generation')],
-    ])('works after a change to %s', async (_, edit) => {
+    ])('works after a change to %s', async (_, change) => {
       await mountSettings(delivered({ rotate_cron: ['0 */6 *'] }));
-      await click(editButton(0));
+      await edit(0);
       expect(saveOff()).toBe(true);
-      edit(state());
+      change(state());
       await flushPromises();
       expect(saveOff()).toBe(false);
     });
 
     it('sends again what the frame never got', async () => {
       await mountSettings(delivered({}, { undelivered: true }));
-      await click(editButton(0));
+      await edit(0);
       expect(saveOff()).toBe(false);
       await click(findButton('Save', '.v-dialog'));
       expect(backend.calls('PUT devices/1/config')).toHaveLength(1);
@@ -978,7 +990,7 @@ describe('Settings device dialog', () => {
           return { data: { album_ids: [7] } };
         },
       });
-      await click(editButton(0));
+      await edit(0);
       await typeInto(inputByLabel('Frame name'), 'Hall');
       release();
       await flushPromises();
@@ -994,7 +1006,7 @@ describe('Settings device dialog', () => {
           data: [{ ...colorFrame, board_name: 'waveshare_photopainter_73' }],
         },
       });
-      await click(editButton(0));
+      await edit(0);
       expect(saveOff()).toBe(true);
       state().upsideDown = true;
       await flushPromises();
@@ -1014,13 +1026,13 @@ describe('Settings device dialog', () => {
         ...at('http://old/image'),
         'GET devices': devices,
       });
-      await click(editButton(0));
+      await edit(0);
       expect(saveOff()).toBe(false);
       const now = state().getImageUrl();
       wrapper.unmount();
       backend.restore();
       await mountSettings({ ...at(now), 'GET devices': devices });
-      await click(editButton(0));
+      await edit(0);
       expect(saveOff()).toBe(true);
     });
 
@@ -1029,7 +1041,7 @@ describe('Settings device dialog', () => {
         ...delivered({ rotate_cron: ['0 */6 *'] }),
         'POST devices/1/refresh': { data: {} },
       });
-      await click(editButton(0));
+      await edit(0);
       state().deviceConfig.timezone = 'JST-9';
       await state().syncFromDevice();
       await flushPromises();
@@ -1044,7 +1056,7 @@ describe('Settings device dialog', () => {
 
   it('a load left over from an earlier opening does not hold up Save', async () => {
     await mountSettings();
-    await click(editButton(0));
+    await edit(0);
     await (wrapper.vm as any).$.setupState.loadDeviceConfig(2, 0);
     await flushPromises();
     const saveButton = findButton('Save', '.v-dialog') as HTMLButtonElement;
@@ -1061,9 +1073,9 @@ describe('Settings device dialog', () => {
       },
       'GET devices/2/config': { data: { undelivered: true } },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     await click(findButton('Save', '.v-dialog'));
     expect(
       backend.calls('PUT devices/2/config')[0].body.processing_settings.strength
@@ -1074,7 +1086,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Network')!);
     expect(document.body.textContent).toContain('WiFi, static IP, DNS and NTP');
     await typeInto(inputByLabel('Host / IP'), 'elsewhere.local');
@@ -1088,7 +1100,7 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, host: 'living-room.local' }] },
     });
-    await click(editButton(0));
+    await edit(0);
     await typeInto(inputByLabel('Frame name'), 'Guest Room 2');
     await click(tab('Network')!);
     expect(inputByLabel('Host / IP').value).toBe('guest-room-2.local');
@@ -1108,7 +1120,7 @@ describe('Settings device dialog', () => {
         },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Image processing')!);
     const slider = Array.from(document.querySelectorAll('.v-slider')).find(
       (s) => s.querySelector('.v-label')?.textContent?.trim() === 'Shadow boost'
@@ -1128,10 +1140,10 @@ describe('Settings device dialog', () => {
     await mountSettings({
       'GET devices': { data: [{ ...colorFrame, board_name }] },
     });
-    await click(editButton(0));
+    await edit(0);
     expect(inputByLabel('Upside down').checked).toBe(false);
     await click(findButton('Save'));
-    await click(editButton(0));
+    await edit(0);
     await click(inputByLabel('Upside down'));
     await click(findButton('Save'));
     expect(
@@ -1143,7 +1155,7 @@ describe('Settings device dialog', () => {
 
   it('switching the AI provider picks its default model', async () => {
     await mountSettings();
-    await click(editButton(0));
+    await edit(0);
     await click(tab('AI generation')!);
     const provider = wrapper
       .findComponent({ name: 'AiFields' })
@@ -1173,9 +1185,9 @@ describe('Settings device dialog', () => {
         ],
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/2')[0].body).toMatchObject(
       ai('google', 'gemini-3-pro-image')
@@ -1311,16 +1323,16 @@ describe('Settings frame schedules', () => {
       'PUT devices/2/config': { data: {} },
       'PUT devices/2': { data: {} },
     });
-    await click(editButton(0));
+    await edit(0);
     expect((wrapper.vm as any).$.setupState.deviceSourceKey).toBe('fractal');
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     expect((wrapper.vm as any).$.setupState.deviceSourceKey).toBe('gallery');
   });
 
   it('sends rotate_schedules, without the device-wide source settings', async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Save', '.v-dialog'));
     const config = savedConfig();
     expect(config.rotate_schedules).toEqual([morning, rest]);
@@ -1337,7 +1349,7 @@ describe('Settings frame schedules', () => {
 
   it('sets the source per schedule, not in an image source card', async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(() => inputByLabel('Source')).toThrow();
     // Each schedule picks its own; there is no frame-wide one to pick
@@ -1372,14 +1384,14 @@ describe('Settings frame schedules', () => {
           ],
         },
       });
-      await click(editButton(0));
+      await edit(0);
       expect(schedules()[0].binding.collage).toBe(shown);
     }
   );
 
   it("loads a schedule's photo source and saves it after the config", async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     expect(schedules()[0].binding).toEqual({
       key: 'gallery',
       rotation_order: 'newest_first',
@@ -1450,7 +1462,7 @@ describe('Settings frame schedules', () => {
         'GET pages': { data: pages },
         'GET widgets': { data: { widgets: [value], layouts } },
       });
-      await click(editButton(0));
+      await edit(0);
       await flushPromises();
     };
     const setup = (schedule_id: string, page_id: number, entity: string) => ({
@@ -1477,7 +1489,7 @@ describe('Settings frame schedules', () => {
       expect(sent()).toMatchObject({ source: 'page', page_id: 3 });
       expect(sent()).not.toHaveProperty('page_spots');
 
-      await click(editButton(0));
+      await edit(0);
       await flushPromises();
       const again = schedules()[0].binding;
       again.setups = { ...again.setups, 3: on('sensor.b') };
@@ -1527,7 +1539,7 @@ describe('Settings frame schedules', () => {
         'GET pages': { data: pages },
         'GET widgets': { data: { widgets: [value], layouts } },
       });
-      await click(editButton(0));
+      await edit(0);
       await flushPromises();
       const state = (wrapper.vm as any).$.setupState;
       state.deviceSetups = { 3: on('sensor.b') };
@@ -1593,7 +1605,7 @@ describe('Settings frame schedules', () => {
         'GET pages': { data: pages },
         'GET widgets': { data: { widgets: [value], layouts } },
       });
-      await click(editButton(0));
+      await edit(0);
       await flushPromises();
       const state = (wrapper.vm as any).$.setupState;
       state.useThisServer = true;
@@ -1644,7 +1656,7 @@ describe('Settings frame schedules', () => {
           ],
         },
       });
-      await click(editButton(0));
+      await edit(0);
       await click(tab('Auto rotate')!);
       await click(document.querySelector('button[title="Edit schedule 1"]')!);
     };
@@ -1713,7 +1725,7 @@ describe('Settings frame schedules', () => {
           data: [{ ...boundFrame, ...frame, schedule_bindings: [binding] }],
         },
       });
-      await click(editButton(0));
+      await edit(0);
       await click(tab('Auto rotate')!);
       await click(document.querySelector('button[title="Edit schedule 1"]')!);
     };
@@ -1797,7 +1809,7 @@ describe('Settings frame schedules', () => {
         data: { error: 'disk full' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Save', '.v-dialog'));
     expect(snackbar.message).toContain(
       "failed to save the schedules' photo sources: disk full"
@@ -1814,7 +1826,7 @@ describe('Settings frame schedules', () => {
         data: { error: 'disk full' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     // A new URL schedule, which the frame hasn't reported yet
     const added = newSchedule(true, schedules()[1]);
     Object.assign(added, { source: 'url', url: 'https://x/pic' });
@@ -1843,7 +1855,7 @@ describe('Settings frame schedules', () => {
         data: { error: 'boom' },
       },
     });
-    await click(editButton(0));
+    await edit(0);
     expect(schedules()[0].binding.album_ids).toBeNull();
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1/schedules/0a1b2c3d')).toHaveLength(1);
@@ -1854,6 +1866,222 @@ describe('Settings frame schedules', () => {
 
   // A frame from before per-schedule sources: its schedule on this server
   // has no binding and is served the frame's source.
+  describe("a frame's own view", () => {
+    const photos = (req: SeenRequest) => ({
+      data: {
+        photos: [
+          {
+            id: req.query.album ? 70 : 1,
+            thumbnail_url: 'api/gallery/thumbnail/70',
+          },
+        ],
+        total: 1,
+      },
+    });
+    const asked = () =>
+      backend.calls('GET gallery/photos').filter((r) => r.query.limit === '48');
+    const open = async (over: Record<string, any> = {}) => {
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET gallery/photos': photos,
+        ...over,
+      });
+      await click(openButton(0));
+    };
+    const chip = (name: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>('.v-chip')).find(
+        (c) => c.textContent?.trim() === name
+      )!;
+    const save = () => findButton('Save', '.frame-view') as HTMLButtonElement;
+
+    it('shows the photos a schedule picks from, and has it pick others', async () => {
+      await open();
+      expect(window.location.hash).toBe('#frames/1');
+      expect(asked().at(-1)!.query).toMatchObject({
+        source: 'gallery',
+        album: '7',
+      });
+      expect(save().disabled).toBe(true);
+
+      await click(chip('All photos'));
+      expect(asked().at(-1)!.query.album).toBeUndefined();
+      await click(save());
+      expect(
+        backend.calls('PUT devices/1/schedules/0a1b2c3d/albums')[0].body
+      ).toEqual({ source: 'gallery', album_ids: [] });
+      // Only what was looked at
+      expect(backend.calls('PUT devices/1/config')).toEqual([]);
+      expect(backend.calls('PUT devices/1/schedules/e4f5a6b7')).toEqual([]);
+      expect(snackbar.message).toContain('from its next picture on');
+      expect(save().disabled).toBe(true);
+    });
+
+    it('shows one of them on this frame', async () => {
+      await open({ 'POST devices/1/push': { data: {} } });
+      await click(document.querySelector('.photo')!);
+      expect(bodyText()).toContain('Show on Living Room');
+      expect(document.querySelectorAll('.v-dialog .v-radio')).toHaveLength(0);
+      await click(findButton('Show now'));
+      expect(backend.calls('POST devices/1/push')[0].body).toMatchObject({
+        image_id: 70,
+      });
+    });
+
+    it('says where a schedule has its pictures from instead', async () => {
+      await open();
+      const chips = Array.from(
+        document.querySelectorAll<HTMLElement>('[aria-label="Schedules"] *')
+      ).filter((c) => c.classList.contains('v-chip'));
+      expect(chips).toHaveLength(2);
+      await click(chips[1]);
+      expect(bodyText()).toContain(
+        'This schedule shows pictures from its own storage'
+      );
+      expect(() => save()).toThrow();
+      expect(document.querySelector('.photo')).toBeNull();
+      await click(findButton('Change in settings'));
+      expect((wrapper.vm as any).$.setupState.deviceDialogTab).toBe(
+        'autoRotate'
+      );
+    });
+
+    it('asks before it drops a change', async () => {
+      await open();
+      await click(chip('All photos'));
+      await click(findButton('All frames'));
+      expect(bodyText()).toContain('Discard your changes?');
+      await click(findButton('Cancel', '.v-overlay--active'));
+      expect(window.location.hash).toBe('#frames/1');
+      await click(findButton('All frames'));
+      await click(findButton('Confirm', '.v-overlay--active'));
+      expect(window.location.hash).toBe('#frames');
+      await click(openButton(0));
+      expect(asked().at(-1)!.query.album).toBe('7');
+      await click(findButton('All frames'));
+      expect(bodyText()).not.toContain('What this frame shows');
+    });
+
+    it('follows a change made elsewhere, but not over one here', async () => {
+      let frame: any = boundFrame;
+      await open({ 'GET devices': () => ({ data: [frame] }) });
+      const vm = (wrapper.vm as any).$.setupState;
+      const turned = (rotation_order: string) => ({
+        ...boundFrame,
+        schedule_bindings: [
+          { ...boundFrame.schedule_bindings[0], rotation_order },
+        ],
+      });
+      frame = turned('oldest_first');
+      await vm.loadDevices();
+      await flushPromises();
+      expect(schedules()[0].binding.rotation_order).toBe('oldest_first');
+      await click(chip('All photos'));
+      frame = turned('random');
+      await vm.loadDevices();
+      await flushPromises();
+      expect(schedules()[0].binding).toMatchObject({
+        rotation_order: 'oldest_first',
+        album_ids: [],
+      });
+    });
+
+    it('has what the settings dialog left as it was', async () => {
+      await open();
+      await click(
+        document
+          .querySelector('.v-btn:not(.v-tab) .mdi-cog')!
+          .closest('button')!
+      );
+      schedules()[0].binding.album_ids = [];
+      await click(findButton('Cancel', '.v-dialog'));
+      expect(schedules()[0].binding.album_ids).toEqual([7]);
+      expect(save().disabled).toBe(true);
+    });
+
+    it('does not read a frame into the settings of another', async () => {
+      const other = { ...boundFrame, id: 2, name: 'Hall' };
+      await mountSettings({
+        ...scheduleRoutes(),
+        'GET gallery/photos': photos,
+        'GET devices': { data: [boundFrame, other] },
+        'GET devices/2/config': {
+          data: deviceConfig({
+            auto_rotate: true,
+            rotate_schedules: [morning],
+          }),
+        },
+      });
+      await edit(1);
+      // The browser's Back to a frame opened before
+      window.history.replaceState({}, '', '/#frames/1');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await flushPromises();
+      const vm = (wrapper.vm as any).$.setupState;
+      expect(vm.editingDevice.id).toBe(2);
+      await click(findButton('Cancel', '.v-dialog'));
+      expect(vm.editingDevice.id).toBe(1);
+      expect(bodyText()).toContain('What this frame shows');
+    });
+
+    it('leaves what the dialog changed to the dialog', async () => {
+      await open();
+      await click(
+        document
+          .querySelector('.v-btn:not(.v-tab) .mdi-cog')!
+          .closest('button')!
+      );
+      schedules()[0].binding.album_ids = [];
+      window.history.replaceState({}, '', '/#frames');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      await flushPromises();
+      expect(bodyText()).not.toContain('Discard your changes?');
+      expect(schedules()[0].binding.album_ids).toEqual([]);
+      expect((wrapper.vm as any).$.setupState.editingDevice.id).toBe(1);
+    });
+
+    it('sees no change in albums chosen again', async () => {
+      await open();
+      const binding = schedules()[0].binding;
+      binding.album_ids = [7, 8];
+      await flushPromises();
+      expect(save().disabled).toBe(false);
+      await click(save());
+      expect(save().disabled).toBe(true);
+      binding.album_ids = [8, 7];
+      // Remembered for another source, which it isn't on
+      binding.addresses = 'http://x/1.jpg';
+      await flushPromises();
+      expect(save().disabled).toBe(true);
+    });
+
+    it('asks for the chosen albums when their list fails', async () => {
+      await open({ 'GET albums': { status: 500 } });
+      expect(asked().at(-1)!.query.album).toBe('7');
+    });
+
+    it('leads to the list when there is no such frame', async () => {
+      window.history.replaceState({}, '', '/#frames/99');
+      await mountSettings(scheduleRoutes());
+      expect(document.querySelectorAll('.frame-tile')).toHaveLength(1);
+      expect(window.location.hash).toBe('#frames');
+    });
+
+    it('only shows the photos of older firmware', async () => {
+      await open({
+        ...scheduleRoutes({ rotate_schedules: undefined }),
+        'GET devices': {
+          data: [{ ...boundFrame, source: 'gallery', schedule_bindings: [] }],
+        },
+        'GET devices/1/albums': { data: { album_ids: [7] } },
+        'GET gallery/photos': photos,
+      });
+      expect(bodyText()).toContain('This frame shows Gallery.');
+      expect(asked().at(-1)!.query.album).toBe('7');
+      expect(findButton('Change in settings')).toBeTruthy();
+      expect(() => save()).toThrow();
+    });
+  });
+
   const unboundFrame = {
     ...colorFrame,
     source: 'gallery',
@@ -1870,7 +2098,7 @@ describe('Settings frame schedules', () => {
           ? { data: { album_ids: [7] } }
           : { data: { album_ids: [] } },
     });
-    await click(editButton(0));
+    await edit(0);
     expect(schedules()[0].binding).toMatchObject({
       key: 'gallery',
       rotation_order: 'oldest_first',
@@ -1898,7 +2126,7 @@ describe('Settings frame schedules', () => {
         return { data: { album_ids: [7] } };
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(wrapper.findComponent({ name: 'RotationSchedule' }).exists()).toBe(
       false
@@ -1932,13 +2160,13 @@ describe('Settings frame schedules', () => {
       'GET devices/2/config': scheduleRoutes()['GET devices/1/config'],
       'GET devices/2/albums': { data: { album_ids: [7] } },
     });
-    await click(editButton(0));
+    await edit(0);
     // Sync waits for the schedules' sources too
     expect(
       findButton('Sync from frame', '.v-dialog').hasAttribute('disabled')
     ).toBe(true);
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     expect(schedules()[0].binding.album_ids).toEqual([7]);
 
     release();
@@ -1966,10 +2194,10 @@ describe('Settings frame schedules', () => {
       'GET devices/1/albums': { data: { album_ids: [7] } },
     });
     // Opened, closed while its config loads, and opened again
-    click(editButton(0));
+    void edit(0);
     await flushPromises();
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(0));
+    await edit(0);
     expect(schedules()[0].binding.album_ids).toEqual([7]);
 
     release();
@@ -2001,11 +2229,11 @@ describe('Settings frame schedules', () => {
         };
       },
     });
-    await click(editButton(0));
+    await edit(0);
     click(findButton('Sync from frame', '.v-dialog'));
     await flushPromises();
     await click(findButton('Cancel', '.v-dialog'));
-    await click(editButton(1));
+    await edit(1);
     release();
     await flushPromises();
     const state = (wrapper.vm as any).$.setupState;
@@ -2027,7 +2255,7 @@ describe('Settings frame schedules', () => {
         return { data: { album_ids: [7] } };
       },
     });
-    click(editButton(0));
+    void edit(0);
     await flushPromises();
     await click(tab('Auto rotate')!);
     // Not editable while its selection loads, which would overwrite an edit
@@ -2042,7 +2270,7 @@ describe('Settings frame schedules', () => {
       ...scheduleRoutes(),
       'GET devices': { data: [{ ...boundFrame, source: '' }] },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Save', '.v-dialog'));
     expect(backend.calls('PUT devices/1')[0].body.source).toBe('');
   });
@@ -2053,7 +2281,7 @@ describe('Settings frame schedules', () => {
       'GET devices': { data: [unboundFrame] },
       'GET devices/1/albums': { status: 500, data: { error: 'boom' } },
     });
-    await click(editButton(0));
+    await edit(0);
     expect(schedules()[0].binding.album_ids).toBeNull();
     await click(findButton('Save', '.v-dialog'));
     expect(snackbar.message).toContain(
@@ -2068,7 +2296,7 @@ describe('Settings frame schedules', () => {
       ...scheduleRoutes(),
       'POST devices/1/refresh': { data: boundFrame },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(findButton('Sync from frame', '.v-dialog'));
     expect(backend.calls('POST devices/1/refresh')).toHaveLength(1);
     expect(schedules()[0].binding.key).toBe('gallery');
@@ -2083,7 +2311,7 @@ describe('Settings frame schedules', () => {
 
   it('keeps the photo source of a schedule that stops fetching from here', async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     schedules()[0].url = 'https://elsewhere/pic.jpg';
     await flushPromises();
     await click(findButton('Save', '.v-dialog'));
@@ -2100,7 +2328,7 @@ describe('Settings frame schedules', () => {
 
   it("clears a schedule's photo source set back to the frame's", async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     schedules()[0].binding.key = '';
     await click(findButton('Save', '.v-dialog'));
     expect(
@@ -2119,7 +2347,7 @@ describe('Settings frame schedules', () => {
       'GET devices/1/schedules/0a1b2c3d/albums': (req: any) =>
         stored[req.query.source],
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     await click(document.querySelector('button[title="Edit schedule 1"]')!);
     const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
@@ -2154,7 +2382,7 @@ describe('Settings frame schedules', () => {
           ? { data: { album_ids: [7] } }
           : { status: 500, data: { error: 'boom' } },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     await click(document.querySelector('button[title="Edit schedule 1"]')!);
     const editor = wrapper.findComponent({ name: 'ScheduleBindingEditor' });
@@ -2203,7 +2431,7 @@ describe('Settings frame schedules', () => {
       },
       'GET widgets': { data: { widgets, layouts } },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     await click(document.querySelector('button[title="Edit schedule 1"]')!);
     const add = () => findButton('Add date, weather or events', '.v-dialog');
@@ -2227,7 +2455,7 @@ describe('Settings frame schedules', () => {
 
   it('picks a photo source in the schedule dialog', async () => {
     await mountSettings(scheduleRoutes());
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     await click(document.querySelector('button[title="Edit schedule 2"]')!);
     expect(() => inputByLabel('Source on this server')).toThrow();
@@ -2274,7 +2502,7 @@ describe('Settings frame schedules', () => {
         data: deviceConfig({ auto_rotate: true, rotate_schedules: [rest] }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(findButton('Add schedule')).toBeTruthy();
     expect(document.body.textContent).not.toContain(
@@ -2293,7 +2521,7 @@ describe('Settings frame schedules', () => {
         data: deviceConfig({ auto_rotate: true, rotate_cron: ['0 8 *'] }),
       },
     });
-    await click(editButton(0));
+    await edit(0);
     await click(tab('Auto rotate')!);
     expect(document.body.textContent).not.toContain('Default (');
     await click(findButton('Save', '.v-dialog'));

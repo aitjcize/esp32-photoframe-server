@@ -1,6 +1,25 @@
 <template>
   <div class="page-setup">
+    <div
+      v-if="chips && store.pages.length"
+      class="d-flex flex-wrap ga-2"
+      role="group"
+      aria-label="Page"
+    >
+      <v-chip
+        v-for="one in store.pages"
+        :key="one.id"
+        :color="one.id === page?.id ? 'primary' : undefined"
+        :variant="one.id === page?.id ? 'flat' : 'outlined'"
+        role="button"
+        :aria-pressed="one.id === page?.id"
+        @click="one.id !== page?.id && choose(one.id)"
+      >
+        {{ one.name }}
+      </v-chip>
+    </div>
     <v-select
+      v-else
       :model-value="page?.id"
       :items="store.pages"
       item-title="name"
@@ -221,6 +240,8 @@ const props = defineProps<{
   // The frame, for the preview
   panel: LayoutSettings;
   data: FrameData;
+  // The pages in a row rather than in a menu
+  chips?: boolean;
 }>();
 const emit = defineEmits<{
   'update:pageId': [number];

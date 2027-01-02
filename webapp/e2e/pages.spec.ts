@@ -5,6 +5,7 @@ import {
   choose,
   confirm,
   dialog,
+  editFrame,
   expect,
   frameTile,
   openTab,
@@ -181,7 +182,7 @@ test('a page is made once, and each frame has its own on it', async ({
 
   // On a schedule, with what this frame is to show there
   await app.getByRole('tab', { name: 'Frames' }).click();
-  await frameTile(app, 'Kitchen').click();
+  await editFrame(app, 'Kitchen');
   await dialog(app).getByRole('tab', { name: 'Auto rotate' }).click();
   await dialog(app).getByTitle('Edit schedule 1').click();
   const schedule = app.locator('.schedule-dialog');
@@ -267,8 +268,9 @@ test('a page is made once, and each frame has its own on it', async ({
   await pageTile(app, 'Morning')
     .getByRole('button', { name: 'Kitchen' })
     .click();
-  await expect(dialog(app).getByText('every day · Morning')).toBeVisible();
-  await dialog(app).getByRole('button', { name: 'Cancel' }).click();
+  await expect(
+    app.locator('.frame-view').getByText('every day: Morning')
+  ).toBeVisible();
   await app.getByRole('tab', { name: 'Pages' }).click();
   await app.getByRole('button', { name: 'More for Morning' }).click();
   await menuItem(app, 'Kitchen').click();
@@ -311,7 +313,7 @@ test('a frame without schedules moves its overlay to a page', async ({
     weather_lon: 121.5,
   });
   await app.reload();
-  await frameTile(app, 'Hall').click();
+  await editFrame(app, 'Hall');
   const d = dialog(app);
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await expect(
@@ -512,7 +514,7 @@ test('a page of HTML has placeholders that each frame fills', async ({
   );
 
   await app.getByRole('tab', { name: 'Frames' }).click();
-  await frameTile(app, 'Hall').click();
+  await editFrame(app, 'Hall');
   const d = dialog(app);
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await choose(app, d.getByLabel('Source', { exact: true }), 'This server');

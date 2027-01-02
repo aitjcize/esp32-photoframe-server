@@ -176,3 +176,9 @@ export async function addFrame(page: Page, host: string, password?: string) {
 // The tile of a frame.
 export const frameTile = (page: Page, name: string) =>
   page.locator('.frame-tile').filter({ hasText: name });
+
+// Opens a frame's settings from the list
+export async function editFrame(page: Page, name: string) {
+  await page.getByRole('button', { name: `More for ${name}` }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Settings' }).click();
+}

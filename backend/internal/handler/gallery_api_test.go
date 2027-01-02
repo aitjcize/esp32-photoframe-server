@@ -105,6 +105,13 @@ func TestGalleryNewestFirst(t *testing.T) {
 	assert.Equal(t, []string{"2024 later", "2024 earlier", "undated", "2020"}, captions(""))
 	assert.Equal(t, []string{"undated", "2020"}, captions("?limit=2&offset=2"))
 	assert.Equal(t, []string{"undated", "2020"}, captions(fmt.Sprintf("?album=%d", albums[0].ID)))
+	// Several albums are listed together, a photo in both of them once
+	require.NoError(t, a.db.Create(&model.ImageAlbumMembership{ImageID: photos[0].ID, AlbumID: albums[1].ID}).Error)
+	assert.Equal(t, []string{"2024 later", "2024 earlier", "undated", "2020"},
+		captions(fmt.Sprintf("?album=%d,%d", albums[0].ID, albums[1].ID)))
+	for _, bad := range []string{"x", "1,x", "1,"} {
+		assert.Equal(t, http.StatusBadRequest, a.admin(http.MethodGet, "/api/gallery/photos?album="+bad, nil).Code, bad)
+	}
 
 	newest := map[string]*time.Time{}
 	for _, album := range decodeJSON[[]model.Album](t, a.admin(http.MethodGet, "/api/albums", nil)) {

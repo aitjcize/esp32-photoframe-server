@@ -7,6 +7,7 @@ import {
   confirm,
   frameTile,
   dialog,
+  editFrame,
   expect,
   openSource,
   openTab,
@@ -160,7 +161,7 @@ test('a schedule fetches from this server with a photo source of its own', async
     '127.0.0.1',
     'localhost'
   );
-  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
+  await editFrame(app, 'Kitchen');
   await app.getByRole('button', { name: 'Sync from frame' }).click();
   await expect(snackbar(app)).toHaveText('Settings synced from the frame');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
@@ -178,7 +179,7 @@ test('a schedule fetches from this server with a photo source of its own', async
     clear: [],
   });
   await app.reload();
-  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
+  await editFrame(app, 'Kitchen');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await d.getByTitle('Edit schedule 1').click();
   await choose(
@@ -206,7 +207,7 @@ test('a schedule fetches from this server with a photo source of its own', async
 
   // A picture elsewhere on the web, which the server gets for the frame
   const host = await track(startImageHost());
-  await app.getByRole('button', { name: 'Edit Kitchen' }).click();
+  await editFrame(app, 'Kitchen');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await d.getByTitle('Edit schedule 1').click();
   await choose(
@@ -856,7 +857,7 @@ test('the weather is for a town found by name', async ({ app, frame }) => {
   await expect(d.getByLabel('Weather for')).toHaveValue(/Taipei City, Taiwan/);
   await save(app);
   await expect(d).toBeHidden();
-  await frameTile(app, 'Hall').click();
+  await editFrame(app, 'Hall');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await weather.locator('.name').click();
   await expect(d.getByText('Taipei', { exact: true })).toBeVisible();
@@ -924,14 +925,14 @@ test('the picture style is previewed on a photo sent since the page was opened',
     );
   });
   const preview = d.frameLocator('iframe[title="How the picture is laid out"]');
-  await frameTile(app, 'Hall').click();
+  await editFrame(app, 'Hall');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await expect(preview.locator('.photo > img')).toBeVisible();
   await app.keyboard.press('Escape');
   await expect(d).toBeHidden();
 
   sent = true;
-  await frameTile(app, 'Hall').click();
+  await editFrame(app, 'Hall');
   await d.getByRole('tab', { name: 'Auto rotate' }).click();
   await expect(preview.locator('.photo > img')).toBeVisible();
   expect(shown).toHaveLength(2);
@@ -999,4 +1000,78 @@ test('cover keeps the face of a photo in view', async ({ app, frame }) => {
   if (process.env.SHOTS) {
     await app.screenshot({ path: `${process.env.SHOTS}/smart.png` });
   }
+});
+
+test("a frame's own view picks its albums and shows one of their photos", async ({
+  app,
+  frame,
+  server,
+}, testInfo) => {
+  const look = async (name: string) => {
+    await app.waitForTimeout(400);
+    await testInfo.attach(name, {
+      body: await app.screenshot(),
+      contentType: 'image/png',
+    });
+  };
+  for (const name of ['Trips', 'Family']) {
+    await server.api('POST', 'gallery/albums', { name });
+  }
+  await openSource(app, 'Gallery');
+  await app
+    .locator('input[type="file"]')
+    .setInputFiles(join(FIXTURES_DIR, 'photo.jpg'));
+  await expect(app.locator('.photo-card')).toHaveCount(1);
+  const f = await frame({
+    name: 'Hall',
+    config: {
+      auto_rotate: true,
+      rotate_cron: ['0 8 *'],
+      rotate_schedules: [
+        {
+          id: '0a1b2c3d',
+          cron: ['0 8 *'],
+          source: 'url',
+          url: `${server.url}/image`,
+        },
+        { id: 'e4f5a6b7', cron: ['0 20 *'], source: 'storage' },
+      ],
+    },
+  });
+  await openTab(app, 'Frames');
+  await addFrame(app, f.host);
+  const d = dialog(app);
+  await d.getByRole('button', { name: 'Cancel' }).click();
+  await expect(d).toBeHidden();
+
+  await app.getByRole('button', { name: 'Open Hall' }).click();
+  const view = app.locator('.frame-view');
+  await expect(view.getByText('What this frame shows')).toBeVisible();
+  await look('view');
+  const saveIt = view.getByRole('button', { name: 'Save' });
+  const photos = view.locator('.photo');
+  await expect(photos).toHaveCount(1);
+  await view.getByText('Trips', { exact: true }).click();
+  await expect(photos).toHaveCount(0);
+  await saveIt.click();
+  await expect(snackbar(app)).toContainText('from its next picture on');
+  await expect(saveIt).toBeDisabled();
+  await look('view-album');
+  await view.getByText('All photos', { exact: true }).click();
+  await photos.first().click();
+  await expect(d).toContainText('Show on Hall');
+  await d.getByRole('button', { name: 'Show now', exact: true }).click();
+  await expect(d).toBeHidden({ timeout: 30_000 });
+  expect(f.displayed()).toHaveLength(1);
+  await expect
+    .poll(() =>
+      view.locator('.mat img').evaluate((i: HTMLImageElement) => i.naturalWidth)
+    )
+    .toBeGreaterThan(0);
+
+  // The address is the view's own
+  await app.reload();
+  await expect(view.getByText('What this frame shows')).toBeVisible();
+  await app.setViewportSize({ width: 390, height: 844 });
+  await look('view-phone');
 });

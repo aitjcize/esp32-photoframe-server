@@ -1,7 +1,9 @@
 <template>
   <v-dialog v-model="show" max-width="440" :persistent="pushing">
     <v-card>
-      <v-card-title>Show on a frame</v-card-title>
+      <v-card-title>{{
+        fixed && device ? `Show on ${device.name}` : 'Show on a frame'
+      }}</v-card-title>
       <v-card-text>
         <div v-if="loading" class="d-flex justify-center pa-4">
           <v-progress-circular indeterminate></v-progress-circular>
@@ -16,7 +18,12 @@
             :device="device"
             :image="image"
           />
-          <v-radio-group v-model="chosen" hide-details :disabled="pushing">
+          <v-radio-group
+            v-if="!fixed"
+            v-model="chosen"
+            hide-details
+            :disabled="pushing"
+          >
             <v-radio v-for="dev in devices" :key="dev.id" :value="dev.id">
               <template #label>
                 {{ dev.name }} ({{ dev.host }})
@@ -82,6 +89,8 @@ const props = defineProps<{
   image?: number;
   // The frame it is meant for, else the one last used
   frame?: number | null;
+  // Not on another one
+  fixed?: boolean;
 }>();
 const show = defineModel<boolean>({ required: true });
 const emit = defineEmits<{ shown: [] }>();
@@ -113,7 +122,7 @@ const open = async () => {
     chosen.value =
       (
         list.find((d) => d.id === meant) ??
-        (list.length === 1 ? list[0] : undefined)
+        (list.length === 1 && !props.fixed ? list[0] : undefined)
       )?.id ?? null;
   } catch (e) {
     if (mine !== opened) return;

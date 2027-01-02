@@ -3,8 +3,8 @@
     <button
       type="button"
       class="open"
-      :aria-label="`Edit ${device.name}`"
-      @click="emit('edit')"
+      :aria-label="`Open ${device.name}`"
+      @click="emit('open')"
     >
       <FramePicture
         :src="picture"
@@ -23,61 +23,7 @@
 
     <div class="d-flex flex-grow-1 align-start pr-2">
       <div class="about text-body-2 text-medium-emphasis">
-        <div
-          v-if="device.online || device.seen_at"
-          class="d-flex align-center"
-          :title="
-            device.seen_at
-              ? `Last heard from ${formatReportedAt(device.seen_at)}`
-              : undefined
-          "
-        >
-          <template v-if="device.online">
-            <v-icon
-              icon="mdi-circle"
-              color="success"
-              size="10"
-              class="mr-1"
-            ></v-icon>
-            Online
-          </template>
-          <template v-else>
-            Last seen {{ formatAgo(device.seen_at!) }}
-          </template>
-        </div>
-        <div class="d-flex flex-wrap align-center ga-2">
-          <span>{{
-            device.board_name || `${device.width}x${device.height}`
-          }}</span>
-          <v-chip v-if="isGrayscaleDisplay(device.display_type)" size="x-small">
-            Grayscale
-          </v-chip>
-          <v-chip
-            v-else-if="device.display_type === 'skip-dithering'"
-            size="x-small"
-            title="The panel dithers on its own and is sent full-color images"
-          >
-            Dithers on its own
-          </v-chip>
-        </div>
-        <div class="d-flex flex-wrap align-center ga-3">
-          <span
-            v-if="(device.battery_level ?? -1) >= 0"
-            class="d-inline-flex align-center"
-            :title="`Last reported ${formatReportedAt(device.battery_reported_at)}`"
-          >
-            <v-icon
-              size="small"
-              class="mr-1"
-              :color="device.battery_level! <= 20 ? 'error' : undefined"
-              :icon="batteryIcon(device.battery_level!)"
-            ></v-icon>
-            {{ device.battery_level }}%
-          </span>
-          <span v-if="device.firmware_version" class="text-truncate">
-            {{ device.firmware_version }}
-          </span>
-        </div>
+        <FrameFacts :device="device" />
       </div>
 
       <v-menu>
@@ -92,8 +38,8 @@
         </template>
         <v-list density="compact">
           <v-list-item
-            title="Edit"
-            prepend-icon="mdi-pencil"
+            title="Settings"
+            prepend-icon="mdi-cog"
             @click="emit('edit')"
           ></v-list-item>
           <v-list-item
@@ -146,13 +92,9 @@
 import { computed } from 'vue';
 import type { Device } from '../api';
 import { useAuthStore } from '../stores/auth';
-import {
-  batteryIcon,
-  deviceURL,
-  formatAgo,
-  formatReportedAt,
-  isGrayscaleDisplay,
-} from '../utils/deviceSettings';
+import { deviceURL, formatReportedAt } from '../utils/deviceSettings';
+import { pictureOf, shapeOf } from '../utils/framePicture';
+import FrameFacts from './FrameFacts.vue';
 import FramePicture from './FramePicture.vue';
 
 const props = defineProps<{
@@ -162,6 +104,7 @@ const props = defineProps<{
   wakeBusy?: boolean;
 }>();
 const emit = defineEmits<{
+  open: [];
   edit: [];
   wake: [];
   password: [];
@@ -169,22 +112,8 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
-const picture = computed(() => {
-  const { id, picture_at } = props.device;
-  if (!picture_at) return undefined;
-  const query = new URLSearchParams({
-    at: picture_at,
-    token: authStore.token || '',
-  });
-  return `api/devices/${id}/picture?${query}`;
-});
-
-const shape = computed(() => {
-  const { width, height, orientation } = props.device;
-  if (!width || !height) return 5 / 3;
-  const wide = Math.max(width, height) / Math.min(width, height);
-  return orientation === 'portrait' ? 1 / wide : wide;
-});
+const picture = computed(() => pictureOf(props.device, authStore.token));
+const shape = computed(() => shapeOf(props.device));
 </script>
 
 <style scoped>

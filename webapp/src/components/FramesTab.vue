@@ -26,6 +26,7 @@
         :device="device"
         :waking="wakingDevice === device.id"
         :wake-busy="wakingDevice !== null"
+        @open="emit('open', device)"
         @edit="emit('edit', device)"
         @wake="emit('wake', device)"
         @password="emit('password', device)"
@@ -62,6 +63,7 @@ defineProps<{
 const emit = defineEmits<{
   add: [];
   retry: [];
+  open: [device: Device];
   edit: [device: Device];
   wake: [device: Device];
   password: [device: Device];

@@ -1,5 +1,28 @@
 <template>
+  <div
+    v-if="chips && albums.length"
+    class="chips mb-3"
+    role="group"
+    aria-label="Albums"
+  >
+    <v-chip
+      v-if="allLabel"
+      v-bind="chipOf(!anyListedSelected)"
+      @click="selectAll(true)"
+    >
+      All photos
+    </v-chip>
+    <v-chip
+      v-for="album in filtered"
+      :key="album.id"
+      v-bind="chipOf(modelValue.includes(valueOf(album)))"
+      @click="toggle(album, !modelValue.includes(valueOf(album)))"
+    >
+      {{ album[labelField] }}
+    </v-chip>
+  </div>
   <v-text-field
+    v-if="!chips"
     v-model="search"
     placeholder="Search albums…"
     prepend-inner-icon="mdi-magnify"
@@ -10,7 +33,7 @@
     class="mb-2"
   ></v-text-field>
 
-  <v-card variant="outlined" class="mb-3 album-list-card">
+  <v-card v-if="!chips" variant="outlined" class="mb-3 album-list-card">
     <v-list
       density="compact"
       class="py-0 overflow-y-auto"
@@ -89,6 +112,8 @@ const props = withDefaults(
     // Label for a pinned "All" row meaning "no restriction" (an empty
     // selection). Omit it for pickers where an empty selection means none.
     allLabel?: string;
+    // In a row, for few of them next to their photos
+    chips?: boolean;
   }>(),
   {
     stringify: false,
@@ -98,12 +123,22 @@ const props = withDefaults(
     badgeField: '',
     badgeText: '',
     allLabel: '',
+    chips: false,
   }
 );
 const emit = defineEmits<{ 'update:modelValue': [(string | number)[]] }>();
 
 const slots = useSlots();
 const hasPrepend = computed(() => !!slots.prepend);
+
+const chipOf = (on: boolean) => ({
+  color: on ? 'primary' : undefined,
+  variant: on ? ('flat' as const) : ('outlined' as const),
+  prependIcon: on ? 'mdi-check' : undefined,
+  role: 'button',
+  'aria-pressed': on,
+  disabled: props.disabled,
+});
 
 const search = ref('');
 const valueOf = (a: any) => (props.stringify ? String(a.id) : a.id);
@@ -145,6 +180,13 @@ function toggle(album: any, checked: boolean | null) {
 </script>
 
 <style scoped>
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 128px;
+  overflow-y: auto;
+}
 /* Vuetify's .v-card--variant-outlined sets `border: thin solid` with no color,
    so the border falls back to currentColor (near-black) here. Match the
    outlined search field's border instead: the field draws currentColor at

@@ -38,6 +38,8 @@ const props = defineProps<{
   pageData?: FrameData;
   // For the photos on a page: there is no frame to take anything from
   onPage?: boolean;
+  // Albums and pages in a row, where the photos of them are shown below
+  chips?: boolean;
 }>();
 
 const source = computed(() =>
@@ -125,11 +127,12 @@ async function setKey(key: string) {
       v-model:page-id="binding.page_id"
       v-model:setups="binding.setups"
       :panel="panel"
+      :chips="chips"
       :data="{ ...pageData, photos: before ?? pageData?.photos }"
     />
     <div v-if="orderedSources.includes(source)">
       <div class="text-caption text-grey mb-1">
-        {{ onPage ? 'Albums:' : 'Albums for this schedule:' }}
+        {{ onPage || chips ? 'Albums:' : 'Albums for this schedule:' }}
       </div>
       <div
         v-if="binding.album_ids === null"
@@ -145,6 +148,7 @@ async function setKey(key: string) {
         :albums="albums"
         label-field="name"
         :max-height="200"
+        :chips="chips"
         empty-text="No synced albums for this source."
       />
       <v-select

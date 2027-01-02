@@ -22,13 +22,56 @@
         :transition="false"
         :reverse-transition="false"
       >
+        <FrameView
+          v-if="openDevice"
+          :key="openDevice.id"
+          :device="openDevice"
+          :waking="wakingDevice === openDevice.id"
+          :state="viewState"
+          :schedules="viewSchedules"
+          v-model:schedule="viewIndex"
+          :auto-rotate="!!deviceConfig.auto_rotate"
+          :served="viewServed"
+          :note="viewNote"
+          :photos="viewPhotos"
+          :on-page="viewSource === 'page'"
+          :can-save="viewChanged && viewReady"
+          :saving="savingView"
+          @close="closeView"
+          @edit="editShown"
+          @wake="wake(openDevice)"
+          @password="promptFramePassword(openDevice)"
+          @retry="readFrame(openDevice)"
+          @save="saveView"
+          @shown="loadDevices"
+        >
+          <ScheduleBindingEditor
+            v-if="viewed"
+            :key="viewed.id"
+            chips
+            :binding="viewed.binding"
+            :load-albums="(src: string) => loadScheduleAlbums(viewed!.id, src)"
+            :source-items="deviceSourceItems"
+            :source-of="scheduleSourceOf"
+            :album-options="scheduleAlbumOptions"
+            :ordered-sources="ORDERED_SOURCES"
+            :rotation-order-items="ROTATION_ORDERS"
+            :frame-ai="frameAi"
+            :frame-addresses="deviceAddresses"
+            :ai-services="aiServices"
+            :panel="framePanel"
+            :page-data="pageData"
+          />
+        </FrameView>
         <FramesTab
+          v-else
           :devices="availableDevices"
           :loaded="devicesLoaded"
           :failed="devicesFailed"
           :waking-device="wakingDevice"
           @add="openAddDeviceDialog"
           @retry="loadDevices"
+          @open="(device) => (openFrame = device.id)"
           @edit="editDevice"
           @wake="wake"
           @password="promptFramePassword"
@@ -2115,6 +2158,7 @@ import {
 import Gallery from './Gallery.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
 import FramesTab from './FramesTab.vue';
+import FrameView from './FrameView.vue';
 import PhotosTab from './PhotosTab.vue';
 import WebAddressFields from './WebAddressFields.vue';
 import { addressesIn, addressProblem } from '../utils/webAddresses';
@@ -2124,6 +2168,8 @@ import { cardComponentFor } from './connectionCards';
 import { newFramePasswordProblem } from '../utils/framePassword';
 import { getApiError } from '../utils/errors';
 import {
+  dataOn,
+  onPage,
   knownPlace,
   setupsOf,
   unfinishedOn,
@@ -2145,7 +2191,13 @@ import ProcessingPreview from './ProcessingPreview.vue';
 import PageSetup from './PageSetup.vue';
 import CollageField from './CollageField.vue';
 import type { Panel } from '../utils/processingPreview';
-import { intervalToCron, cronToInterval, isValidCron } from '../utils/cron';
+import {
+  intervalToCron,
+  cronToInterval,
+  describeCard,
+  isValidCron,
+} from '../utils/cron';
+import { PHOTO } from '../utils/pages';
 import {
   emptyBinding,
   fetchesFromServer,
@@ -2153,6 +2205,7 @@ import {
   flattenCron,
   rotationSourceItems,
   scheduleValid,
+  cardFromSchedule,
   schedulesForFrame,
   schedulesFromConfig,
   schedulesFromCron,
@@ -2240,8 +2293,9 @@ const authStore = useAuthStore();
 const {
   tab: activeMainTab,
   source: sourceKey,
+  frame: openFrame,
   provider: pendingProvider,
-} = usePageLocation();
+} = usePageLocation(() => discardView());
 const settingsTab = ref('general');
 const aiKeys = ref<HTMLElement>();
 const openAiKeys = async () => {
@@ -2834,11 +2888,16 @@ const unresolvedCopiedAlbums = () =>
 // clears those set back to the frame's photo source. A schedule that stops
 // fetching from here keeps its binding: the frame may use it until it has
 // the edit, and the server drops it then. False when one failed, said so.
-const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
+// With only, just that one.
+const saveScheduleBindings = async (
+  deviceId: number,
+  only?: string
+): Promise<boolean> => {
   if (!deviceSupportsSchedules.value) return true;
   try {
     for (const s of deviceConfig.rotate_schedules as ScheduleItem[]) {
       if (!s.id || !scheduleFromServer(s)) continue;
+      if (only && s.id !== only) continue;
       const b = s.binding;
       if (!b.key) {
         if (loadedScheduleBindings.has(s.id)) {
@@ -2865,15 +2924,22 @@ const saveScheduleBindings = async (deviceId: number): Promise<boolean> => {
         ORDERED_SOURCES.includes(source) ? b.collage : undefined
       );
       loadedScheduleBindings.add(s.id);
+      if (source === 'page' && b.page_id && b.setups[b.page_id]) {
+        storedSetups.set(
+          setupKey(s.id, b.page_id),
+          JSON.stringify(b.setups[b.page_id])
+        );
+      }
       if (ORDERED_SOURCES.includes(source) && b.album_ids !== null) {
         await setScheduleAlbums(deviceId, s.id, source, b.album_ids);
       }
     }
   } catch (e: unknown) {
+    const why = getApiError(e, 'unknown error');
     showMessage(
-      "Frame saved, but failed to save the schedules' photo sources: " +
-        getApiError(e, 'unknown error') +
-        '. Save again to retry.',
+      only
+        ? `Not saved: ${why}`
+        : `Frame saved, but failed to save the schedules' photo sources: ${why}. Save again to retry.`,
       true
     );
     return false;
@@ -3471,6 +3537,24 @@ const albumsText = (idsOf: (source: string) => number[] | undefined) =>
       [...(idsOf(source) || [])].sort((a, b) => a - b)
     )
   );
+// Only what goes with its source: the rest is remembered, not saved
+const bindingForm = (b: ScheduleBindingDraft) => {
+  const source = scheduleSourceOf(b.key);
+  return {
+    key: b.key,
+    ...(ORDERED_SOURCES.includes(source) && {
+      rotation_order: b.rotation_order,
+      collage: b.collage,
+      album_ids: b.album_ids && [...b.album_ids].sort((x, y) => x - y),
+    }),
+    ...(source === 'ai_generation' && { ai: b.ai }),
+    ...(source === 'url_proxy' && { addresses: b.addresses }),
+    ...(source === 'page' && {
+      page_id: b.page_id,
+      spots: spotsText(b.setups, b.page_id),
+    }),
+  };
+};
 const deviceForm = (device: Partial<Device> = editingDevice) => {
   const { rotate_schedules, image_url, ...config } = deviceConfig;
   return {
@@ -3513,14 +3597,10 @@ const deviceForm = (device: Partial<Device> = editingDevice) => {
       grayscaleCal,
     ]),
     schedules: formText(
-      (rotate_schedules as ScheduleItem[]).map(({ raw, binding, ...s }) => {
-        const { albums, page_id, setups, ...rest } = binding;
-        const shown =
-          rest.key === 'page'
-            ? { ...rest, page_id, spots: spotsText(setups, page_id) }
-            : rest;
-        return [s, scheduleFromServer({ ...s, raw, binding }) && shown];
-      })
+      (rotate_schedules as ScheduleItem[]).map(({ raw, binding, ...s }) => [
+        s,
+        scheduleFromServer({ ...s, raw, binding }) && bindingForm(binding),
+      ])
     ),
     albums: albumsText((source) => frameAlbumIds[source]?.value),
   };
@@ -3550,15 +3630,12 @@ const reloadEditedDevice = async () => {
 
 // From a page to where a frame has what it shows
 const openRotation = async (id: number) => {
+  if (id !== openFrame.value && !(await discardView())) return;
   const find = () => availableDevices.value.find((d) => d.id === id);
   // Added elsewhere since
   if (!find()) await loadDevices();
-  const device = find();
   activeMainTab.value = 'frames';
-  if (!device) return;
-  const opened = editDevice(device);
-  deviceDialogTab.value = 'autoRotate';
-  await opened;
+  openFrame.value = find()?.id;
 };
 
 const wakingDevice = ref<number | null>(null);
@@ -3790,6 +3867,18 @@ const openAddDeviceDialog = () => {
 };
 
 const editDevice = async (device: Device) => {
+  // Never carry a half-typed password over from another device's dialog.
+  deviceHttpPassword.value = '';
+  framePasswordGeneration++;
+  resetFramePasswordState();
+  deviceDialogTab.value = 'general';
+  isAddingDevice.value = false;
+  showEditDeviceDialog.value = true;
+  await readFrame(device);
+};
+
+// Loads what the dialog and the frame's own view show and change
+const readFrame = async (device: Device) => {
   Object.assign(editingDevice, device);
   deviceAddresses.value = (device.image_urls || []).join('\n');
   editingDeviceSavedHost.value = device.host || '';
@@ -3798,13 +3887,7 @@ const editDevice = async (device: Device) => {
   }
   // Initialize display_orientation from device's orientation
   deviceConfig.display_orientation = device.orientation || 'landscape';
-  isAddingDevice.value = false;
-  // Never carry a half-typed password over from another device's dialog.
-  deviceHttpPassword.value = '';
-  framePasswordGeneration++;
-  resetFramePasswordState();
-  deviceDialogTab.value = 'general';
-  showEditDeviceDialog.value = true;
+  viewedAs = shownBy(device);
   frameAlbumsUnread.value = new Set();
   scheduleSourcesReady.value = false;
   loadedForm.value = null;
@@ -3893,8 +3976,215 @@ const editDevice = async (device: Device) => {
     schedules: deviceForm().schedules,
     albums: albumsText((source) => readAlbums[source]),
   };
+  viewSaved.value = (deviceConfig.rotate_schedules as ScheduleItem[]).map((s) =>
+    formText(bindingForm(s.binding))
+  );
   scheduleSourcesReady.value = true;
 };
+
+// --- A frame's own view ---
+const openDevice = computed(() =>
+  availableDevices.value.find((d) => d.id === openFrame.value)
+);
+// What the server has for the frame, to notice a change made elsewhere
+const shownBy = (d: Device) =>
+  JSON.stringify([
+    d.source,
+    d.image_connection_id,
+    d.page_id,
+    d.orientation,
+    d.schedule_bindings,
+    d.page_setups,
+  ]);
+let viewedAs = '';
+const viewState = computed(() =>
+  deviceConfigState.value === 'failed'
+    ? 'failed'
+    : deviceConfigState.value === 'ready' &&
+        scheduleSourcesReady.value &&
+        editingDevice.id === openFrame.value
+      ? 'ready'
+      : 'loading'
+);
+// The schedule chosen, or else the first that shows pictures of this server
+const viewChosen = ref<number>();
+const viewIndex = computed({
+  get: () => {
+    const all = deviceConfig.rotate_schedules as ScheduleItem[];
+    if (viewChosen.value !== undefined && all[viewChosen.value]) {
+      return viewChosen.value;
+    }
+    return Math.max(0, all.findIndex(scheduleFromServer));
+  },
+  set: (i) => (viewChosen.value = i),
+});
+const viewed = computed(
+  () =>
+    (deviceConfig.rotate_schedules as ScheduleItem[])[viewIndex.value] as
+      | ScheduleItem
+      | undefined
+);
+const viewServed = computed(
+  () => !!viewed.value?.id && scheduleFromServer(viewed.value)
+);
+const viewSchedules = computed(() =>
+  // Older firmware shows the same in all of them
+  (deviceConfig.rotate_schedules as ScheduleItem[])
+    .slice(0, deviceSupportsSchedules.value ? undefined : 1)
+    .map((s) => ({
+      when: describeCard(cardFromSchedule(s.cron)),
+      shows: scheduleFromServer(s)
+        ? scheduleBindingLabel(s.binding) || 'This server'
+        : s.source === 'url'
+          ? 'URL'
+          : 'Frame storage',
+    }))
+);
+const viewNote = computed(() => {
+  const who = viewSchedules.value.length > 1 ? 'This schedule' : 'This frame';
+  if (!deviceSupportsSchedules.value && serverSource.value) {
+    return `${who} shows ${scheduleBindingLabel({
+      ...emptyBinding(),
+      key: deviceSourceKey.value,
+      page_id: editingDevice.page_id ?? null,
+    })}.`;
+  }
+  const from = deviceSupportsSchedules.value
+    ? viewed.value?.source
+    : deviceConfig.rotation_mode;
+  return from === 'url'
+    ? `${who} gets its pictures from another address, not from this server.`
+    : `${who} shows pictures from its own storage, not from this server.`;
+});
+const viewSource = computed(() =>
+  viewServed.value
+    ? scheduleSourceOf(viewed.value!.binding.key)
+    : !deviceSupportsSchedules.value && serverSource.value
+      ? selectedSource.value
+      : ''
+);
+// The photos it picks from, or a page does for its first photo
+const viewPhotos = computed<PhotoChoice | undefined>(() => {
+  const b = viewServed.value ? viewed.value!.binding : undefined;
+  let choice: PhotoChoice | undefined;
+  if (viewSource.value === 'page') {
+    const id = b ? b.page_id : editingDevice.page_id;
+    const page = pagesStore.byId(id ?? null);
+    const { widgets, layouts } = pagesStore;
+    const spots = (b?.setups ?? deviceSetups.value)[id ?? 0] ?? {};
+    const items = page ? onPage(page, spots, widgets, layouts) : [];
+    const photo =
+      items.find((i) => i.zone === 'photo') ??
+      items.find((i) => i.widget === PHOTO);
+    choice = photo && dataOn([photo], widgets).photos;
+  } else if (b) {
+    // Not all of them where the selection is not known
+    if (b.album_ids === null) return undefined;
+    choice = photoChoiceOf(b, viewSource.value);
+  } else if (viewSource.value && !albumsUnread(viewSource.value)) {
+    choice = photosOf(deviceSourceKey.value);
+  }
+  if (!choice || !ORDERED_SOURCES.includes(choice.source)) return undefined;
+  if (frameAlbumsUnread.value.has(choice.source)) return choice;
+  // Without those remembered for another account
+  const key = deviceSourceKeyFor(choice.source, choice.connection_id);
+  const album_ids = choice.album_ids ?? [];
+  const listed = scheduleAlbumOptions(key, album_ids).map((a) => a.id);
+  return {
+    ...choice,
+    album_ids: album_ids.filter((id) => listed.includes(id)),
+  };
+});
+
+const viewSaved = ref<string[]>([]);
+const viewChanged = computed(
+  () =>
+    viewState.value === 'ready' &&
+    viewServed.value &&
+    formText(bindingForm(viewed.value!.binding)) !==
+      viewSaved.value[viewIndex.value]
+);
+const viewReady = computed(
+  () =>
+    viewServed.value &&
+    scheduleBindingReady(viewed.value!.binding) &&
+    !(
+      ORDERED_SOURCES.includes(viewSource.value) &&
+      viewed.value!.binding.album_ids === null &&
+      !loadedScheduleBindings.has(viewed.value!.id)
+    )
+);
+const savingView = ref(false);
+const saveView = async () => {
+  const device = openDevice.value;
+  const schedule = viewed.value;
+  if (!device || !schedule || savingView.value) return;
+  const index = viewIndex.value;
+  const saved = formText(bindingForm(schedule.binding));
+  savingView.value = true;
+  try {
+    if (!(await saveScheduleBindings(device.id, schedule.id))) return;
+    if (openFrame.value === device.id) viewSaved.value[index] = saved;
+    showMessage(`${device.name} shows it from its next picture on`);
+    await loadDevices();
+    const now = openDevice.value;
+    if (now?.id === device.id) viewedAs = shownBy(now);
+  } finally {
+    savingView.value = false;
+  }
+};
+// Of any of its schedules. What the dialog changed stays in the dialog.
+const viewUnsaved = () =>
+  !!openFrame.value &&
+  !showEditDeviceDialog.value &&
+  viewState.value === 'ready' &&
+  (deviceConfig.rotate_schedules as ScheduleItem[]).some(
+    (s, i) => formText(bindingForm(s.binding)) !== viewSaved.value[i]
+  );
+const discardView = async () =>
+  !viewUnsaved() ||
+  (await confirmDialog.value.open(
+    'What you changed here has not been saved.',
+    'Discard your changes?'
+  ));
+const closeView = async () => {
+  if (await discardView()) openFrame.value = undefined;
+};
+// Its settings are read again for the dialog
+const editShown = async () => {
+  const device = openDevice.value;
+  if (!device || !(await discardView())) return;
+  const opened = editDevice(device);
+  deviceDialogTab.value = viewServed.value ? 'general' : 'autoRotate';
+  await opened;
+};
+watch(
+  [openFrame, devicesLoaded],
+  ([id], [before]) => {
+    if (id !== before) viewChosen.value = undefined;
+    if (!id || !devicesLoaded.value) return;
+    if (!openDevice.value)
+      openFrame.value = undefined; // Removed since
+    // The dialog has the settings of a frame in the same place: once it closes
+    else if (!showEditDeviceDialog.value) void readFrame(openDevice.value);
+  },
+  { immediate: true }
+);
+watch(availableDevices, () => {
+  const device = openDevice.value;
+  if (openFrame.value && !device) openFrame.value = undefined;
+  if (
+    !device ||
+    showEditDeviceDialog.value ||
+    viewState.value === 'loading' ||
+    savingView.value ||
+    shownBy(device) === viewedAs ||
+    viewUnsaved()
+  ) {
+    return;
+  }
+  void readFrame(device);
+});
 
 const saveDevice = async () => {
   if (!isAddingDevice.value && deviceConfigState.value !== 'ready') {
@@ -4342,6 +4632,8 @@ watch(showEditDeviceDialog, (open) => {
   if (!open) {
     framePasswordGeneration++;
     resetFramePasswordState();
+    // What was changed in the dialog and not saved goes
+    if (openDevice.value) void readFrame(openDevice.value);
   }
 });
 
@@ -4389,6 +4681,8 @@ const refreshFrames = () => {
   }
 };
 watch(activeMainTab, refreshFrames);
+// A frame is chosen from further down too
+watch(openFrame, () => window.scrollTo(0, 0));
 let framesTimer: number | undefined;
 onMounted(() => {
   document.addEventListener('visibilitychange', refreshFrames);
@@ -4403,8 +4697,8 @@ let confirmingRemoval = false;
 const removeDevice = async (id: number) => {
   confirmingRemoval = true;
   const response = await confirmDialog.value.open(
-    'Remove frame',
-    'Remove this frame from the server? The frame itself is not changed.'
+    'Remove this frame from the server? The frame itself is not changed.',
+    'Remove frame'
   );
   confirmingRemoval = false;
 
