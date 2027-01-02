@@ -65,6 +65,16 @@ jobs:
     - name: Install epaper-image-convert
       run: npm install -g @aitjcize/epaper-image-convert@latest && epaper-image-convert --version
 
+    # As in the Docker image: without it an icon is drawn as its name, which
+    # doesn't fit its widget.
+    - name: Install the icon font
+      run: |
+        font_url=$(curl -sSf --retry 3 "https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:FILL,GRAD,opsz,wght@1,0,48,400" | grep -o 'https://[^)]*\.ttf' | head -n1)
+        test -n "$font_url"
+        sudo mkdir -p /usr/share/fonts/material
+        sudo curl -sSf --retry 3 -o /usr/share/fonts/material/MaterialSymbolsOutlined.ttf "$font_url"
+        sudo fc-cache -f
+
     - name: Test
       shell: bash
       run: |
