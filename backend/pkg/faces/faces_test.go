@@ -5,6 +5,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,13 @@ func TestDetectFindsTheFaces(t *testing.T) {
 			assert.LessOrEqual(t, f.W*f.H, crew[i-1].W*crew[i-1].H, "the largest first")
 		}
 	}
+}
+
+func TestDetectIsTheSameOnEveryNumberOfCores(t *testing.T) {
+	crew := photo(t, "crew.jpg")
+	all := Detect(crew)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	assert.Equal(t, Detect(crew), all)
 }
 
 // Someone at the left who looks away, for a frame that hangs upright.

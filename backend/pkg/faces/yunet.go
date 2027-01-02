@@ -11,8 +11,10 @@ import (
 	"encoding/binary"
 	"image"
 	"math"
+	"runtime"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/image/draw"
 )
@@ -216,10 +218,27 @@ next:
 	return kept
 }
 
+// each runs do for the channels 0 to n-1, on all the processor's cores. None of
+// them may depend on another.
+func each(n int, do func(channel int)) {
+	var wg sync.WaitGroup
+	var next atomic.Int64
+	for range min(n, runtime.GOMAXPROCS(0)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				do(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 // stride2 is a 3×3 convolution at every other pixel.
 func (k conv) stride2(x plane) plane {
 	y := newPlane(k.out, x.h/2, x.w/2)
-	for o := range k.out {
+	each(k.out, func(o int) {
 		to := y.channel(o)
 		for i := range to {
 			to[i] = k.bias[o]
@@ -239,13 +258,13 @@ func (k conv) stride2(x plane) plane {
 				}
 			}
 		}
-	}
+	})
 	return y
 }
 
 func (b block) run(x plane) plane {
 	mixed := newPlane(b.point.out, x.h, x.w)
-	for o := range b.point.out {
+	each(b.point.out, func(o int) {
 		to := mixed.channel(o)
 		for i := range to {
 			to[i] = b.point.bias[o]
@@ -256,9 +275,9 @@ func (b block) run(x plane) plane {
 				to[i] += w * v
 			}
 		}
-	}
+	})
 	y := newPlane(b.depth.out, x.h, x.w)
-	for o := range b.depth.out {
+	each(b.depth.out, func(o int) {
 		from, to, w := mixed.channel(o), y.channel(o), b.depth.weight[o*9:][:9]
 		for i := range to {
 			to[i] = b.depth.bias[o]
@@ -273,7 +292,7 @@ func (b block) run(x plane) plane {
 				}
 			}
 		}
-	}
+	})
 	return y
 }
 
