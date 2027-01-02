@@ -135,6 +135,23 @@ const known = (s: WidgetSetting, data: FrameData) => {
   return s.type === 'calendar' ? data.calendar : undefined;
 };
 
+// The same of what a frame has on a page, for another page to go on with
+export const dataOn = (items: PageItem[], widgets: Widget[]): FrameData => {
+  const found: FrameData = {};
+  for (const item of items) {
+    const widget = widgets.find((w) => w.id === item.widget);
+    for (const s of widget?.settings ?? []) {
+      const value = item.settings[s.key];
+      if (!value || missingSettings({ ...widget!, settings: [s] }, item).length)
+        continue;
+      if (s.type === 'photos') found.photos ??= value;
+      if (s.type === 'place') found.place ??= value;
+      if (s.type === 'calendar') found.calendar ??= value;
+    }
+  }
+  return found;
+};
+
 // The settings of a widget put on a page for a frame. Without the defaults: the
 // server has them, and the page may get others.
 export const settingsFor = (

@@ -154,6 +154,68 @@ describe('PageSetup', () => {
     expect(row('Value').textContent).toContain('sensor.a');
   });
 
+  it('starts another page with the photos, place and calendar of this one', async () => {
+    const choice = (id: string, name: string, type: string): Widget =>
+      widget(id, name, { key: type, type, label: type, required: true });
+    await mountSetup({}, null);
+    const store = usePagesStore();
+    store.widgets = [
+      widgets[0]!,
+      choice('photo', 'Photo', 'photos'),
+      choice('weather', 'Weather', 'place'),
+      choice('calendar', 'Calendar', 'calendar'),
+    ];
+    const all = [
+      item('p', 'photo'),
+      item('w', 'weather'),
+      item('c', 'calendar'),
+    ];
+    store.pages = [
+      { ...page, items: all },
+      { ...page, id: 5, name: 'Plain', items: [item('d', 'date')] },
+      { ...own, id: 6, items: all.map((i) => ({ ...i, id: `${i.id}2` })) },
+    ];
+    const photos = { source: 'immich', connection_id: 1, album_ids: [2] };
+    const place = { lat: 25, lon: 121, name: 'Taipei' };
+    const calendar = { id: 'family', connection_id: 8 };
+    const on = {
+      p: { settings: { photos } },
+      w: { settings: { place } },
+      c: { settings: { calendar } },
+    };
+    const to = async (id: number) => {
+      select('Page').vm.$emit('update:modelValue', id);
+      await flushPromises();
+    };
+    await wrapper.setProps({ pageId: 3, setups: { 3: on } } as any);
+    // Also after a look at one that has none of them
+    await to(5);
+    await to(6);
+    expect(setups()[6]).toEqual({ p2: on.p, w2: on.w, c2: on.c });
+
+    // What the schedule showed without a page goes first
+    const other = { source: 'pexels', connection_id: 4 };
+    await wrapper.setProps({
+      pageId: 3,
+      setups: { 3: on },
+      data: { photos: other },
+    } as any);
+    await to(6);
+    expect(setups()[6].p2.settings.photos).toEqual(other);
+
+    // But another photo on this one goes by those on it
+    store.pages[0]!.items = [item('p', 'photo'), item('q', 'photo')];
+    await wrapper.setProps({
+      pageId: 3,
+      setups: { 3: { p: on.p, q: { widget: 'none', settings: {} } } },
+    } as any);
+    const switches = document.querySelectorAll<HTMLElement>(
+      'input[aria-label="Photo on this frame"]'
+    );
+    await click(switches[1]!);
+    expect(setups()[3].q.settings.photos).toEqual(photos);
+  });
+
   it('has the settings of a widget back when it is turned on again', async () => {
     await mountSetup({
       3: {

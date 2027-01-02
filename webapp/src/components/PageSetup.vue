@@ -187,6 +187,7 @@ import { usePagesStore } from '../stores/pages';
 import {
   NO_WIDGET,
   choicesFor,
+  dataOn,
   firstSpots,
   onPage,
   onSpot,
@@ -260,14 +261,25 @@ const pick = async (id = '') => {
   rows[id]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
 };
 const problem = ref('');
+// Of the pages looked at before this one
+const had = ref<FrameData>({});
+// What a widget that is new to the frame starts with: what it shows already
+const known = computed<FrameData>(() => ({
+  ...props.data,
+  ...had.value,
+  ...dataOn(shown.value.items, store.widgets),
+}));
 const choose = (id: number) => {
   pickedId.value = '';
   problem.value = '';
+  // What the schedule showed without a page goes first
+  const { photos } = props.data;
+  had.value = { ...known.value, ...(photos && { photos }) };
   const chosen = store.byId(id);
   if (chosen && !props.setups[id]) {
     change(
       id,
-      firstSpots(chosen, store.widgets, props.data, store.homeAssistant)
+      firstSpots(chosen, store.widgets, had.value, store.homeAssistant)
     );
   }
   emit('update:pageId', id);
@@ -366,7 +378,7 @@ const turn = (item: PageItem, on: boolean) => {
     return put(item, { widget: NO_WIDGET });
   }
   const widget = widgetOf(item.widget);
-  const start = widget ? settingsFor(widget, props.data) : {};
+  const start = widget ? settingsFor(widget, known.value) : {};
   const spot =
     wasOn.value[id] ??
     spotWith(item, item.widget, { ...start, ...item.settings });
@@ -381,7 +393,10 @@ const fill = (item: PageItem, id: string) => {
   const widget = widgetOf(id);
   if (!widget) return put(item, item.widget ? { widget: NO_WIDGET } : {});
   const own = id === item.widget ? item.settings : {};
-  put(item, spotWith(item, id, { ...settingsFor(widget, props.data), ...own }));
+  put(
+    item,
+    spotWith(item, id, { ...settingsFor(widget, known.value), ...own })
+  );
 };
 // A row opens its settings, after turning on what is off
 const press = (item: PageItem, on: boolean) => {
