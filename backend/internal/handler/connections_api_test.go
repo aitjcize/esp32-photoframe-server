@@ -131,9 +131,15 @@ func TestImmichConnectionEndToEnd(t *testing.T) {
 		return decodeJSON[map[string]any](t, rec)["count"].(float64)
 	}
 	eventually(t, func() bool { return count() == 3 }, "three photos imported")
-	rec = a.admin(http.MethodGet, base+"/sync-status", nil)
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, map[string]any{"running": false, "last_error": ""}, decodeJSON[map[string]any](t, rec))
+	// It still has to finish once the last photo is in
+	var state map[string]any
+	eventually(t, func() bool {
+		rec := a.admin(http.MethodGet, base+"/sync-status", nil)
+		require.Equal(t, http.StatusOK, rec.Code)
+		state = decodeJSON[map[string]any](t, rec)
+		return state["running"] == false
+	}, "the sync ends")
+	assert.Equal(t, map[string]any{"running": false, "last_error": ""}, state)
 
 	// The gallery proxies an Immich thumbnail.
 	var img model.Image
