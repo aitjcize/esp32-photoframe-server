@@ -6,7 +6,7 @@
 <style>
 {{with .Font}}@font-face {
   font-family: 'Material Symbols Outlined';
-  src: url(data:font/ttf;base64,{{.}}) format('truetype');
+  src: {{.}};
 }{{end}}
 {{.CSS}}
 :root { {{range .Sizes}}--{{index . 0}}: {{index . 1}}; {{end}}}

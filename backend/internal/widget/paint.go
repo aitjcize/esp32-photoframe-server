@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/jpeg"
 	"image/png"
 	"log"
 	"math"
+	"net/http"
 	"os"
+	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -63,7 +65,7 @@ func (w *Widget) reserved() bool { return strings.HasPrefix(w.ID, "core/") }
 // Painter draws pages.
 type Painter struct {
 	browser *browser
-	font    string // The icons, in base64
+	font    string // Where a page gets the icons from, for its src: in CSS
 	memo    memo   // Of previews
 	// limit is how long a step of a widget may take
 	limit func(w *Widget) time.Duration
@@ -81,7 +83,7 @@ type Painter struct {
 // private files and folders, those of the server's data.
 func NewPainter(private ...string) *Painter {
 	p := &Painter{
-		browser: newBrowser(private), font: loadFont(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT"))),
+		browser: newBrowser(private), font: fontSource(fontPaths(os.Getenv("MATERIAL_SYMBOLS_FONT")), installedFont),
 		readyIn: readyLimit, layIn: layLimit,
 	}
 	if p.font == "" {
@@ -110,16 +112,46 @@ func fontPaths(override string) []string {
 	return paths
 }
 
-// loadFont returns the first readable font in base64, or "".
-func loadFont(paths []string) string {
+// fontSource is the first readable font for src: in CSS, or "". Installed, as
+// in the Docker image, it goes by its name: sending it takes 150 ms per widget.
+func fontSource(paths []string, installed func(path string) string) string {
 	for _, path := range paths {
-		if data, err := os.ReadFile(path); err == nil {
-			log.Printf("Loaded Material Symbols font from %s (%d bytes)", path, len(data))
-			return base64.StdEncoding.EncodeToString(data)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		log.Printf("Loaded Material Symbols font from %s (%d bytes)", path, len(data))
+		if name := installed(path); name != "" {
+			return fmt.Sprintf("local(%q)", name)
+		}
+		return "url(data:font/ttf;base64," + base64.StdEncoding.EncodeToString(data) + ") format('truetype')"
+	}
+	return ""
+}
+
+// installedFont is the full name by which Chrome finds the font in a file, ""
+// if it doesn't.
+func installedFont(path string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	list, err := exec.CommandContext(ctx, "fc-list", "--format", "%{file}\t%{fullname[0]}\n").Output()
+	if err != nil {
+		return ""
+	}
+	return fontNamed(string(list), path)
+}
+
+// fontNamed finds the font of a file in fc-list's answer.
+func fontNamed(list, path string) string {
+	for line := range strings.Lines(list) {
+		if file, name, _ := strings.Cut(strings.TrimSpace(line), "\t"); file == path && plainName.MatchString(name) {
+			return name
 		}
 	}
 	return ""
 }
+
+var plainName = regexp.MustCompile(`^[\w -]+$`)
 
 // Result is a page drawn.
 type Result struct {
@@ -157,8 +189,8 @@ func (p *Painter) Paint(ctx context.Context, scene Scene) (Result, error) {
 	}
 	defer done()
 	shot, err := page.Screenshot(false, &proto.PageCaptureScreenshot{
-		Format: proto.PageCaptureScreenshotFormatPng,
-		Clip:   &proto.PageViewport{Width: float64(scene.Width), Height: float64(scene.Height), Scale: 1},
+		Format: proto.PageCaptureScreenshotFormatPng, OptimizeForSpeed: true,
+		Clip: &proto.PageViewport{Width: float64(scene.Width), Height: float64(scene.Height), Scale: 1},
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("failed to take screenshot: %w", err)
@@ -276,11 +308,10 @@ type Box struct {
 // html is the page before its widgets are put on it, with room for those shown.
 func (s *Scene) html(shown func(i int) bool) (string, error) {
 	if s.SendPhoto && s.Photo != nil && HasPhoto(s.Layout) {
-		var buf bytes.Buffer
-		if err := jpeg.Encode(&buf, s.Photo, &jpeg.Options{Quality: 90}); err != nil {
+		var err error
+		if s.jpeg, err = JPEGOf(s.Photo); err != nil {
 			return "", fmt.Errorf("failed to encode photo: %w", err)
 		}
-		s.jpeg = base64.StdEncoding.EncodeToString(buf.Bytes())
 	}
 	body, err := s.markup(shown)
 	if err != nil {
@@ -524,9 +555,8 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		<-p.browser.scenes
 		return nil, nil, nil, fmt.Errorf("renderer not available: %w", err)
 	}
-	r := chrome.rod
 	// The page and our own widgets share a session: each takes a while to open
-	ours, closeOurs, err := session(ctx, r)
+	openOurs, closeOurs, err := chrome.pages(ctx)
 	if err != nil {
 		leave()
 		<-p.browser.scenes
@@ -549,7 +579,15 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 	})
 	defer freeAll()
 	// Its pages are closed before another picture gets its turn
-	done := func() { freeAll(); closeOurs(); leave(); <-p.browser.scenes }
+	done := func() {
+		freeAll()
+		closeOurs(s.Preview)
+		if s.Preview {
+			p.browser.previewing()
+		}
+		leave()
+		<-p.browser.scenes
+	}
 	othersCtx, cancelOthers := context.WithTimeout(ctx, p.readyIn)
 	defer cancelOthers()
 	each(drawings, func(i int, d *drawing) error {
@@ -570,9 +608,9 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		d.html, d.ctx = html, until
 		d.open = func() (*rod.Page, error) {
 			if d.widget.ours() {
-				return open(ours, s.Width, s.Height)
+				return openOurs(s.Width, s.Height)
 			}
-			alone, closeAlone, err := session(ctx, r)
+			alone, closeAlone, err := session(ctx, chrome.rod)
 			if err != nil {
 				return nil, err
 			}
@@ -599,7 +637,7 @@ func (p *Painter) compose(ctx context.Context, s *Scene) (*rod.Page, []Drawn, fu
 		done()
 		return nil, nil, nil, err
 	}
-	host, err := open(ours, s.Width, s.Height)
+	host, err := openOurs(s.Width, s.Height)
 	if err != nil {
 		done()
 		return nil, nil, nil, err
@@ -723,7 +761,8 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		Item int    `json:"item"`
 		X    int    `json:"x"`
 		Y    int    `json:"y"`
-		PNG  []byte `json:"png"`
+		Type string `json:"type"`
+		Data []byte `json:"data"`
 		Text string `json:"text"`
 	}
 	pictures := make([]*picture, len(drawings))
@@ -768,7 +807,7 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 		if err != nil {
 			return err
 		}
-		pictures[i] = &picture{Item: i, X: int(x), Y: int(y), PNG: shot, Text: d.Text}
+		pictures[i] = &picture{Item: i, X: int(x), Y: int(y), Type: http.DetectContentType(shot), Data: shot, Text: d.Text}
 		return nil
 	})
 	shown := []*picture{}
@@ -780,17 +819,24 @@ func (s *Scene) lay(host *rod.Page, drawings []*drawing) error {
 	return onHost("show", nil, shown)
 }
 
-// shoot is the widget as a PNG, see-through where it draws nothing.
+// shoot is the widget as a PNG, see-through where it draws nothing. A photo
+// has no such places, and is a JPEG in a preview: that is there much sooner.
 func (d *drawing) shoot(width, height float64) ([]byte, error) {
+	as := proto.PageCaptureScreenshot{
+		// Packed tightly a photo takes twice as long
+		Format: proto.PageCaptureScreenshotFormatPng, OptimizeForSpeed: true,
+		Clip: &proto.PageViewport{Width: width, Height: height, Scale: 1},
+	}
+	behind := proto.DOMRGBA{R: 255, G: 255, B: 255, A: new(float64)}
+	if d.memo != nil && d.widget.ID == Photo {
+		quality := 92
+		as.Format, as.Quality, behind.A = proto.PageCaptureScreenshotFormatJpeg, &quality, nil
+	}
 	// The last step: nothing else is asked after it
 	return d.ask(fmt.Sprintf("picture %v %v", width, height), func(page *rod.Page) ([]byte, error) {
-		clear := 0.0
-		if err := (proto.EmulationSetDefaultBackgroundColorOverride{Color: &proto.DOMRGBA{A: &clear}}).Call(page); err != nil {
+		if err := (proto.EmulationSetDefaultBackgroundColorOverride{Color: &behind}).Call(page); err != nil {
 			return nil, err
 		}
-		return page.Screenshot(false, &proto.PageCaptureScreenshot{
-			Format: proto.PageCaptureScreenshotFormatPng,
-			Clip:   &proto.PageViewport{Width: width, Height: height, Scale: 1},
-		})
+		return page.Screenshot(false, &as)
 	})
 }

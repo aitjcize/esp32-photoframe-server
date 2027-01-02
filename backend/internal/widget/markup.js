@@ -173,13 +173,13 @@
     // As wide as what it was measured with, which goes
     const wide = this.slots().map((slot) => this.size(slot)[0]);
     this.slots().forEach((slot, i) => (slot.style.width = `${wide[i]}px`));
-    for (const { item, x, y, png, text } of pictures) {
+    for (const { item, x, y, type, data, text } of pictures) {
       const slot = document.getElementById(`slot-${item}`);
       if (!slot) continue;
       const at = slot.getBoundingClientRect();
       const image = new Image();
       image.alt = text;
-      image.src = `data:image/png;base64,${png}`;
+      image.src = `data:${type};base64,${data}`;
       image.style.left = `${x - at.x}px`;
       image.style.top = `${y - at.y}px`;
       slot.replaceChildren(image);

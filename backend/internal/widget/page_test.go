@@ -150,8 +150,17 @@ func TestLoadFontReadsTheFirstThatExists(t *testing.T) {
 	font := filepath.Join(dir, "MaterialSymbolsOutlined.ttf")
 	require.NoError(t, os.WriteFile(font, []byte("font bytes"), 0o644))
 	missing := filepath.Join(dir, "missing.ttf")
-	assert.Equal(t, base64.StdEncoding.EncodeToString([]byte("font bytes")), loadFont([]string{missing, font}))
-	assert.Empty(t, loadFont([]string{missing}))
+	nowhere := func(string) string { return "" }
+	sent := "url(data:font/ttf;base64," + base64.StdEncoding.EncodeToString([]byte("font bytes")) + ") format('truetype')"
+	assert.Equal(t, sent, fontSource([]string{missing, font}, nowhere))
+	assert.Empty(t, fontSource([]string{missing}, nowhere))
+
+	// Chrome has an installed one already
+	list := "/usr/share/fonts/other.ttf\tOther Regular\n" + font + "\tMaterial Symbols Outlined Filled 48pt Regular\n"
+	installed := func(path string) string { return fontNamed(list, path) }
+	assert.Equal(t, `local("Material Symbols Outlined Filled 48pt Regular")`, fontSource([]string{missing, font}, installed))
+	assert.Empty(t, fontNamed(list, missing))
+	assert.Empty(t, fontNamed(font+"\tOdd\"); }\n", font), "nothing that ends the CSS")
 }
 
 // Chrome gets none of the server's secrets.

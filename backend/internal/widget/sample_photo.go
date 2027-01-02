@@ -28,5 +28,5 @@ var SamplePhoto = sync.OnceValue(func() image.Image {
 			img.SetRGBA(x, y, c)
 		}
 	}
-	return img
+	return Prepare(img)
 })

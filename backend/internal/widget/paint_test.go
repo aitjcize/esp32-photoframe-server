@@ -770,6 +770,151 @@ func TestPreviewRemembersWidgets(t *testing.T) {
 	assert.Equal(t, before, steps(), "not for a frame")
 }
 
+// A preview uses the pages opened ahead and leaves others for the next one. A
+// frame's picture may use them, but has none opened.
+func TestPreviewsHavePagesOpenedAhead(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := func(title string) Scene {
+		return scene(LayoutDashboard, 800, 480, Item{Zone: ZoneCards, Widget: Find(HAValue), Sample: true, Settings: map[string]any{"title": title}})
+	}
+	preview := func(title string) {
+		_, boxes, _, err := p.PreviewJPEG(context.Background(), s(title))
+		require.NoError(t, err)
+		assert.Contains(t, boxes[0].Text, title)
+	}
+	spare := func() *spares {
+		p.browser.chrome.mu.Lock()
+		defer p.browser.chrome.mu.Unlock()
+		return p.browser.chrome.spare
+	}
+	full := func() *spares {
+		s := spare()
+		require.NotNil(t, s)
+		require.Eventually(t, func() bool { return len(s.pages) == sparePages }, 20*time.Second, 20*time.Millisecond)
+		return s
+	}
+	open := func() int {
+		pages, err := p.browser.chrome.rod.Pages()
+		require.NoError(t, err)
+		return len(pages)
+	}
+	paint(t, p, s("Attic"))
+	assert.Nil(t, spare())
+	before := open()
+	preview("Attic")
+	first := full()
+	// Also while those used are still being replaced
+	for i := range 6 {
+		preview(fmt.Sprint("Garden ", i))
+	}
+	assert.Same(t, first, full())
+	assert.Equal(t, before+sparePages, open(), "those used are closed")
+	paint(t, p, s("Attic"))
+	assert.Same(t, first, spare())
+	assert.Len(t, first.pages, sparePages-2, "one for the page, one for the widget")
+
+	// Another picture at the same time has pages of its own
+	next, done, err := p.browser.chrome.pages(context.Background())
+	require.NoError(t, err)
+	_, err = next(80, 48)
+	require.NoError(t, err)
+	preview("Cellar")
+	second := full()
+	assert.NotSame(t, first, second)
+	done(true)
+	assert.Same(t, second, spare())
+	assert.Equal(t, before+sparePages, open(), "one set is enough")
+
+	// Those that are gone by then are no loss
+	for range sparePages {
+		one := <-second.pages
+		require.NoError(t, one.page.Close())
+		second.pages <- one
+	}
+	preview("Porch")
+	full().leave() // Its session too
+	_, _, _, _ = p.PreviewJPEG(context.Background(), s("Hall"))
+	preview("Hall")
+}
+
+// Given up while its page is being opened, a picture leaves Chrome usable: a
+// session closed then has it never answer.
+func TestPictureGivenUpWhileAPageOpens(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutDashboard, 800, 480, Item{Zone: ZoneCards, Widget: Find(HAValue), Sample: true})
+	paint(t, p, s)
+	for i := range 20 {
+		next, done, err := p.browser.chrome.pages(context.Background())
+		require.NoError(t, err)
+		done(false)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(i)*2*time.Millisecond)
+		if next, done, err = p.browser.chrome.pages(ctx); err == nil {
+			_, _ = next(800, 480)
+			done(false)
+		}
+		cancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	_, err := p.Paint(ctx, s)
+	assert.NoError(t, err)
+}
+
+func TestBrowserStaysLongerAfterAPreview(t *testing.T) {
+	now := time.Now()
+	b := browser{}
+	assert.Equal(t, browserIdleTimeout, b.idleFor(now))
+	b.previewed = now
+	assert.Equal(t, previewIdleTimeout, b.idleFor(now))
+	assert.Equal(t, previewIdleTimeout-3*time.Minute, b.idleFor(now.Add(3*time.Minute)), "a frame's picture doesn't make it longer")
+	assert.Equal(t, browserIdleTimeout, b.idleFor(now.Add(time.Hour)))
+}
+
+// A photo is a JPEG on a preview, and looks as it does on the frame up to its
+// edges.
+func TestPreviewOfAPhotoIsLikeTheFrames(t *testing.T) {
+	t.Parallel()
+	p := painter(t)
+	s := scene(LayoutDashboard, 790, 470,
+		Item{Zone: ZoneCards, Widget: Find(Photo), Sample: true, Settings: map[string]any{"taken": true}},
+		Item{Zone: ZoneCards, Widget: Find(Photo), Sample: true, Card: CardShort}, Item{Zone: ZoneCards, Widget: Find(Date), Sample: true})
+	frame := paint(t, p, s).Image
+	shot, _, whole, err := p.PreviewJPEG(context.Background(), s)
+	require.NoError(t, err)
+	assert.True(t, whole)
+	preview, err := jpeg.Decode(bytes.NewReader(shot))
+	require.NoError(t, err)
+	off := 0
+	for y := range 470 {
+		for x := range 790 {
+			a, _, _, _ := frame.At(x, y).RGBA()
+			b, _, _, _ := preview.At(x, y).RGBA()
+			if max(a, b)-min(a, b) > 64<<8 {
+				off++
+			}
+		}
+	}
+	assert.Less(t, off, 790*470/500)
+}
+
+// What takes long about a photo is worked out once for all previews.
+func TestPreparedPhoto(t *testing.T) {
+	photo := solid(64, 48, blue)
+	p := Prepare(photo)
+	first, err := JPEGOf(p)
+	require.NoError(t, err)
+	plain, err := JPEGOf(photo)
+	require.NoError(t, err)
+	assert.Equal(t, plain, first)
+	draw.Draw(photo.(draw.Image), photo.Bounds(), image.White, image.Point{}, draw.Src)
+	again, err := JPEGOf(p)
+	require.NoError(t, err)
+	assert.Equal(t, first, again)
+	assert.Empty(t, FacesIn(p))
+}
+
 // A page is opened before those of the widgets that changed, and is drawn all
 // the same. It was behind them, where Chrome draws nothing.
 func TestPreviewOfAChangedCard(t *testing.T) {

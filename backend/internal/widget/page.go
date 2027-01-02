@@ -526,7 +526,7 @@ func (s *Scene) photoPosition() string {
 		if s.Layout == LayoutPanel { // Its panel has one size
 			w, h = smallW, smallH
 		}
-		found, size := faces.Detect(s.Photo), s.Photo.Bounds()
+		found, size := FacesIn(s.Photo), s.Photo.Bounds()
 		x, _ = faces.CropFor(found, size.Dx(), size.Dy(), smallW, h)
 		_, y = faces.CropFor(found, size.Dx(), size.Dy(), w, smallH)
 	}

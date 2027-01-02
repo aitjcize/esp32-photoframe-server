@@ -26,7 +26,11 @@ import (
 
 const (
 	browserIdleTimeout = time.Minute
+	// After a preview: the next one follows when the user has thought about it
+	previewIdleTimeout = 5 * time.Minute
 	startLimit         = 30 * time.Second
+	// The page and the widgets worked on at once, see atOnce. Each takes 16 MB.
+	sparePages = 5
 )
 
 // maxScenes is how many pictures are drawn at once, each with a browser page
@@ -34,13 +38,15 @@ const (
 const maxScenes = 2
 
 // browser is a headless Chrome without a network. It is launched for the
-// first picture and closed after a minute without one, to save memory.
+// first picture and closed after a while without one, to save memory.
 type browser struct {
 	mu     sync.Mutex
 	chrome *chrome
 	using  int
 	silent int // Checks in a row it didn't answer
 	idle   *time.Timer
+	// previewed is when the last preview was drawn
+	previewed time.Time
 	// scenes limits those drawn at once
 	scenes chan struct{}
 	// private are the files and folders Chrome must not get at
@@ -107,6 +113,186 @@ type chrome struct {
 	way   way
 	// open tells why it could get at the server's data, if it could
 	open error
+
+	mu    sync.Mutex
+	spare *spares // For the next picture, if there are any
+}
+
+// spares are pages opened before they are needed, in a session of their own:
+// opening one takes as long as drawing a widget. One picture has them at a time
+// and hands back those it didn't use.
+type spares struct {
+	own   *rod.Browser
+	leave func()
+	pages chan opened
+
+	mu   sync.Mutex
+	owed int // Those in pages, and to come
+	used []*rod.Page
+	bad  bool // Not to be used again
+}
+
+type opened struct {
+	page *rod.Page
+	err  error
+}
+
+// open opens more pages. It isn't cut short with a picture, see close. The
+// caller counts them.
+func (s *spares) open(count int) {
+	go func() {
+		for range count {
+			page, err := blank(s.own)
+			s.pages <- opened{page, err}
+		}
+	}()
+}
+
+// next is a page for a picture: one opened before, if there is any.
+func (s *spares) next(ctx context.Context, width, height int) (*rod.Page, error) {
+	for tries := 1; ; tries++ {
+		s.mu.Lock()
+		if s.owed > 0 {
+			s.owed--
+		} else {
+			s.open(1) // For this one, or another that waits
+		}
+		s.mu.Unlock()
+		var got opened
+		select {
+		case got = <-s.pages:
+		case <-ctx.Done():
+			s.mu.Lock()
+			s.owed++ // It is still to come
+			s.mu.Unlock()
+			return nil, ctx.Err()
+		}
+		if got.err == nil {
+			got.err = resize(got.page.Context(ctx).Timeout(5*time.Second), width, height)
+		}
+		s.mu.Lock()
+		if got.page != nil {
+			s.used = append(s.used, got.page)
+		}
+		s.bad = s.bad || got.err != nil
+		s.mu.Unlock()
+		if got.err == nil {
+			return got.page.Context(ctx), nil
+		}
+		// Those opened before can have crashed since
+		if tries > sparePages || ctx.Err() != nil {
+			return nil, got.err
+		}
+	}
+}
+
+// clear closes the pages a picture used, and tells whether the others can
+// still be used.
+func (s *spares) clear() bool {
+	s.mu.Lock()
+	used := s.used
+	s.used = nil
+	s.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, page := range used {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := (proto.TargetCloseTarget{TargetID: page.TargetID}).Call(s.own.Timeout(5 * time.Second)); err != nil {
+				s.mu.Lock()
+				s.bad = true
+				s.mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.bad
+}
+
+// close ends the session, not while a page is being opened in it: Chrome never
+// answers that then, and all other pages wait for it.
+func (s *spares) close() {
+	s.mu.Lock()
+	owed := s.owed
+	s.owed = 0
+	s.mu.Unlock()
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for range owed {
+			<-s.pages
+		}
+		s.leave()
+	}()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second): // It goes on without us
+	}
+}
+
+func (c *chrome) newSpares() (s *spares, err error) {
+	s = &spares{pages: make(chan opened, sparePages)}
+	if s.own, s.leave, err = session(context.Background(), c.rod); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// fill opens as many as are missing.
+func (s *spares) fill() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if count := sparePages - s.owed; count > 0 {
+		s.owed += count
+		s.open(count)
+	}
+}
+
+// pages is how to open pages for a picture: spares if there are any. Call done
+// after, with whether another picture is to be expected.
+func (c *chrome) pages(ctx context.Context) (next func(width, height int) (*rod.Page, error), done func(another bool), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	c.mu.Lock()
+	s := c.spare
+	c.spare = nil
+	c.mu.Unlock()
+	had := s != nil
+	if !had {
+		if s, err = c.newSpares(); err != nil {
+			return nil, nil, err
+		}
+	}
+	return func(width, height int) (*rod.Page, error) { return s.next(ctx, width, height) },
+		func(another bool) {
+			if !s.clear() {
+				s.close()
+				if s = nil; another {
+					s, _ = c.newSpares()
+				}
+			} else if !had && !another {
+				s.close()
+				s = nil
+			}
+			if s == nil {
+				return
+			}
+			c.mu.Lock()
+			extra := s
+			if c.spare == nil {
+				c.spare, extra = s, nil
+				if another {
+					s.fill()
+				}
+			}
+			c.mu.Unlock()
+			if extra != nil {
+				extra.close() // One set is enough
+			}
+		}, nil
 }
 
 // stop closes it, also when it no longer answers, and removes its files.
@@ -351,9 +537,20 @@ func (b *browser) use() (c *chrome, done func(), err error) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		if b.using--; b.using == 0 {
-			b.idle = time.AfterFunc(browserIdleTimeout, b.closeIdle)
+			b.idle = time.AfterFunc(b.idleFor(time.Now()), b.closeIdle)
 		}
 	}, nil
+}
+
+func (b *browser) idleFor(now time.Time) time.Duration {
+	return max(browserIdleTimeout, previewIdleTimeout-now.Sub(b.previewed))
+}
+
+// previewing keeps Chrome for the next preview.
+func (b *browser) previewing() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.previewed = time.Now()
 }
 
 func (b *browser) closeIdle() {
@@ -402,12 +599,26 @@ func session(ctx context.Context, r *rod.Browser) (*rod.Browser, func(), error) 
 
 // open is a new page in a session.
 func open(own *rod.Browser, width, height int) (*rod.Page, error) {
+	page, err := blank(own)
+	if err != nil {
+		return nil, err
+	}
+	return page, resize(page, width, height)
+}
+
+func resize(page *rod.Page, width, height int) error {
+	err := page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: width, Height: height, DeviceScaleFactor: 1})
+	if err != nil {
+		return fmt.Errorf("failed to create page: %w", err)
+	}
+	return nil
+}
+
+// blank is a new page of no certain size.
+func blank(own *rod.Browser) (*rod.Page, error) {
 	// In a window of its own: Chrome draws only the tab in front, and waits
 	// forever for a picture of one behind it
 	page, err := own.Page(proto.TargetCreateTarget{NewWindow: true})
-	if err == nil {
-		err = page.SetViewport(&proto.EmulationSetDeviceMetricsOverride{Width: width, Height: height, DeviceScaleFactor: 1})
-	}
 	if err == nil {
 		// Nor is a picture decoded in a window that isn't in front. This has
 		// each think it is.
