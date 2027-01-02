@@ -40,25 +40,19 @@
           <Login v-else-if="!authStore.isLoggedIn" />
           <Settings v-else />
         </div>
+        <!-- The bottom of a phone is for the tabs -->
+        <div v-if="serverVersion && phone" class="text-center mt-6">
+          <VersionNote :version="serverVersion" />
+        </div>
       </v-container>
     </v-main>
 
-    <!-- Same style as the device webapp's version footer -->
     <v-footer
-      v-if="serverVersion"
+      v-if="serverVersion && !phone"
       app
       class="text-center d-flex justify-center"
     >
-      <span class="text-body-2 text-grey">
-        ESP32 PhotoFrame Server {{ serverVersion }} ·
-        <a
-          href="https://github.com/aitjcize/esp32-photoframe"
-          target="_blank"
-          rel="noopener"
-          class="text-primary text-decoration-none"
-          >Star on GitHub</a
-        >
-      </span>
+      <VersionNote :version="serverVersion" />
     </v-footer>
 
     <!-- The one prompt for a frame's password, shared via
@@ -87,7 +81,9 @@ import { onMounted, ref, watch } from 'vue';
 import Settings from './components/Settings.vue';
 import Login from './components/Login.vue';
 import Setup from './components/Setup.vue';
+import VersionNote from './components/VersionNote.vue';
 import FramePasswordPrompt from './components/FramePasswordPrompt.vue';
+import { useDisplay } from 'vuetify';
 import { useAuthStore } from './stores/auth';
 import { useSnackbar } from './composables/useSnackbar';
 import { useFramePasswordPrompt } from './composables/useFramePasswordPrompt';
@@ -97,6 +93,7 @@ const authStore = useAuthStore();
 const { snackbar } = useSnackbar();
 const { reset: resetFramePasswordPrompt } = useFramePasswordPrompt();
 const serverVersion = ref('');
+const { xs: phone } = useDisplay();
 
 // A logout drops the prompt with whatever it held. Its state outlives the
 // components (it is shared like the snackbar's), so unmounting it above is

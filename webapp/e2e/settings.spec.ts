@@ -200,3 +200,51 @@ test('the Calendar tab waits for the Google client before adding accounts', asyn
     dialog(app).getByRole('button', { name: 'Sign in with Google' })
   ).toBeEnabled();
 });
+
+test('the tabs are at the bottom of a phone', async ({
+  app,
+  server,
+}, testInfo) => {
+  const look = async (name: string) =>
+    testInfo.attach(name, {
+      body: await app.screenshot(),
+      contentType: 'image/png',
+    });
+  for (let i = 1; i <= 4; i++) {
+    await server.api('POST', 'devices', {
+      name: `Frame ${i}`,
+      host: `127.0.0.1:${i}`,
+    });
+  }
+  const bar = app.getByRole('tablist').first();
+  for (const width of [390, 320]) {
+    await app.setViewportSize({ width, height: 700 });
+    await app.reload();
+    const tabs = bar.getByRole('tab');
+    await expect(tabs).toHaveCount(5);
+    const box = (await bar.boundingBox())!;
+    expect(box.y + box.height).toBeCloseTo(700, 0);
+    for (const tab of await tabs.all()) {
+      // All in sight, with their names whole
+      const at = (await tab.boundingBox())!;
+      expect(at.x + at.width).toBeLessThanOrEqual(width + 0.5);
+      expect(
+        await tab.evaluate((t) => t.scrollWidth - t.clientWidth)
+      ).toBeLessThanOrEqual(0);
+    }
+    await look(`bar-${width}`);
+
+    // The end of the page is above the bar, and another tab starts at its top
+    await expect(async () => {
+      await app.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const end = (await app.getByText('Star on GitHub').boundingBox())!;
+      expect(end.y + end.height).toBeLessThan(box.y);
+    }).toPass({ timeout: 10_000 });
+    await look(`bar-end-${width}`);
+    await openTab(app, 'Settings');
+    await expect.poll(() => app.evaluate(() => window.scrollY)).toBe(0);
+    await openTab(app, 'Frames');
+  }
+  await app.setViewportSize({ width: 1280, height: 900 });
+  expect((await bar.boundingBox())!.y).toBeLessThan(200);
+});

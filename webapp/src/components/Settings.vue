@@ -1,20 +1,27 @@
 <template>
   <div class="pa-1 pa-sm-4">
-    <!-- Icons above the names on phones, where all five have to fit -->
-    <v-tabs
-      v-model="activeMainTab"
-      color="primary"
-      grow
-      :stacked="phone"
-      class="main-tabs mb-6"
-      :class="{ phone }"
+    <!-- On a phone at the bottom, in reach of the thumb, as in the app -->
+    <component
+      :is="phone ? VBottomNavigation : 'div'"
+      v-bind="phone ? { height: 64, class: 'bottom-tabs' } : {}"
     >
-      <v-tab value="frames" prepend-icon="mdi-image-frame">Frames</v-tab>
-      <v-tab value="photos" prepend-icon="mdi-image-multiple">Photos</v-tab>
-      <v-tab value="pages" prepend-icon="mdi-view-dashboard">Pages</v-tab>
-      <v-tab value="create" prepend-icon="mdi-creation">Create</v-tab>
-      <v-tab value="settings" prepend-icon="mdi-cog">Settings</v-tab>
-    </v-tabs>
+      <v-tabs
+        v-model="activeMainTab"
+        color="primary"
+        grow
+        :stacked="phone"
+        :hide-slider="phone"
+        :height="phone ? 64 : undefined"
+        class="main-tabs"
+        :class="{ 'mb-6': !phone }"
+      >
+        <v-tab value="frames" prepend-icon="mdi-image-frame">Frames</v-tab>
+        <v-tab value="photos" prepend-icon="mdi-image-multiple">Photos</v-tab>
+        <v-tab value="pages" prepend-icon="mdi-view-dashboard">Pages</v-tab>
+        <v-tab value="create" prepend-icon="mdi-creation">Create</v-tab>
+        <v-tab value="settings" prepend-icon="mdi-cog">Settings</v-tab>
+      </v-tabs>
+    </component>
 
     <v-window v-model="activeMainTab" :touch="false">
       <v-window-item
@@ -2119,6 +2126,7 @@ import {
   watch,
 } from 'vue';
 import { useDisplay } from 'vuetify';
+import { VBottomNavigation } from 'vuetify/components';
 import { useSettingsStore } from '../stores/settings';
 import { inUseMessage } from '../utils/inUse';
 import {
@@ -4681,8 +4689,8 @@ const refreshFrames = () => {
   }
 };
 watch(activeMainTab, refreshFrames);
-// A frame is chosen from further down too
-watch(openFrame, () => window.scrollTo(0, 0));
+// Each from its top: the tabs and the frames are chosen from further down too
+watch([activeMainTab, openFrame], () => window.scrollTo(0, 0));
 let framesTimer: number | undefined;
 onMounted(() => {
   document.addEventListener('visibilitychange', refreshFrames);
@@ -5118,12 +5126,24 @@ const getImageUrl = (source?: string) =>
 </script>
 
 <style scoped>
+.bottom-tabs .main-tabs {
+  width: 100%;
+}
 /* All five beside each other down to 320px */
-.main-tabs.phone :deep(.v-tab) {
+.bottom-tabs :deep(.v-tab) {
   min-width: 0;
   padding: 0 2px;
-  font-size: clamp(0.625rem, 3vw, 0.8125rem);
+  font-size: 0.75rem;
   letter-spacing: 0.02em;
+  text-transform: none;
+}
+.bottom-tabs :deep(.v-tab .v-btn__prepend) {
+  margin-bottom: 4px;
+  padding: 4px 16px;
+  border-radius: 16px;
+}
+.bottom-tabs :deep(.v-tab--selected .v-btn__prepend) {
+  background: rgba(var(--v-theme-primary), 0.2);
 }
 /* Button groups wrap onto more rows on a narrow screen, each row full height */
 .wrap-toggle {
