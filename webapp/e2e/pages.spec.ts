@@ -7,7 +7,6 @@ import {
   dialog,
   editFrame,
   expect,
-  frameTile,
   openTab,
   snackbar,
   test,

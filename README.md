@@ -31,13 +31,40 @@ This is the optional companion server of [ESP32 PhotoFrame](https://github.com/a
 - **Brings your photos together.** Google Photos, Immich, Synology Photos, Nextcloud and more, several accounts of each if you have them.
 - **Gives every frame its own plan.** Family albums in the morning and art in the evening: each schedule has its own source and albums.
 - **Fits the picture to the frame.** It crops to the frame's shape without cutting off faces, and can put two photos side by side when one would leave half the frame empty.
-- **Adds what you want to see.** Pages put today's date, when the photo was taken, the weather and your calendar over the picture or beside it. Any frame can use a page, each with its own photos, place and calendar.
-- **Shows your home.** Make a page of cards with photos and Home Assistant's values, charts, calendars and to-do lists, and have the frame show it in the morning and photos for the rest of the day.
+- **Shows more than photos.** [Pages](https://github.com/aitjcize/esp32-photoframe-server#pages) put the date, the weather, your calendar and Home Assistant's charts and lists around a photo, over it, or in place of it.
 - **Manages the frames.** Change their settings here, even while they sleep: they pick them up when they next wake.
 
-| Photos from all your sources | Pages of photos and widgets, for any frame |
+| Photos from all your sources | What each frame shows, and from where |
 | --- | --- |
-| ![The Photos tab with the gallery, Immich, Nextcloud and Synology](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/photos.jpg) | ![The page editor with a photo, the date, the weather, events and a to-do list](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/pages.jpg) |
+| ![The Photos tab with the gallery, Immich, Nextcloud and Synology](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/photos.jpg) | ![A frame with its picture, its source and albums, and the photos it picks from](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/frame.jpg) |
+
+It works on your phone, too:
+
+![Three phones with a frame, the photo sources and the pages](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/phone.jpg)
+
+## Pages
+
+A page is what a frame looks like: photos and widgets, and where they go. Start from one of these, or make your own:
+
+![Four frames: cards around a photo, text on a photo, a panel beside a photo, and a page with a chart, a to-do list and values from Home Assistant](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/page-examples.jpg)
+
+- **One page, many frames.** Each frame fills the same page with its own photos, calendar, town and sensors.
+- **Its own time of day.** Show your day at breakfast and photos for the rest of it: every schedule has its own page or photos.
+- **Widgets** for photos, the date, the weather, calendars, and Home Assistant's values, charts, to-do lists and cameras.
+- **Seen before it's on the wall.** The editor shows the page as each of your frames would, in color or in grays.
+
+![The page editor, with a photo and cards for the date, the weather, events and a chart](https://raw.githubusercontent.com/aitjcize/esp32-photoframe-server/main/docs/images/pages.jpg)
+
+Move widgets around and pick their colors here, or write the page in HTML.
+
+### Make your own, or have an AI agent do it
+
+Widgets are plugins: a small folder with HTML and a list of the data it needs. You can write your own, and install those others share on GitHub.
+
+Or describe what you would like. This repository has **skills for Claude Code, Codex and other AI agents**: the agent designs the page or builds the widget, looks at how it comes out on e-paper, and puts it on your frame. It never sees your photos, events or sensor values.
+
+- [**Pages and widgets: the plugin system**](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/PLUGINS.md)
+- [**Set up your AI agent in three steps**](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md)
 
 ## Install
 
@@ -80,13 +107,9 @@ It installs the server as a service on port 9607, with its data in `/opt/photofr
 1. Create your account when you open the server for the first time.
 2. In **Photos**, click **Add source** and connect your photos. Or open **Gallery** and upload some.
 3. In **Frames**, click **Add frame** and enter the frame's address. Wake the frame first, so the server can read its settings.
-4. In the frame's settings, turn on **Auto rotate** and edit a schedule: choose **This server** as its source, then the photos to show. Save, and you're done.
+4. Open the frame, click **Settings**, turn on **Auto rotate** and edit a schedule: choose **This server** as its source, then the photos or the page to show. Save, and you're done. Later, you can change what it shows right where you open the frame.
 
 The [ESP Frame app](https://github.com/aitjcize/esp32-photoframe-app) does most of this from your phone, too.
-
-## Design pages with an AI agent
-
-Describe the page you would like, and Claude Code or Codex designs it, looks at how it comes out on e-paper and saves it to your server. It can put it on a frame, too: tell it which sensor or calendar goes where. You decide what it may do, and it never sees your photos, events or sensor values. It can also build widgets of your own, for what the server has none yet. [Set it up in three steps](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
 
 ## Photo sources
 
@@ -106,6 +129,8 @@ Describe the page you would like, and Claude Code or Codex designs it, looks at 
 
 ## Learn more
 
+- [Pages and widgets](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/PLUGINS.md): how they work, and making and sharing your own
+- [AI agents](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md): have Claude Code or Codex make them for you
 - [Setting up photo sources](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/SOURCES.md), step by step, and Google Calendar
 - [Home Assistant](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/HOME_ASSISTANT.md): showing it on your frames, and your frames in it
 - [Managing frames](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/FRAMES.md): passwords, waking them over Bluetooth, reaching them away from home, time zones and firmware updates

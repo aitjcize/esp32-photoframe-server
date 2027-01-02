@@ -20,8 +20,15 @@ test.use({
   deviceScaleFactor: 2,
 });
 
-test('screenshots', async ({ app, server, frame, track }) => {
-  test.setTimeout(180_000);
+// A page of widgets to show, with its name on the wall below it
+interface Example {
+  name: string;
+  upright?: boolean;
+  page: { layout: string; items: object[] };
+}
+
+test('screenshots', async ({ app, server, frame, track, context }) => {
+  test.setTimeout(240_000);
   const photo = (name: string) => readFileSync(join(PHOTOS!, `${name}.jpg`));
   const shoot = async (name: string, height: number) => {
     await app.setViewportSize({ width: 1280, height });
@@ -70,7 +77,18 @@ test('screenshots', async ({ app, server, frame, track }) => {
       width,
       height,
       version: 'v2.27.0',
-      config: { display_orientation: orientation, auto_rotate: true },
+      config: {
+        display_orientation: orientation,
+        auto_rotate: true,
+        rotate_schedules: [
+          {
+            id: '0a1b2c3d',
+            cron: ['0 8-20/4 *'],
+            source: 'url',
+            url: `${server.url}/image`,
+          },
+        ],
+      },
     });
     const id = await upload(picture);
     await server.api('POST', 'devices', { host: f.host });
@@ -178,29 +196,207 @@ test('screenshots', async ({ app, server, frame, track }) => {
   await expect(app.locator('.box img')).toHaveCount(5);
   await shoot('photos', 560);
 
-  const card = (widget: string, size = '', color = '') => ({
-    zone: 'cards',
+  // Each page with a photo of its own: an album of one
+  const albumOf = async (name: string) => {
+    const { id } = await server.api('POST', 'gallery/albums', { name });
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob([new Uint8Array(photo(name))], { type: 'image/jpeg' }),
+      `${name}.jpg`
+    );
+    form.append('album_id', String(id));
+    const res = await fetch(`${server.url}/api/gallery/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${server.token}` },
+      body: form,
+    });
+    expect(res.ok).toBe(true);
+    return { source: 'gallery', album_ids: [id], rotation_order: 'random' };
+  };
+  const item = (zone: string, widget: string, more: object = {}) => ({
+    zone,
     widget: `core/${widget}`,
-    size,
-    color,
+    size: '',
     settings: {},
+    ...more,
   });
-  await server.api('POST', 'pages', {
-    name: 'Morning',
-    layout: 'dashboard',
-    items: [
-      card('photo', 'large'),
-      card('date'),
-      card('weather'),
-      card('calendar', 'tall'),
-      card('ha-todo', 'tall', 'yellow'),
-    ],
+  const card = (widget: string, size: string, more: object = {}) =>
+    item('cards', widget, { size, ...more });
+  const photosOfDay = { photos: await albumOf('57') };
+  const day = [
+    card('photo', 'large', { settings: photosOfDay }),
+    card('date', 'short'),
+    card('weather', 'short', { color: '#cce4fb', accent_color: 'blue' }),
+    card('calendar', 'short', {
+      color: '#fcdcd2',
+      accent_color: 'red',
+      settings: { max: 3 },
+    }),
+    card('ha-chart', 'short', {
+      color: '#dbefda',
+      accent_color: 'green',
+      settings: { hours: 24 },
+    }),
+  ];
+  const examples: Example[] = [
+    {
+      name: 'Day at a glance',
+      page: { layout: 'dashboard', items: day },
+    },
+    {
+      name: 'Photo with info overlay',
+      page: {
+        layout: 'photo_overlay',
+        items: [
+          item('photo', 'photo', {
+            settings: { photos: await albumOf('62') },
+          }),
+          item('start', 'date'),
+          item('start', 'calendar', { settings: { max: 3 } }),
+          item('end', 'weather'),
+        ],
+      },
+    },
+    {
+      name: 'Photo with info panel',
+      page: {
+        layout: 'side_panel',
+        items: [
+          item('photo', 'photo', {
+            settings: { photos: await albumOf('28') },
+          }),
+          item('start', 'date'),
+          item('start', 'weather'),
+          item('body', 'calendar'),
+        ],
+      },
+    },
+    {
+      name: 'A page of your own',
+      page: {
+        layout: 'dashboard',
+        items: [
+          card('ha-chart', 'wide', {
+            color: '#dbefda',
+            accent_color: 'green',
+            settings: { hours: 24 },
+          }),
+          card('weather', '', { color: '#cce4fb', accent_color: 'blue' }),
+          card('ha-todo', 'tall'),
+          card('ha-values', 'tall'),
+          card('photo', '', {
+            settings: { photos: await albumOf('85') },
+          }),
+        ],
+      },
+    },
+  ];
+  // As they come to a 7.3" frame
+  const drawn: { name: string; image: string }[] = [];
+  for (const { name, page } of examples) {
+    const { image } = await server.api('POST', 'layout-preview', {
+      width: 800,
+      height: 480,
+      orientation: 'landscape',
+      display_type: 'spectra6',
+      page,
+      fresh: true,
+    });
+    drawn.push({ name, image });
+  }
+  const wall = await context.newPage();
+  await wall.setViewportSize({ width: 1280, height: 880 });
+  await wall.setContent(`
+    <style>
+      body { margin: 0; padding: 40px 48px; box-sizing: border-box;
+        display: grid; grid-template-columns: 1fr 1fr; gap: 32px 48px;
+        background: #e9e6df; font: 17px/1.3 Roboto, Helvetica, Arial, sans-serif;
+        color: #4b453e; }
+      figure { margin: 0; text-align: center; }
+      img { display: block; width: 100%; box-sizing: border-box;
+        padding: 14px; background: #fbfbf9; border: 7px solid #2a2420;
+        border-radius: 3px; box-shadow: 0 8px 18px rgb(0 0 0 / 25%); }
+      figcaption { margin-top: 14px; }
+    </style>
+    ${drawn
+      .map(
+        ({ name, image }) =>
+          `<figure><img src="data:image/jpeg;base64,${image}"><figcaption>${name}</figcaption></figure>`
+      )
+      .join('')}`);
+  await wall.screenshot({
+    path: join(OUT, 'page-examples.jpg'),
+    type: 'jpeg',
+    quality: 82,
+    fullPage: true,
   });
+
+  // With a photo in place of the drawing that stands for one
+  await app.route('**/api/layout-preview', (route) => {
+    const body = route.request().postDataJSON();
+    const shown = body.page?.items?.find(
+      (i: { widget: string }) => i.widget === 'core/photo'
+    );
+    if (shown) Object.assign(shown.settings, photosOfDay);
+    return route.continue({ postData: JSON.stringify(body) });
+  });
+
+  // One of them in the editor, with a photo and colors to see
+  await server.api('POST', 'pages', { name: 'Morning', ...examples[0].page });
   await openTab(app, 'Pages');
   await app.getByRole('button', { name: 'Edit Morning' }).click();
   await choose(app, app.getByLabel('Seen on'), 'Study');
-  await expect(
-    app.getByRole('button', { name: 'Edit To-do list' })
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(app.getByRole('button', { name: 'Edit Chart' })).toBeVisible({
+    timeout: 30_000,
+  });
   await shoot('pages', 760);
+  await app.getByRole('button', { name: 'Cancel' }).click();
+
+  // A frame, with the albums it shows
+  await openTab(app, 'Frames');
+  await app.getByRole('button', { name: 'Open Study' }).click();
+  const view = app.locator('.frame-view');
+  await choose(app, view.getByLabel('Source on this server'), 'Home');
+  await view.getByText('Mountains', { exact: true }).click();
+  await expect(view.locator('.photo img').first()).toBeVisible();
+  await shoot('frame', 820);
+
+  // On a phone
+  const phones: string[] = [];
+  const snap = async () => {
+    await app.evaluate(() => window.scrollTo(0, 0));
+    await app.waitForLoadState('networkidle');
+    await app.waitForTimeout(600);
+    phones.push((await app.screenshot()).toString('base64'));
+  };
+  await app.setViewportSize({ width: 390, height: 800 });
+  await snap();
+  await openTab(app, 'Photos');
+  await snap();
+  await openTab(app, 'Pages');
+  await expect(app.locator('.page-tile img.picture').first()).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(
+    app.locator('.page-tile').first().getByRole('progressbar')
+  ).toHaveCount(0, {
+    timeout: 30_000,
+  });
+  await snap();
+  await wall.setViewportSize({ width: 1280, height: 860 });
+  await wall.setContent(`
+    <style>
+      body { margin: 0; padding: 44px 0; display: flex; justify-content: center;
+        gap: 48px; background: #e9e6df; }
+      img { display: block; width: 360px; border: 9px solid #1d1b1a;
+        border-radius: 38px; box-shadow: 0 10px 26px rgb(0 0 0 / 28%); }
+    </style>
+    ${phones.map((p) => `<img src="data:image/png;base64,${p}">`).join('')}`);
+  await wall.screenshot({
+    path: join(OUT, 'phone.jpg'),
+    type: 'jpeg',
+    quality: 82,
+    fullPage: true,
+  });
 });

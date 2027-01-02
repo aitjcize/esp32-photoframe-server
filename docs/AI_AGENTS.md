@@ -4,6 +4,8 @@ Tell Claude Code, Codex or another AI agent what you would like to see on your f
 
 It learns how from two skills, which are folders of instructions: [`photoframe-pages`](../skills/photoframe-pages/SKILL.md) and [`photoframe-widgets`](../skills/photoframe-widgets/SKILL.md). You install them together and connect them once.
 
+What pages and widgets are, and how to make them yourself, is in [Pages and widgets](PLUGINS.md).
+
 You need an agent that runs on a computer which can reach your server, and Python 3.8 or newer on it.
 
 ## 1. Add the skills
