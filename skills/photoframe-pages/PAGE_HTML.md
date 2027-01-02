@@ -4,6 +4,7 @@ A page is what a frame shows: photos and widgets, and where they go. The **Pages
 
 - **Add page > Your own HTML** starts a new one.
 - **Edit as HTML**, below the widgets of any page, turns that page into HTML to go on from. What frames have on it stays.
+- Later, the page opens on a list of its widgets. Colors, text size and settings can be changed there without touching the HTML. **Edit as HTML** is for the rest.
 
 This guide has all there is to know to write one. An AI agent can do it for you, and save it to your server: see [Have an AI agent make your pages](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
 

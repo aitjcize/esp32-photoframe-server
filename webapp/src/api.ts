@@ -332,6 +332,8 @@ export interface PageItem {
   // Of a card's text and what stands out there, '' for what suits its color
   text_color?: string;
   accent_color?: string;
+  // Of its text in HTML, 1 without it
+  scale?: number;
   settings: Record<string, any>;
   // A placeholder in HTML: each frame has the widget it likes there, and
   // widget is '' if the page has none to start with

@@ -91,6 +91,13 @@ server says what is wrong with it, by line, and answers with a picture.
 - Any page of another layout can be turned into HTML and keeps its IDs, so what
   frames have on it stays. There is no way back once that is saved: HTML can say
   more than the layouts can.
+- Its editor has the list of widgets that other pages have. A click on one opens
+  its colors, text size and settings, and a change is written into that widget's
+  tag, with the rest of the HTML left as it is to the letter. Placeholders get
+  their name and what they start with there, and the page's settings their
+  defaults. Adding, moving and resizing is done in the HTML. The web page
+  (`utils/markup.ts`) and the app (`page_markup.dart`) do this on their own, with
+  the same test cases.
 - **Placeholders**, `<placeholder label="Left card">`, are places each frame fills
   with a widget of its choice, or leaves empty. They are only in HTML: on the other
   layouts all places belong to widgets, and choosing another one on a single frame

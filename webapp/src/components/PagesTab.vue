@@ -322,7 +322,7 @@ const offeredOn = (page: Page): PageContent => {
 };
 const start = ({ layout, items = [], html }: PageTemplate) => {
   choosing.value = false;
-  editor.value!.edit({ name: '', layout, items, html });
+  editor.value!.edit({ name: '', layout, items, html }, !!html);
 };
 
 const duplicate = async ({ name, ...page }: Page) => {

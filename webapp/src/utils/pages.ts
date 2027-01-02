@@ -111,6 +111,9 @@ export const isFaint = (text: string, paint: string) => {
   const [a, b] = [lightOf(text) + 0.05, lightOf(paint) + 0.05];
   return Math.max(a, b) / Math.min(a, b) < 2.5;
 };
+// How large the text of a widget in HTML can be
+export const TEXT_SIZES = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4];
+
 // What only a card has
 export const NO_CARD = {
   size: '',
@@ -300,22 +303,6 @@ export const tagFor = (widget?: Widget) => {
     ? ''
     : ` form="${widget.sizes[0]}"`;
   return `<widget type="${widget.id}"${form}></widget>`;
-};
-
-// Where the nth of those is in the HTML, from and to
-export const tagAt = (
-  html: string,
-  n: number
-): [number, number] | undefined => {
-  const blank = (text: string) => ' '.repeat(text.length);
-  const seen = html
-    .replace(/<!--[\s\S]*?-->/g, blank)
-    .replace(/<style[\s\S]*?<\/style>/gi, blank);
-  const tags = seen.matchAll(
-    /<(widget|placeholder)\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi
-  );
-  const tag = [...tags][n];
-  return tag && [tag.index, tag.index + tag[0].length];
 };
 
 // The panels a page can be looked at on: those of the frames, or else a common

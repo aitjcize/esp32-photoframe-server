@@ -424,6 +424,38 @@ test('a page of HTML has placeholders that each frame fills', async ({
   await editor.getByRole('button', { name: 'Save page' }).click();
   await expect(editor).toBeHidden();
 
+  // Opened again it has a list of what is in it, which changes only the tags
+  await app.getByRole('button', { name: 'Edit Mine' }).click();
+  await expect(html).toBeHidden();
+  const row = (name: string) =>
+    editor.locator('.item').filter({ hasText: name });
+  await expect(row('Beside the photo')).toBeVisible();
+  await expect(previewIn(editor)).toBeVisible({ timeout: 30_000 });
+  await look('html-widgets');
+  await editor.getByRole('button', { name: 'Edit Beside the photo' }).click();
+  await choose(app, editor.getByLabel('Starts with'), 'Weather');
+  await editor
+    .getByRole('group', { name: 'Card color' })
+    .getByTitle('Blue', { exact: true })
+    .click();
+  await choose(app, editor.getByLabel('Text size'), '150%');
+  await look('html-widget');
+  await editor.getByRole('button', { name: 'Show in the HTML' }).click();
+  expect(await selected()).toBe(
+    '<placeholder id="side" label="Beside the photo" type="core/weather" color="blue" scale="1.5">'
+  );
+  await editor.getByRole('button', { name: 'Widgets' }).click();
+  await row('Beside the photo').click();
+  await choose(app, editor.getByLabel('Starts with'), 'Nothing');
+  await editor.getByRole('button', { name: 'Save page' }).click();
+  await expect(editor).toBeHidden();
+  const mine = (await server.api('GET', 'pages')).find(
+    (p: { name: string }) => p.name === 'Mine'
+  );
+  expect(mine.html).toContain(
+    '<placeholder id="side" label="Beside the photo" color="blue" scale="1.5"></placeholder>'
+  );
+
   await app.getByRole('tab', { name: 'Frames' }).click();
   await frameTile(app, 'Hall').click();
   const d = dialog(app);

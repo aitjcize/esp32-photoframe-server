@@ -3,15 +3,16 @@
     <div class="text-body-2 mb-1" aria-hidden="true">{{ label }}</div>
     <div class="swatches">
       <button
-        v-if="automatic"
+        v-if="automatic || none"
         type="button"
         class="swatch other"
-        title="Automatic"
-        aria-label="Automatic"
+        :title="none ? 'None' : 'Automatic'"
+        :aria-label="none ? 'None' : 'Automatic'"
         :aria-pressed="!modelValue"
         @click="emit('update:modelValue', '')"
       >
-        A
+        <v-icon v-if="none" icon="mdi-cancel" size="18" />
+        <template v-else>A</template>
       </button>
       <button
         v-for="color in offered"
@@ -74,9 +75,10 @@ import { cardPaint, colorsFor, grayHex, grayOf, onPaint } from '../utils/pages';
 
 const props = defineProps<{
   label: string;
-  // One of CARD_COLORS, any as #rrggbb, or '' where it can be automatic
+  // One of CARD_COLORS, any as #rrggbb, or '' where it can be automatic or none
   modelValue: string;
   automatic?: boolean;
+  none?: boolean;
   // Of the panel it is seen on, which can have only some colors
   displayType?: string | null;
   note?: string;

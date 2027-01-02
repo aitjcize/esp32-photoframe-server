@@ -576,32 +576,24 @@ describe('PageEditor', () => {
       items: morning.items,
     });
     expect(code().value).toBe(html);
-    await click(findButton('Back'));
+    await click(findButton('Widgets', editor));
     expect(code()).toBeNull();
     expect(row('Date')).toBeTruthy();
+    expect(findButton('Add widget')).toBeTruthy();
 
-    // What was written in it goes only when asked
+    // What was written in it stays, with the widgets in that
     await click(findButton('Edit as HTML'));
     await flushPromises();
-    typeInto(code(), '<p>Mine</p>');
+    typeInto(code(), `<p>Mine</p>${html}`);
     await flushPromises();
-    await click(findButton('Back'));
-    expect(bodyText()).toContain('Your changes to the HTML will be lost');
-    wrapper
-      .findAllComponents({ name: 'LayoutPreview' })
-      .find((p) => p.element.closest(editor))!
-      .vm.$emit('drawn', [date], [date], []);
-    await click(findButton('Cancel', '.v-overlay:last-of-type'));
-    await flushPromises();
-    expect(code().value).toBe('<p>Mine</p>');
-    await click(findButton('Back'));
-    expect(bodyText()).toContain('Takes no space here');
-    await click(findButton('Confirm'));
-    await flushPromises();
+    await click(findButton('Widgets', editor));
     expect(code()).toBeNull();
-    expect(bodyText()).not.toContain('Takes no space here');
-
+    expect(bodyText()).not.toContain('Add widget');
+    expect(row('Any widget')).toBeTruthy();
     await click(findButton('Edit as HTML'));
+    expect(backend.calls('POST pages/html')).toHaveLength(2);
+    expect(code().value).toBe(`<p>Mine</p>${html}`);
+    typeInto(code(), html);
     await flushPromises();
     await click(findButton('Save page'));
     await flushPromises();
@@ -717,6 +709,169 @@ describe('PageEditor', () => {
     preview.vm.$emit('drawn', morning.items, [], [date]);
     await flushPromises();
     expect(bodyText()).toContain("Date doesn't fit here.");
+  });
+
+  const ownPage = (html: string) => ({
+    ...morning,
+    layout: 'html',
+    html,
+    items: [
+      { id: 'top', zone: 'cards', widget: 'core/date', settings: {} },
+      { id: 'low', zone: 'cards', widget: 'core/date', settings: {} },
+      { ...date, id: 'side', widget: '', open: true, label: 'Side' },
+    ],
+  });
+  const ownHtml = `<setting id="look" type="choice" label="Look" options="Light, Dark"></setting>
+<h1>Hi</h1>
+<widget id="top" type="core/date"></widget>
+<widget id="low" type="core/date" format="2006"></widget>
+<placeholder id="side" label="Side"></placeholder>`;
+  const field = (label: string) =>
+    wrapper
+      .findAllComponents({ name: 'VSelect' })
+      .find((f) => f.props('label') === label)!;
+  const preview = () =>
+    wrapper
+      .findAllComponents({ name: 'LayoutPreview' })
+      .find((p) => p.element.closest(editor))!;
+
+  it('has a list of the widgets in HTML, and changes only their tags', async () => {
+    await mountTab({
+      'GET pages': { data: [ownPage(ownHtml)] },
+      'PUT pages/3': { data: morning },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    expect(code()).toBeNull();
+    const rows = () =>
+      [...document.querySelectorAll(`${editor} .item`)].map((i) =>
+        i.textContent!.trim()
+      );
+    // Two of the same are told apart
+    expect(rows()).toEqual(['Datetop', 'Datelow', 'Side']);
+    expect(bodyText()).toContain('Click a widget to change it');
+    expect(bodyText()).not.toContain('drag it');
+    await field('Look').setValue('Dark');
+
+    await click(row('low'));
+    expect(bodyText()).not.toContain('Card size');
+    expect(bodyText()).toContain('What is behind it on the page shows through');
+    await click(document.querySelector<HTMLElement>('[title="Blue"]')!);
+    await field('Text size').setValue(1.5);
+    form().vm.$emit('update:modelValue', { format: '01' });
+    await flushPromises();
+    await click(findButton('All widgets'));
+
+    await click(row('Side'));
+    typeInto(inputByLabel('Name'), 'On the side');
+    await flushPromises();
+    expect(
+      field('Starts with')
+        .props('items')
+        .map((i: any) => i.title)
+    ).toEqual(['Nothing', 'Date', 'Weather', 'Value', 'Photo']);
+    await field('Starts with').setValue('core/weather');
+    await flushPromises();
+    await click(findButton('All widgets'));
+    expect(row('On the side').textContent).toContain('Starts with Weather');
+
+    await click(findButton('Save page'));
+    await flushPromises();
+    expect(backend.calls('PUT pages/3')[0].body).toEqual({
+      name: 'Morning',
+      layout: 'html',
+      html: ownHtml
+        .replace('Dark"', 'Dark" default="Dark"')
+        .replace('"2006"', '"01" color="blue" scale="1.5"')
+        .replace('"Side"', '"On the side" type="core/weather"'),
+    });
+  });
+
+  it('goes by the settings in the HTML once a page is that', async () => {
+    const over = {
+      ...morning,
+      layout: 'photo_overlay',
+      items: [],
+      settings: { backdrop: 'Strong' },
+    };
+    const html =
+      '<setting id="backdrop" type="choice" label="Backdrop" options="None, Strong" default="Strong"></setting>';
+    await mountTab({
+      'GET pages': { data: [over] },
+      'POST pages/html': { data: { html } },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    await click(findButton('Edit as HTML'));
+    await flushPromises();
+    typeInto(code(), `${html}<p></p>`);
+    await flushPromises();
+    await click(findButton('Widgets', editor));
+    await field('Backdrop').setValue('None');
+    await flushPromises();
+    expect(field('Backdrop').props('modelValue')).toBe('None');
+  });
+
+  it('finds the widget of an older preview by its ID', async () => {
+    await mountTab({ 'GET pages': { data: [ownPage(ownHtml)] } });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    const spotOf = (item: object) =>
+      (
+        wrapper.findComponent({ name: 'PageEditor' }).vm as any
+      ).$.setupState.keyOf(item);
+    const { items } = ownPage('');
+    preview().vm.$emit('drawn', items, [], []);
+    await click(findButton('Edit as HTML'));
+    typeInto(code(), `<widget id="new" type="core/value"></widget>${ownHtml}`);
+    await flushPromises();
+    expect(items.map(spotOf)).toEqual([2, 3, 4]);
+    // The server names those without an ID, and one can be gone
+    typeInto(code(), '<widget type="core/date"></widget>');
+    await flushPromises();
+    expect(items.map(spotOf)).toEqual([1, 0, 0]);
+    // A page that was none before has keys of its own
+    expect(spotOf({ ...items[1], key: 1 })).toBe(0);
+  });
+
+  it('leads from a widget to its place in the HTML, and back', async () => {
+    const wide = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(400);
+    const box = { x: 0, y: 0, width: 9, height: 9, text: '' };
+    await mountTab({
+      'GET pages': { data: [ownPage(ownHtml)] },
+      'POST layout-preview': {
+        data: {
+          image: 'eA==',
+          width: 800,
+          height: 480,
+          items: ownPage('').items,
+          boxes: [0, 1, 2].map((item) => ({ ...box, item })),
+          old: false,
+        },
+      },
+    });
+    await click(labelled('Edit Morning'));
+    await flushPromises();
+    wide.mockRestore();
+    // From the preview, which has them as the server read them
+    const spots = () => document.querySelectorAll(`${editor} .spot`);
+    expect(spots()[2]!.getAttribute('aria-label')).toBe('Edit Side');
+    await click(spots()[1] as HTMLElement);
+    expect(spots()[1]!.className).toContain('picked');
+    expect(form().props('modelValue')).toEqual({ format: '2006' });
+    await click(findButton('Show in the HTML'));
+    await flushPromises();
+    const selected = code().value.slice(
+      code().selectionStart,
+      code().selectionEnd
+    );
+    expect(selected).toMatch(/^<widget id="low"/);
+    expect(preview().props('typing')).toBe(true);
+    await click(findButton('Widgets', editor));
+    expect(row('low')).toBeTruthy();
+    expect(preview().props('typing')).toBe(false);
   });
 
   it('says what can not be seen on a page of HTML', async () => {

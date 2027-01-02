@@ -9,7 +9,7 @@
   >
     <v-card v-if="draft" class="page-editor">
       <v-card-text class="pa-0">
-        <div class="columns" :class="{ code: inHtml }">
+        <div class="columns" :class="{ code: inCode }">
           <div class="stage">
             <v-select
               v-if="panels.length > 1"
@@ -27,6 +27,7 @@
               <LayoutPreview
                 :settings="panel.settings"
                 :page="shown"
+                :typing="inCode"
                 @drawn="
                   (items, none, cut) => {
                     inPage = items;
@@ -40,21 +41,19 @@
                   <!-- Not a button: Firefox can't drag those -->
                   <div
                     v-for="{ item, style } in boxes"
-                    :key="(item as Item).key ?? item.id"
+                    :key="keyOf(item)"
                     role="button"
                     tabindex="0"
                     class="spot"
                     :class="{
-                      picked: picked && picked.key === (item as Item).key,
-                      target: over === (item as Item).key,
+                      picked: picked && picked.key === keyOf(item),
+                      target: over && over === keyOf(item),
                     }"
                     :style="style"
-                    :aria-label="`Edit ${nameOf(item)}`"
+                    :aria-label="`Edit ${titleOf(item)}`"
                     v-bind="inHtml ? {} : dragging(item as Item)"
-                    @click="inHtml ? find(item.id) : pick((item as Item).key)"
-                    @keydown.enter.space.prevent="
-                      inHtml ? find(item.id) : pick((item as Item).key)
-                    "
+                    @click="press(item)"
+                    @keydown.enter.space.prevent="press(item)"
                   ></div>
                 </template>
               </LayoutPreview>
@@ -74,7 +73,7 @@
                 fewer widgets.</span
               >
               <template v-else>{{
-                inHtml
+                inCode
                   ? 'Click a widget to find it in the HTML'
                   : canArrange
                     ? 'Click a widget to change it, or drag it to another place'
@@ -85,7 +84,7 @@
 
           <div class="options">
             <!-- One widget -->
-            <template v-if="picked && !inHtml">
+            <template v-if="picked && !inCode">
               <v-btn
                 variant="text"
                 size="small"
@@ -95,18 +94,45 @@
                 >All widgets</v-btn
               >
               <div class="d-flex align-center ga-3 mb-1">
-                <v-icon :icon="widgetIcon(pickedWidget)" />
-                <div class="text-h6">{{ nameOf(picked) }}</div>
+                <v-icon :icon="iconOf(picked)" />
+                <div class="text-h6">{{ titleOf(picked) }}</div>
               </div>
               <p class="text-body-2 text-medium-emphasis mb-4">
                 {{
-                  pickedWidget?.description ??
-                  'This server no longer has this widget.'
+                  picked.open
+                    ? 'A place that each frame with the page fills, with any widget or none'
+                    : (pickedWidget?.description ??
+                      'This server no longer has this widget.')
                 }}
               </p>
+              <template v-if="picked.open">
+                <v-text-field
+                  :model-value="picked.label"
+                  label="Name"
+                  variant="outlined"
+                  density="compact"
+                  maxlength="60"
+                  hide-details
+                  class="mb-4"
+                  @update:model-value="(label: string) => change({ label })"
+                />
+                <v-select
+                  :model-value="picked.widget"
+                  :items="starts"
+                  label="Starts with"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="mb-4"
+                  @update:model-value="
+                    (widget: string) =>
+                      change({ widget, settings: {}, accent_color: '' })
+                  "
+                />
+              </template>
               <template v-if="pickedWidget">
                 <v-select
-                  v-if="places.length > 1"
+                  v-if="places.length > 1 && !inHtml"
                   :model-value="picked.zone"
                   :items="places"
                   label="Place"
@@ -117,8 +143,11 @@
                   @update:model-value="place"
                 />
                 <template v-if="picked.zone === 'cards'">
-                  <div id="card-size" class="text-body-2 mb-1">Card size</div>
+                  <div v-if="!inHtml" id="card-size" class="text-body-2 mb-1">
+                    Card size
+                  </div>
                   <v-btn-toggle
+                    v-if="!inHtml"
                     :model-value="picked.size || ''"
                     mandatory
                     divided
@@ -148,6 +177,7 @@
                   <template v-if="!pickedWidget.edge">
                     <ColorPick
                       label="Card color"
+                      :none="inHtml"
                       :model-value="colorOf(picked)"
                       :display-type="seenType"
                       :note="cardNote(colorOf(picked))"
@@ -175,8 +205,19 @@
                     />
                   </template>
                 </template>
+                <v-select
+                  v-if="inHtml && !pickedWidget.edge"
+                  :model-value="picked.scale"
+                  :items="textSizes"
+                  label="Text size"
+                  variant="outlined"
+                  density="compact"
+                  hide-details
+                  class="mb-4"
+                  @update:model-value="(scale: number) => change({ scale })"
+                />
                 <WidgetForm
-                  :key="picked.key"
+                  :key="`${picked.key} ${picked.widget}`"
                   :model-value="picked.settings"
                   :settings="lookIn(pickedWidget, picked).settings"
                   :missing="tried ? missingIn(picked) : []"
@@ -190,7 +231,20 @@
                   {{ ofFrame.map((s) => s.label.toLowerCase()).join(', ') }}.
                 </p>
               </template>
-              <div class="d-flex align-center mt-4">
+              <div v-if="inHtml" class="mt-4">
+                <p class="text-body-2 text-medium-emphasis mb-1">
+                  Where it is, and how large, is up to the HTML.
+                </p>
+                <v-btn
+                  variant="text"
+                  size="small"
+                  class="px-1"
+                  prepend-icon="mdi-code-tags"
+                  @click="write(picked.key - 1)"
+                  >Show in the HTML</v-btn
+                >
+              </div>
+              <div v-else class="d-flex align-center mt-4">
                 <template v-if="inZone(picked.zone).length > 1">
                   <v-btn
                     icon="mdi-arrow-up"
@@ -245,17 +299,15 @@
                 Changes show on every frame with this page:
                 {{ draft.devices.map((d) => d.name).join(', ') }}.
               </p>
-              <template v-if="inHtml">
+              <template v-if="inCode">
                 <div class="d-flex align-center ga-2 mb-2">
                   <v-btn
-                    v-if="asLayout"
                     variant="text"
                     size="small"
                     class="px-1"
                     prepend-icon="mdi-arrow-left"
-                    title="Without the changes made to the HTML"
-                    @click="backToLayout"
-                    >Back</v-btn
+                    @click="toWidgets"
+                    >Widgets</v-btn
                   >
                   <v-spacer />
                   <v-menu :max-height="460">
@@ -325,15 +377,44 @@
               <template v-else>
                 <WidgetForm
                   v-if="form.length"
-                  :model-value="chosenOf(form, draft.settings)"
+                  :model-value="chosenOf(form, inHtml ? {} : draft.settings)"
                   :settings="form"
-                  class="mb-5"
-                  @update:model-value="
-                    (settings) => (draft!.settings = settings)
-                  "
+                  :class="inHtml ? 'mb-1' : 'mb-5'"
+                  @update:model-value="setForm"
                 />
+                <template v-if="inHtml">
+                  <p
+                    v-if="form.length"
+                    class="text-body-2 text-medium-emphasis mb-5"
+                  >
+                    What frames start with. Each can choose its own.
+                  </p>
+                  <div class="text-body-2 text-medium-emphasis">
+                    {{
+                      placed.length
+                        ? 'Widgets'
+                        : 'No widgets yet. They go in the HTML.'
+                    }}
+                  </div>
+                  <v-list density="compact" class="mb-2 py-0 bg-transparent">
+                    <v-list-item
+                      v-for="item in placed"
+                      :key="item.key"
+                      class="item px-2"
+                      rounded
+                      :prepend-icon="iconOf(item)"
+                      append-icon="mdi-chevron-right"
+                      :title="titleOf(item)"
+                      :subtitle="aboutOf(item)"
+                      @click="pick(item.key)"
+                    />
+                  </v-list>
+                </template>
 
-                <template v-for="zone in layout.zones" :key="zone">
+                <template
+                  v-for="zone in inHtml ? [] : layout.zones"
+                  :key="zone"
+                >
                   <template v-if="inZone(zone).length">
                     <div class="text-body-2 text-medium-emphasis">
                       {{ zoneTitle(layout.id, zone) }}
@@ -366,7 +447,7 @@
                     </v-list>
                   </template>
                 </template>
-                <v-menu :max-height="460" location="top">
+                <v-menu v-if="!inHtml" :max-height="460" location="top">
                   <template #activator="{ props: menu }">
                     <v-btn
                       v-bind="menu"
@@ -405,8 +486,12 @@
                   class="mt-2"
                   prepend-icon="mdi-code-tags"
                   :loading="turning"
-                  title="For a page that looks any way you like"
-                  @click="toHtml"
+                  :title="
+                    inHtml
+                      ? 'To add and move widgets, and change all else'
+                      : 'For a page that looks any way you like'
+                  "
+                  @click="inHtml ? write() : toHtml()"
                   >Edit as HTML</v-btn
                 >
               </template>
@@ -425,12 +510,12 @@
       </v-card-actions>
     </v-card>
   </v-dialog>
-  <ConfirmDialog ref="confirmDialog" />
   <HomeAssistantDialog ref="connectHome" />
 </template>
 
 <script setup lang="ts">
-// A page, edited on a preview of it: a click on a widget opens its settings.
+// A page, edited on a preview of it: a click on a widget opens its settings. One
+// of HTML has the same, which changes only the tags in it, and its text.
 import { computed, nextTick, ref } from 'vue';
 import { useDisplay } from 'vuetify';
 import {
@@ -444,10 +529,18 @@ import {
 import { usePagesStore } from '../stores/pages';
 import { getApiError } from '../utils/errors';
 import {
+  placesIn,
+  settingsIn,
+  tagAt,
+  withDefaults,
+  withPlace,
+} from '../utils/markup';
+import {
   CARD_SIZES,
   CONNECT_HOME,
   HTML_LAYOUT,
   SETTING_TAG,
+  TEXT_SIZES,
   addable,
   cardPaint,
   chosenOf,
@@ -466,14 +559,13 @@ import {
   needsHome,
   NO_CARD,
   panelFor,
-  tagAt,
   tagFor,
   widgetIcon,
+  widgetsFor,
   zoneTitle,
   type Panel,
 } from '../utils/pages';
 import ColorPick from './ColorPick.vue';
-import ConfirmDialog from './ConfirmDialog.vue';
 import HomeAssistantDialog from './HomeAssistantDialog.vue';
 import LayoutPreview from './LayoutPreview.vue';
 import WidgetForm from './WidgetForm.vue';
@@ -506,7 +598,9 @@ const keyed = (item: PageItem | Item): Item =>
     ? item
     : { ...item, settings: item.settings ?? {}, key: ++keys };
 
-const edit = (page: Edited) => {
+// asText: a page of HTML starts as that, not with its widgets
+const edit = (page: Edited, asText = false) => {
+  writing.value = asText;
   draft.value = { ...page, items: page.items.map((item) => keyed(item)) };
   panelKey.value = panelFor(props.panels, page.devices).key;
   pickedKey.value = 0;
@@ -529,14 +623,33 @@ const layout = computed(
   () =>
     props.layouts.find((l) => l.id === draft.value?.layout) ?? props.layouts[0]
 );
-const form = computed(() =>
-  draft.value ? formOf(draft.value, props.layouts) : []
-);
+const form = computed(() => {
+  if (!draft.value) return [];
+  return inHtml.value
+    ? settingsIn(draft.value.html ?? '')
+    : formOf(draft.value, props.layouts);
+});
+const setForm = (settings: Record<string, any>) => {
+  const page = draft.value!;
+  if (!inHtml.value) page.settings = settings;
+  else page.html = withDefaults(page.html ?? '', settings);
+};
 
 const widgetOf = (item: PageItem) =>
   props.widgets.find((w) => w.id === item.widget);
 const nameOf = (item: PageItem) =>
   widgetOf(item)?.name ?? (item.widget || item.label || 'the placeholder');
+// A placeholder is called what the page calls it, whatever is there
+const titleOf = (item: PageItem) =>
+  item.open ? item.label || 'Any widget' : nameOf(item);
+const iconOf = (item: PageItem) =>
+  item.open ? 'mdi-plus-box-outline' : widgetIcon(widgetOf(item));
+const aboutOf = (item: Item) => {
+  if (item.open) return item.widget ? `Starts with ${nameOf(item)}` : undefined;
+  // Two of the same are told apart by their ids
+  const twins = placed.value.filter((one) => one.widget === item.widget);
+  return itemAbout(item) || (twins.length > 1 ? item.id : undefined);
+};
 const lookIn = (widget: Widget, item: PageItem) =>
   lookOf(widget, layout.value.sizes[item.zone]);
 const missingIn = (item: PageItem) => {
@@ -545,9 +658,11 @@ const missingIn = (item: PageItem) => {
     ? missingSettings(lookIn(widget, item), item).map((s) => s.key)
     : [];
 };
+// A card in HTML has none of its own
 const colorOf = (item: PageItem) =>
-  item.color || widgetOf(item)?.color || 'white';
+  item.color || (inHtml.value ? '' : widgetOf(item)?.color || 'white');
 const cardNote = (color: string) => {
+  if (!color) return 'What is behind it on the page shows through.';
   const mixed = isMixed(color, seenType.value);
   if (colorsFor(seenType.value) !== CARD_COLORS) {
     return mixed
@@ -561,7 +676,8 @@ const cardNote = (color: string) => {
 const textNote = (item: PageItem) => {
   const text = item.text_color;
   if (!text) return undefined;
-  if (isFaint(cardPaint(text), cardPaint(colorOf(item)))) {
+  const card = colorOf(item);
+  if (card && isFaint(cardPaint(text), cardPaint(card))) {
     return 'Hard to read on this card.';
   }
   return isMixed(text, seenType.value)
@@ -571,16 +687,50 @@ const textNote = (item: PageItem) => {
 const inZone = (zone: string) =>
   draft.value!.items.filter((item) => item.zone === zone);
 
+// The widgets on the page. Those in HTML are known by where they come in it.
+const placed = computed<Item[]>(() =>
+  inHtml.value
+    ? placesIn(draft.value!.html ?? '', props.widgets).map((item, n) => ({
+        ...item,
+        key: n + 1,
+      }))
+    : (draft.value?.items ?? [])
+);
+// Of one on the preview, which can still be of what was there before, 0 if it is
+// gone. In HTML one can be without an ID, and has the one the server gave it.
+const keyOf = (item: PageItem) => {
+  const { key } = item as Item;
+  if (key && !inHtml.value) return key;
+  const same = item.id && placed.value.find((one) => one.id === item.id);
+  if (same) return same.key;
+  const there = placed.value[inPage.value.findIndex((i) => i.id === item.id)];
+  return inHtml.value && there && !there.id ? there.key : 0;
+};
+const press = (item: PageItem) =>
+  inCode.value ? find(keyOf(item) - 1) : pick(keyOf(item));
+
 const picked = computed(() =>
-  draft.value?.items.find((item) => item.key === pickedKey.value)
+  placed.value.find((item) => item.key === pickedKey.value)
 );
 const pickedWidget = computed(() => picked.value && widgetOf(picked.value));
 const ofFrame = computed(
   () => pickedWidget.value?.settings.filter(isOfFrame) ?? []
 );
 const pick = (key: number) => {
-  if (placed(key)) pickedKey.value = key;
+  if (byKey(key)) pickedKey.value = key;
 };
+// What a placeholder can start with
+const starts = computed(() => [
+  { title: 'Nothing', value: '' },
+  ...widgetsFor(props.widgets, layout.value, picked.value!.zone)
+    .filter((w) => offered(w) || w.id === picked.value!.widget)
+    .map((w) => ({ title: w.name, value: w.id })),
+]);
+const textSizes = computed(() =>
+  [...new Set([...TEXT_SIZES, picked.value?.scale ?? 1])]
+    .sort((a, b) => a - b)
+    .map((value) => ({ title: `${Math.round(value * 100)}%`, value }))
+);
 // Where else on the page it can go
 const places = computed(() =>
   layout.value.zones
@@ -607,6 +757,15 @@ const shown = computed(() =>
 const GUIDE =
   'https://github.com/aitjcize/esp32-photoframe-server/blob/main/skills/photoframe-pages/PAGE_HTML.md';
 const inHtml = computed(() => draft.value?.layout === HTML_LAYOUT);
+// Whether its text is shown, in place of its widgets
+const writing = ref(false);
+const inCode = computed(() => inHtml.value && writing.value);
+const write = async (at = -1) => {
+  pickedKey.value = 0;
+  writing.value = true;
+  await nextTick();
+  find(at);
+};
 const code = ref<HTMLTextAreaElement>();
 // The page before it was made HTML, until that is saved
 const asLayout = ref<Draft>();
@@ -617,7 +776,6 @@ const offered = (widget: Widget) =>
 
 const turning = ref(false);
 let turnedInto = ''; // Before anything was written in it
-const confirmDialog = ref<InstanceType<typeof ConfirmDialog>>();
 const toHtml = async () => {
   const page = draft.value!;
   turning.value = true;
@@ -633,30 +791,23 @@ const toHtml = async () => {
     asLayout.value = page;
     turnedInto = html;
     draft.value = { ...page, layout: HTML_LAYOUT, html };
+    writing.value = true;
   } catch (e) {
     problem.value = getApiError(e, 'Could not make HTML of the page');
   } finally {
     turning.value = false;
   }
 };
-const backToLayout = async () => {
+// Back to the widgets: those in the HTML, or as they were if nothing was written
+const toWidgets = () => {
   const page = draft.value!;
-  if (
-    page.html !== turnedInto &&
-    !(await confirmDialog.value!.open(
-      'Your changes to the HTML will be lost, because HTML can’t be turned back into widgets. To keep them, save the page as HTML.',
-      'Go back to the widgets?'
-    ))
-  ) {
-    return;
-  }
-  if (draft.value !== page) return;
-  const { name } = page;
-  draft.value = { ...asLayout.value!, name };
+  writing.value = false;
+  problem.value = '';
+  if (!asLayout.value || page.html !== turnedInto) return;
+  draft.value = { ...asLayout.value, name: page.name };
   asLayout.value = undefined;
   unseen.value = [];
   cramped.value = [];
-  problem.value = '';
 };
 // What the preview was last drawn of
 const inPage = ref<PageItem[]>([]);
@@ -664,12 +815,9 @@ const inPage = ref<PageItem[]>([]);
 const unseen = ref<PageItem[]>([]);
 // And those that have too little of it
 const cramped = ref<PageItem[]>([]);
-const find = (id?: string) => {
+const find = (n: number) => {
   const html = draft.value?.html ?? '';
-  const at = tagAt(
-    html,
-    inPage.value.findIndex((item) => item.id === id)
-  );
+  const at = tagAt(html, n);
   const field = code.value;
   if (!at || !field) return;
   field.focus();
@@ -694,12 +842,23 @@ const setItems = (next: Item[]) => {
   draft.value!.items = next;
   problem.value = '';
 };
-const change = (to: Partial<Item>) =>
+const change = (to: Partial<Item>) => {
+  const page = draft.value!;
+  if (inHtml.value) {
+    page.html = withPlace(
+      page.html ?? '',
+      pickedKey.value - 1,
+      { ...picked.value!, ...to },
+      props.widgets
+    );
+    return;
+  }
   setItems(
-    draft.value!.items.map((one) =>
+    page.items.map((one) =>
       one.key === pickedKey.value ? { ...one, ...to } : one
     )
   );
+};
 const place = (zone: string) =>
   change(zone === 'cards' ? { zone } : { zone, ...NO_CARD });
 const choices = computed(() =>
@@ -730,15 +889,15 @@ const move = (by: -1 | 1) =>
 // the same without a mouse.
 const dragged = ref(0);
 const over = ref(0);
-const canArrange = computed(() =>
-  layout.value.zones.some((zone) => inZone(zone).length > 1)
+const canArrange = computed(
+  () =>
+    !inHtml.value && layout.value.zones.some((zone) => inZone(zone).length > 1)
 );
 // The preview can still be of what was there before
-const placed = (key: number) =>
-  draft.value?.items.find((one) => one.key === key);
+const byKey = (key: number) => placed.value.find((one) => one.key === key);
 const canDrop = (item: Item) => {
-  const from = placed(dragged.value);
-  const to = placed(item.key);
+  const from = byKey(dragged.value);
+  const to = byKey(item.key);
   return !!from && !!to && from !== to && from.zone === to.zone;
 };
 const dragging = (item: Item) => ({

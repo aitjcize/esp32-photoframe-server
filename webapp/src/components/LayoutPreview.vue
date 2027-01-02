@@ -54,6 +54,8 @@ const props = defineProps<{
   frame?: number;
   // In place of the layout settings and the photo
   page?: PageContent;
+  // Its HTML is being written, and wrong most of the time
+  typing?: boolean;
 }>();
 const emit = defineEmits<{
   problem: [string];
@@ -207,8 +209,8 @@ watch(
       asked++;
     }
     clearTimeout(soon);
-    // HTML being written is wrong most of the time
-    const typing = props.page?.html !== (before?.[3] as PageContent)?.html;
+    const typing =
+      props.typing && props.page?.html !== (before?.[3] as PageContent)?.html;
     const wait = typing ? 700 : props.page ? 150 : 100;
     soon = setTimeout(update, before ? wait : 0);
   },

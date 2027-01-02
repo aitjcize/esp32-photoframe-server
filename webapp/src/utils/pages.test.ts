@@ -20,7 +20,6 @@ import {
   onPaint,
   panelFor,
   panelsOf,
-  tagAt,
   tagFor,
   widgetIcon,
   widgetsFor,
@@ -265,21 +264,6 @@ describe('widgets in HTML', () => {
       '<widget type="core/photo-date" form="overlay"></widget>'
     );
     expect(tagFor()).toMatch(/^<placeholder label=".+"><\/placeholder>$/);
-  });
-
-  it('finds the nth of them, not those that only look like one', () => {
-    const html = `<style>/* <widget> */</style>
-<!-- <placeholder> --><widgets></widgets>
-<widget type="a" title="1 > 0"/><p></p><Placeholder
-  id="b"></placeholder>`;
-    const text = (n: number) => {
-      const at = tagAt(html, n);
-      return at && html.slice(...at);
-    };
-    expect(text(0)).toBe('<widget type="a" title="1 > 0"/>');
-    expect(text(1)).toBe('<Placeholder\n  id="b">');
-    expect(text(2)).toBeUndefined();
-    expect(text(-1)).toBeUndefined();
   });
 
   it('starts from HTML with a placeholder', () => {
