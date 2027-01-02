@@ -409,6 +409,23 @@ func arguments(w way, files string) []string {
 	return l.FormatArgs()
 }
 
+// surroundings is Chrome's environment. Its crash reports go to a folder of
+// its own: where it can't make one, as in a container run as a user without a
+// home, it may not start.
+func surroundings(w way, all []string, files string) []string {
+	env := environment(all)
+	if !w.apart {
+		return append(slices.DeleteFunc(env, func(entry string) bool {
+			return strings.HasPrefix(entry, "XDG_CONFIG_HOME=")
+		}), "XDG_CONFIG_HOME="+files)
+	}
+	// Another user can't use the server's
+	return append(slices.DeleteFunc(env, func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return name == "HOME" || name == "TMPDIR" || name == "USER" || strings.HasPrefix(name, "XDG_")
+	}), "HOME="+files, "TMPDIR="+files)
+}
+
 // start has Chrome running, and able to open a page.
 func start(program string, w way) (*chrome, error) {
 	files, err := os.MkdirTemp("", "photoframe-chrome-*")
@@ -416,16 +433,11 @@ func start(program string, w way) (*chrome, error) {
 		return nil, err
 	}
 	cmd := exec.Command(program, arguments(w, files)...)
-	cmd.Env = environment(os.Environ())
+	cmd.Env = surroundings(w, os.Environ(), files)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if w.apart {
 		asStranger(cmd)
-		// It can't use the server's
-		cmd.Dir = files
-		cmd.Env = append(slices.DeleteFunc(cmd.Env, func(entry string) bool {
-			name, _, _ := strings.Cut(entry, "=")
-			return name == "HOME" || name == "TMPDIR" || name == "USER" || strings.HasPrefix(name, "XDG_")
-		}), "HOME="+files, "TMPDIR="+files)
+		cmd.Dir = files // It can't use the server's
 		if err := os.Chown(files, strangerID, strangerID); err != nil {
 			os.RemoveAll(files)
 			return nil, err

@@ -154,6 +154,13 @@ func TestOthersAreNotDrawnUnguarded(t *testing.T) {
 	assert.Equal(t, "Hello", res.Items[1].Text)
 }
 
+// Chrome may not start where it can't make a folder for its crash reports.
+func TestChromeHasAFolderForItsSettings(t *testing.T) {
+	all := []string{"HOME=/", "TMPDIR=/t", "USER=me", "XDG_CONFIG_HOME=/c", "XDG_CACHE_HOME=/k", "JWT_SECRET=secret"}
+	assert.Equal(t, []string{"HOME=/", "TMPDIR=/t", "USER=me", "XDG_CACHE_HOME=/k", "XDG_CONFIG_HOME=/x"}, surroundings(way{}, all, "/x"))
+	assert.Equal(t, []string{"HOME=/x", "TMPDIR=/x"}, surroundings(way{apart: true}, all, "/x"))
+}
+
 // In a container, as root: scripts/browser/test.sh. ISOLATION is what there
 // has to be: sandbox, user or none.
 func TestChromeIsKeptApart(t *testing.T) {
