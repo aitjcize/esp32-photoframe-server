@@ -1,5 +1,52 @@
 # Changelog
 
+## v2.3.0
+
+### Added
+
+- **Pages: a frame can show more than photos.** A page puts photos and widgets
+  together: the date, the weather, your calendar, and values, charts, to-do
+  lists and cameras from Home Assistant. Start from "Day at a glance", "Photo
+  with info overlay" or "Photo with info panel", or make your own in the new
+  Pages tab. Many frames can show the same page, each with its own photos,
+  calendar, town and sensors, and each schedule can have a page of its own.
+  See [Pages and widgets](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/PLUGINS.md).
+- **Move, resize and color the widgets** in the page editor, and see the page
+  as each of your frames would show it. You can also write a page in HTML.
+- **Add widgets other people made**, from GitHub or a zip file, or build your
+  own. They are kept away from your data and from each other.
+- **Have an AI agent make pages and widgets for you.** There are skills for
+  Claude Code, Codex and others, and a token for them that can't change your
+  other settings. See [Set up your AI agent](https://github.com/aitjcize/esp32-photoframe-server/blob/main/docs/AI_AGENTS.md).
+- **A page for each frame**: its picture, what it shows, and the photos it
+  picks from. Choose one to show it now, after a look at how it will come out.
+- **Create**: make pictures with AI in a tab of their own.
+- The weather can be in Celsius or Fahrenheit, and says where it is.
+- On a phone, the tabs are at the bottom of the screen.
+- A frame's firmware updates have a tab in its settings.
+
+### Changed
+
+- **The date, weather and events on your photos are now a page.** Frames that
+  had them keep them, with the same photos and settings, and go on with the
+  next photo. To change them, choose the frame on the Frames tab.
+- A photo you send to a frame that shows a page takes the place of the page's
+  photo, and the rest of the page stays.
+- **Collage** is set together with the photos it is for, so each schedule and
+  each photo on a page can have its own.
+- White and light grays are free of stray colored dots.
+- Save is only available when something changed.
+
+### Fixed
+
+- Events are shown in the frame's time zone.
+- The status update URL is filled in after a frame's firmware was updated.
+
+### Before you update
+
+Going back to an older version is not supported once this one has started.
+Make a backup of the server's data first if you may want to.
+
 ## v2.2.0
 
 ### Added
